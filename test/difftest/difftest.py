@@ -1,0 +1,594 @@
+#!/usr/bin/env python3
+"""Differential testing of gzip_core.c against the system gzip.
+
+Usage:
+  difftest.py run   BATCH OUTDIR GEN:COUNT...  [--jobs N] [--seed S]
+  difftest.py save  BATCH OUTDIR FILE GEN:COUNT... [--jobs N] [--seed S]
+  difftest.py check BATCH FILE [--jobs N]
+
+run    generates COUNT cases with each generator, asks the system gzip for
+       the expected results and compares them with gzip_core.c, run through
+       the batch driver BATCH (batch.c).  Mismatches go to OUTDIR.
+save   does the same and also stores all requests with their expected
+       results in FILE (a pickle), for later reruns without gzip.
+check  reruns the requests in FILE against BATCH (another build or a
+       mutant) and prints the number of failures.
+
+Each case expands into requests (mode, level, input, capacity, expect):
+  expect = ('eq', bytes)  gzip_core.c must return 0 and produce exactly bytes
+           ('err',)       gzip_core.c must return an error (gzip: format violated)
+           ('any',)       outcome not compared, only crashes and sanitizer
+                          errors count (gzip: unexpected end of file, T7)
+A hang (timeout) is a failure, except for ('any',) requests.
+"""
+import os, pickle, random, select, struct, subprocess, sys, time, zlib
+from multiprocessing import Pool
+
+GZ_HEADER = b'\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03'
+
+# ------------------------------------------------------------- the oracle
+
+def gz_compress(data, level):
+    out = subprocess.run(['gzip', '-%d' % level, '-n', '-c'], input=data,
+                         capture_output=True, check=True).stdout
+    assert out[:4] == b'\x1f\x8b\x08\x00', 'unexpected gzip header'
+    return out[10:-8]
+
+def gz_member(payload, data):
+    return GZ_HEADER + payload + struct.pack('<II', zlib.crc32(data), len(data) & 0xffffffff)
+
+def gz_decompress_expect(member):
+    """Expected result for gzip_core.c on member[10:], from gzip -dc."""
+    p = subprocess.run(['gzip', '-dc'], input=member, capture_output=True)
+    err = p.stderr.decode(errors='replace')
+    if 'format violated' in err:
+        return ('err',), len(p.stdout)
+    if 'unexpected end of file' in err:
+        return ('any',), len(p.stdout)
+    if p.returncode == 0 or any(m in err for m in (
+            'crc error', 'length error', 'trailing garbage ignored')):
+        return ('eq', p.stdout), len(p.stdout)
+    return ('other', err.strip()), len(p.stdout)
+
+def decompress_request(member):
+    exp, n = gz_decompress_expect(member)
+    return ('d', 0, member[10:], n + 4096, exp)
+
+# --------------------------------------------------------- batch driver
+
+class Batch:
+    def __init__(self, path):
+        self.path = path
+        self.start()
+
+    def start(self):
+        self.p = subprocess.Popen([self.path], stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+    def read(self, n, deadline):
+        buf = b''
+        fd = self.p.stdout.fileno()
+        while len(buf) < n:
+            left = deadline - time.time()
+            if left <= 0 or not select.select([fd], [], [], left)[0]:
+                return None
+            chunk = os.read(fd, n - len(buf))
+            if not chunk:
+                return b'EOF'
+            buf += chunk
+        return buf
+
+    def stop(self):
+        """Stop the driver: SIGTERM first (so it can write coverage data)."""
+        self.p.terminate()
+        try:
+            self.p.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            self.p.kill()
+
+    def restart(self):
+        self.stop()
+        err = self.p.stderr.read().decode(errors='replace')
+        self.p.wait()
+        self.start()
+        return err
+
+    def call(self, mode, level, data, cap, quick=False):
+        """(ret, overflow, output) or ('hang', msg) or ('crash', msg)."""
+        timeout = (2 if quick else 20) + len(data) / 2e6 + cap / 2e7
+        try:
+            self.p.stdin.write(mode.encode() + bytes([level]) +
+                               struct.pack('<II', len(data), cap) + data)
+            self.p.stdin.flush()
+        except BrokenPipeError:
+            return ('crash', self.restart())
+        deadline = time.time() + timeout
+        hd = self.read(12, deadline)
+        if hd is None:
+            return ('hang', self.restart())
+        if hd == b'EOF' or len(hd) < 12:
+            return ('crash', self.restart())
+        ret, ovf, n = struct.unpack('<III', hd)
+        out = self.read(n, deadline) if n else b''
+        if out is None or out == b'EOF':
+            return ('crash', self.restart())
+        return (ret, ovf, out)
+
+def judge(res, exp):
+    """None if the result is acceptable, else a description."""
+    if exp[0] == 'other':
+        return 'gzip gave an unexpected message: %s' % exp[1]
+    if res[0] in ('hang', 'crash'):
+        if exp[0] == 'any' and res[0] == 'hang':
+            return None
+        return '%s: %s' % (res[0], res[1][-2000:])
+    ret, ovf, out = res
+    if exp[0] == 'any':
+        return None
+    if exp[0] == 'err':
+        return None if ret != 0 else 'gzip rejects, gzip_core.c accepts (%d bytes)' % len(out)
+    if ret != 0:
+        return 'gzip_core.c returned %d, gzip succeeds' % ret
+    if ovf:
+        return 'gzip_core.c overflowed its output buffer'
+    if out != exp[1]:
+        k = next((i for i in range(min(len(out), len(exp[1])))
+                  if out[i] != exp[1][i]), min(len(out), len(exp[1])))
+        return 'output differs at byte %d (lengths %d vs %d)' % (k, len(out), len(exp[1]))
+    return None
+
+# ------------------------------------------------------------ generators
+
+def text_like(r, n, alpha=None, order=2):
+    """Markov-ish text over a random alphabet."""
+    alpha = alpha or bytes(r.sample(range(256), r.randint(2, 96)))
+    table = {}
+    out = bytearray(r.choice(alpha) for _ in range(order))
+    while len(out) < n:
+        key = bytes(out[-order:])
+        if key not in table:
+            table[key] = bytes(r.choice(alpha) for _ in range(r.randint(1, 4)))
+        out.append(r.choice(table[key]))
+    return bytes(out[:n])
+
+def periodic(r, n, p):
+    unit = bytes(r.randrange(256) for _ in range(p))
+    return (unit * (n // p + 1))[:n]
+
+INTERESTING = sorted({0, 1, 2, 3, 4, 257, 258, 259, 4095, 4096, 4097,
+                      0x1000 * 8, 32506, 32507, 32768 - 262, 32767, 32768, 32769,
+                      65536 - 262, 65535, 65536, 65537, 65536 + 258, 98304, 131072})
+
+def gen_sizes(r):
+    n = max(0, r.choice(INTERESTING) + r.randint(-3, 3))
+    kind = r.randrange(5)
+    if kind == 0: return bytes(n)
+    if kind == 1: return r.randbytes(n)
+    if kind == 2: return text_like(r, n)
+    if kind == 3: return periodic(r, n, r.randint(1, 300))
+    return bytes(r.choice(b'ab') for _ in range(n))
+
+def gen_periodic(r):
+    p = r.randint(1, 300)
+    return periodic(r, r.randint(2 * p, 70000), p)
+
+def gen_text(r):
+    return text_like(r, r.choice([r.randint(0, 2000), r.randint(2000, 200000)]),
+                     order=r.randint(1, 4))
+
+def gen_mixed(r):
+    """Runs, random bytes, repeats at chosen distances (TOO_FAR, MAX_DIST...)."""
+    out = bytearray()
+    target = r.randint(1000, 300000)
+    while len(out) < target:
+        k = r.randrange(5)
+        if k == 0:
+            out += bytes([r.randrange(256)]) * r.randint(1, 1000)
+        elif k == 1:
+            out += r.randbytes(r.randint(1, 3000))
+        elif k == 2 and out:
+            d = min(len(out), r.choice([1, 2, 3, 258, 4095, 4096, 4097, 32506, 32507,
+                                        32768, r.randint(1, 40000)]))
+            ln = r.choice([3, 4, 5, 257, 258, 259, r.randint(3, 600)])
+            for _ in range(ln):
+                out.append(out[-d])
+        elif k == 3:
+            out += text_like(r, r.randint(10, 5000))
+        else:
+            w = r.randbytes(r.randint(3, 6))
+            for _ in range(r.randint(10, 2000)):     # long hash chains
+                out += w + bytes([r.randrange(256)])
+    return bytes(out)
+
+def gen_chains(r):
+    """Many strings sharing their first 3 bytes: long hash chains."""
+    pre = r.randbytes(3)
+    alpha = r.randint(2, 256)
+    return b''.join(pre + bytes(r.randrange(alpha) for _ in range(r.randint(0, 8)))
+                    for _ in range(r.randint(100, 20000)))
+
+def gen_literals(r):
+    """Fill the literal or the distance buffer (0x8000 entries)."""
+    if r.random() < 0.5:
+        return r.randbytes(r.randint(0x8000 - 10, 0x8000 * 3))
+    unit = r.randbytes(r.randint(1, 4))
+    out = bytearray()
+    while len(out) < r.randint(0x8000 * 3, 0x8000 * 6):
+        out += unit + r.randbytes(1) + unit[:3]
+    return bytes(out)
+
+_FILES = None
+def all_files():
+    global _FILES
+    if _FILES is None:
+        _FILES = []
+        for top in ('/usr/share/doc', '/usr/share/man', '/usr/bin', '/usr/lib/x86_64-linux-gnu',
+                    '/usr/share/locale', '/usr/share/icons', '/usr/share/fonts'):
+            for d, _, fs in os.walk(top):
+                for f in fs:
+                    p = os.path.join(d, f)
+                    if os.path.isfile(p) and not os.path.islink(p):
+                        _FILES.append(p)
+        _FILES.sort()
+    return _FILES
+
+def gen_file(r):
+    files = all_files()
+    p = files[r.randrange(len(files))]
+    try:
+        with open(p, 'rb') as f:
+            data = f.read(4 << 20)
+    except OSError:
+        return b''
+    if r.random() < 0.3 and len(data) > 10:
+        a = r.randrange(len(data)); data = data[a:a + r.randint(1, 200000)]
+    return data
+
+def gen_big(r):
+    """A file of 30 to 120 MB from concatenated system files."""
+    files = all_files()
+    target = r.randint(30, 120) << 20
+    out = bytearray()
+    while len(out) < target:
+        p = files[r.randrange(len(files))]
+        try:
+            with open(p, 'rb') as f:
+                out += f.read(target - len(out))
+        except OSError:
+            pass
+    return bytes(out)
+
+# --- hand-made DEFLATE streams
+
+class Bits:
+    def __init__(self):
+        self.out = bytearray(); self.acc = 0; self.n = 0
+    def put(self, v, k):
+        self.acc |= v << self.n; self.n += k
+        while self.n >= 8:
+            self.out.append(self.acc & 255); self.acc >>= 8; self.n -= 8
+    def code(self, c, k):
+        self.put(int(format(c, '0%db' % k)[::-1], 2) if k else 0, k)
+    def align(self):
+        if self.n % 8: self.put(0, 8 - self.n % 8)
+    def bytes(self):
+        return bytes(self.out) + (bytes([self.acc]) if self.n else b'')
+
+def canonical(lens):
+    mx = max(lens + [0]); cnt = [0] * (mx + 2)
+    for l in lens:
+        if l: cnt[l] += 1
+    code, nxt = 0, [0] * (mx + 2)
+    for b in range(1, mx + 1):
+        code = (code + cnt[b - 1]) << 1; nxt[b] = code
+    res = {}
+    for s, l in enumerate(lens):
+        if l: res[s] = (nxt[l], l); nxt[l] += 1
+    return res
+
+def huffman_lens(freq, n, maxlen):
+    import heapq
+    syms = [s for s in range(n) if freq[s]]
+    lens = [0] * n
+    if len(syms) == 1:
+        lens[syms[0]] = 1; return lens
+    for _ in range(20):
+        heap = [(freq[s], i, [s]) for i, s in enumerate(syms)]
+        heapq.heapify(heap); k = len(heap); lens = [0] * n
+        while len(heap) > 1:
+            f1, _, a = heapq.heappop(heap); f2, _, b = heapq.heappop(heap)
+            for s in a + b: lens[s] += 1
+            heapq.heappush(heap, (f1 + f2, k, a + b)); k += 1
+        if max(lens) <= maxlen: return lens
+        freq = [f and (f + 7) // 2 for f in freq]
+    return None
+
+LEN_BASE = [3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258]
+LEN_EXTRA = [0]*8 + [1]*4 + [2]*4 + [3]*4 + [4]*4 + [5]*4 + [0]
+DIST_BASE = [1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,
+             2049,3073,4097,6145,8193,12289,16385,24577]
+DIST_EXTRA = [0,0,0,0] + [k for k in range(1, 14) for _ in (0, 1)]
+BORDER = [16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15]
+FIXED_LIT = [8]*144 + [9]*112 + [7]*24 + [8]*8
+
+def len_sym(l):
+    if l == 258: return 285, 0
+    c = max(i for i in range(29) if LEN_BASE[i] <= l)
+    return 257 + c, l - LEN_BASE[c]
+
+def dist_sym(d):
+    c = max(i for i in range(30) if DIST_BASE[i] <= d)
+    return c, d - DIST_BASE[c]
+
+def tokens(r, produced, n, maxdist_ok=True):
+    """Random literals and copies; distances usually within the output."""
+    ts = []
+    for _ in range(n):
+        if r.random() < 0.5 or produced == 0:
+            ts.append(r.randrange(256)); produced += 1
+        else:
+            limit = min(produced, 32768)
+            if not maxdist_ok and r.random() < 0.02:
+                d = r.randint(1, 32768)            # possibly before the start
+            else:
+                d = r.choice([1, 2, limit, r.randint(1, limit), r.randint(1, min(limit, 64))])
+            l = r.choice([3, 4, 258, 257, 10, 11, r.randint(3, 258)])
+            ts.append((l, d)); produced += l
+    return ts, produced
+
+def put_tokens(w, lc, dc, ts):
+    for t in ts:
+        if isinstance(t, int):
+            w.code(*lc[t])
+        else:
+            s, e = len_sym(t[0]); w.code(*lc[s]); w.put(e, LEN_EXTRA[s - 257])
+            s, e = dist_sym(t[1]); w.code(*dc[s]); w.put(e, DIST_EXTRA[s])
+
+def rle_lengths(r, seq):
+    items, i = [], 0
+    while i < len(seq):
+        l = seq[i]; j = i
+        while j < len(seq) and seq[j] == l: j += 1
+        run = j - i
+        if l == 0 and run >= 3 and r.random() < 0.9:
+            k = min(run, 138 if run >= 11 else 10)
+            if k >= 11: items.append((18, k - 11))
+            else: items.append((17, k - 3))
+            i += k
+        elif i > 0 and seq[i - 1] == l and run >= 3 and r.random() < 0.9:
+            k = min(run, 6); items.append((16, k - 3)); i += k
+        else:
+            items.append((l, None)); i += 1
+    return items
+
+def dynamic_block(r, w, final, produced, mode):
+    ts, produced = tokens(r, produced, r.randint(0, 3000), maxdist_ok=(mode != 'far'))
+    lf = [0] * 286; df = [0] * 30
+    for t in ts:
+        if isinstance(t, int): lf[t] += 1
+        else: lf[len_sym(t[0])[0]] += 1; df[dist_sym(t[1])[0]] += 1
+    lf[256] += 1
+    for s in range(286):                       # random unused symbols
+        if r.random() < 0.05: lf[s] += r.randint(1, 5)
+    if r.random() < 0.3:
+        for s in range(30):
+            if r.random() < 0.2: df[s] += 1
+    ll = huffman_lens(lf, 286, 15)
+    dl = huffman_lens(df, 30, 15) if any(df) else [0] * 30
+    if ll is None or dl is None:
+        return None, produced
+    nl = max(257, max(i + 1 for i, l in enumerate(ll) if l))
+    nd = max(1, max((i + 1 for i, l in enumerate(dl) if l), default=1))
+    if mode == 'bad' and r.random() < 0.5:     # damage a code
+        k = r.randrange(nl)
+        ll[k] = max(0, min(15, ll[k] + r.choice([-1, 1])))
+    seq = ll[:nl] + dl[:nd]
+    items = rle_lengths(r, seq)
+    if mode == 'bad' and r.random() < 0.3:
+        items.insert(0, (16, r.randint(0, 3)))   # repeat at the start
+    cf = [0] * 19
+    for s, _ in items: cf[s] += 1
+    cl = huffman_lens(cf, 19, 7)
+    if cl is None:
+        return None, produced
+    order = [cl[s] for s in BORDER]
+    hc = max(4, max(i + 1 for i, l in enumerate(order) if l))
+    w.put(final, 1); w.put(2, 2); w.put(nl - 257, 5); w.put(nd - 1, 5); w.put(hc - 4, 4)
+    for l in order[:hc]: w.put(l, 3)
+    cc = canonical(cl)
+    for s, x in items:
+        w.code(*cc[s])
+        if s == 16: w.put(x, 2)
+        elif s == 17: w.put(x, 3)
+        elif s == 18: w.put(x, 7)
+    lc, dc = canonical(ll), canonical(dl)
+    try:
+        put_tokens(w, lc, dc, ts)
+        w.code(*lc[256])
+    except KeyError:          # a damaged code lost a needed symbol
+        return None, produced
+    return ts, produced
+
+def gen_stream(r, mode='ok'):
+    """A random DEFLATE stream as a gzip member, and its intended output."""
+    w = Bits(); produced = 0
+    nblocks = r.randint(1, 12)
+    for b in range(nblocks):
+        final = int(b == nblocks - 1)
+        t = r.choice(['stored', 'fixed', 'dynamic', 'dynamic'])
+        if t == 'stored':
+            w.put(final, 1); w.put(0, 2); w.align()
+            n = r.choice([0, 1, r.randint(0, 3000), r.randint(0, 65535)])
+            w.put(n, 16); w.put(0xffff ^ n if mode != 'bad' or r.random() < 0.9 else n, 16)
+            for x in r.randbytes(n): w.put(x, 8)
+            produced += n
+        elif t == 'fixed':
+            ts, produced = tokens(r, produced, r.randint(0, 3000), maxdist_ok=(mode != 'far'))
+            w.put(final, 1); w.put(1, 2)
+            lc = canonical(FIXED_LIT); dc = canonical([5] * 32)
+            put_tokens(w, lc, dc, ts)
+            if mode == 'bad' and r.random() < 0.1:
+                w.code(*lc[r.choice([286, 287])]); w.code(*dc[r.choice([30, 31])])
+            w.code(*lc[256])
+        else:
+            ts, produced = dynamic_block(r, w, final, produced, mode)
+            if ts is None:
+                return None
+    raw = w.bytes()
+    # the trailer is computed by decoding with zlib where possible
+    try:
+        data = zlib.decompressobj(-15).decompress(raw)
+    except zlib.error:
+        data = b''
+    return gz_member(raw, data)
+
+# ----------------------------------------------------------- the cases
+
+def compress_requests(data, levels=range(1, 10)):
+    reqs = []
+    for lev in levels:
+        payload = gz_compress(data, lev)
+        reqs.append(('c', lev, data, len(payload) + 1024, ('eq', payload)))
+        reqs.append(('d', 0, payload + struct.pack('<II', zlib.crc32(data), len(data) & 0xffffffff),
+                     len(data) + 1024, ('eq', data)))
+    return reqs
+
+def mutate(r, member):
+    b = bytearray(member)
+    lo, hi = 10, max(11, len(b) - 8)
+    for _ in range(r.choice([1, 1, 1, 2, 3, 8])):
+        k = r.randrange(5)
+        i = r.randrange(lo, hi) if hi > lo else lo
+        if i >= len(b): break
+        if k == 0: b[i] ^= 1 << r.randrange(8)
+        elif k == 1: b[i] = r.randrange(256)
+        elif k == 2: del b[i]
+        elif k == 3: b.insert(i, r.randrange(256))
+        else:
+            j = min(len(b), i + r.randint(1, 20)); b[i:j] = r.randbytes(j - i)
+    return bytes(b)
+
+def case(gen, seed):
+    r = random.Random('%s/%d' % (gen, seed))
+    if gen in GENERATORS:
+        data = GENERATORS[gen](r)
+        levels = range(1, 10) if gen != 'big' else [r.choice([1, 6, 9])]
+        return compress_requests(data, levels)
+    if gen == 'mutate':
+        data = r.choice(list(GENERATORS.values())[:6])(r)[:r.randint(1, 100000)]
+        member = subprocess.run(['gzip', '-%d' % r.randint(1, 9), '-n', '-c'], input=data,
+                                capture_output=True, check=True).stdout
+        return [decompress_request(mutate(r, member)) for _ in range(20)]
+    if gen == 'truncate':
+        data = gen_text(r)
+        member = subprocess.run(['gzip', '-%d' % r.randint(1, 9), '-n', '-c'], input=data,
+                                capture_output=True, check=True).stdout
+        return [decompress_request(member[:r.randint(10, len(member))]) for _ in range(10)]
+    if gen in ('stream', 'stream_bad', 'stream_far'):
+        mode = {'stream': 'ok', 'stream_bad': 'bad', 'stream_far': 'far'}[gen]
+        reqs = []
+        for _ in range(5):
+            m = gen_stream(r, mode)
+            if m is not None:
+                reqs.append(decompress_request(m))
+        return reqs
+    raise ValueError(gen)
+
+GENERATORS = {'sizes': gen_sizes, 'periodic': gen_periodic, 'text': gen_text,
+              'mixed': gen_mixed, 'chains': gen_chains, 'literals': gen_literals,
+              'file': gen_file, 'big': gen_big}
+ALL_GENS = list(GENERATORS) + ['mutate', 'truncate', 'stream', 'stream_bad', 'stream_far']
+
+# ------------------------------------------------------------ workers
+
+_batch = None
+def init_worker(path):
+    global _batch
+    _batch = Batch(path)
+
+def run_task(task):
+    gen, seed = task
+    try:
+        reqs = case(gen, seed)
+    except subprocess.CalledProcessError as e:
+        return gen, seed, [], ['oracle failed: %s' % e], []
+    fails, outcome = [], []
+    for i, (mode, lev, data, cap, exp) in enumerate(reqs):
+        res = _batch.call(mode, lev, data, cap, quick=(exp[0] == 'any'))
+        msg = judge(res, exp)
+        outcome.append((mode, exp[0], res[0] if isinstance(res[0], str) else 'ok'))
+        if msg:
+            fails.append((i, mode, lev, msg))
+    return gen, seed, reqs, fails, outcome
+
+def check_task(item):
+    mode, lev, data, cap, exp = item
+    res = _batch.call(mode, lev, data, cap, quick=(exp[0] == 'any'))
+    return judge(res, exp)
+
+def main():
+    args = sys.argv[1:]
+    jobs = 8; seed0 = 0
+    if '--jobs' in args:
+        i = args.index('--jobs'); jobs = int(args[i + 1]); del args[i:i + 2]
+    if '--seed' in args:
+        i = args.index('--seed'); seed0 = int(args[i + 1]); del args[i:i + 2]
+    cmd = args[0]
+    if cmd == 'check':
+        batch, fn = args[1], args[2]
+        with open(fn, 'rb') as f:
+            reqs = pickle.load(f)
+        with Pool(jobs, init_worker, (os.path.abspath(batch),)) as pool:
+            msgs = pool.map(check_task, reqs, chunksize=4)
+        bad = [m for m in msgs if m]
+        print('%d/%d requests failed' % (len(bad), len(reqs)))
+        for m in bad[:5]:
+            print('  ' + m[:300])
+        sys.exit(1 if bad else 0)
+    batch, outdir = args[1], args[2]
+    save = None
+    if cmd == 'save':
+        save = args[3]; specs = args[4:]
+    else:
+        specs = args[3:]
+    os.makedirs(outdir, exist_ok=True)
+    tasks = []
+    for spec in specs:
+        gen, n = spec.split(':')
+        tasks += [(gen, seed0 + k) for k in range(int(n))]
+    random.Random(seed0).shuffle(tasks)
+    t0 = time.time(); stats = {}; nfail = 0; saved = []; done = 0
+    with Pool(jobs, init_worker, (os.path.abspath(batch),)) as pool:
+        for gen, seed, reqs, fails, outcome in pool.imap_unordered(run_task, tasks):
+            done += 1
+            st = stats.setdefault(gen, {'cases': 0, 'requests': 0})
+            st['cases'] += 1; st['requests'] += len(reqs)
+            for mode, e, res in outcome:
+                key = '%s:%s%s' % (mode, e, '' if res == 'ok' else '/' + res)
+                st[key] = st.get(key, 0) + 1
+            if save is not None:
+                saved += reqs
+            for (i, mode, lev, msg) in fails:
+                nfail += 1
+                name = os.path.join(outdir, 'fail-%s-%d-%d' % (gen, seed, i))
+                with open(name + '.txt', 'w') as f:
+                    f.write('%s seed %d request %d mode %s level %d: %s\n'
+                            % (gen, seed, i, mode, lev, msg))
+                with open(name + '.in', 'wb') as f:
+                    f.write(reqs[i][2] if reqs else b'')
+                print('FAIL %s seed %d req %d (%s -%d): %s' % (gen, seed, i, mode, lev, msg[:200]),
+                      flush=True)
+            if done % 500 == 0:
+                print('%d/%d cases, %d failures, %.0fs' % (done, len(tasks), nfail,
+                      time.time() - t0), flush=True)
+    print('== %d cases in %.0fs, %d failures' % (done, time.time() - t0, nfail))
+    for gen in sorted(stats):
+        print('  %-11s %s' % (gen, ', '.join('%s=%d' % kv for kv in sorted(stats[gen].items()))))
+    if save is not None:
+        with open(save, 'wb') as f:
+            pickle.dump(saved, f)
+        print('saved %d requests to %s' % (len(saved), save))
+    sys.exit(1 if nfail else 0)
+
+if __name__ == '__main__':
+    main()

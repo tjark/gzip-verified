@@ -1,0 +1,12 @@
+# Isabelle build output
+output/
+browser_info/
+*.log
+# Python
+__pycache__/
+*.pyc
+# Test build products
+*.o
+a.out
+test/harness
+test/difftest/batch
