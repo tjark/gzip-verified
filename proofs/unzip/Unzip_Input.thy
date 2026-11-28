@@ -1,0 +1,216 @@
+theory Unzip_Input
+  imports Unzip_Bits
+begin
+
+section \<open>Reading the compressed input\<close>
+
+definition bytes_at :: "lifted_globals \<Rightarrow> 8 word ptr \<Rightarrow> byte list \<Rightarrow> bool" where
+  "bytes_at s p xs \<longleftrightarrow>
+     (\<forall>j<length xs. IS_VALID(8 word) s (p +\<^sub>p int j) \<and> heap_w8 s (p +\<^sub>p int j) = xs ! j)"
+
+definition valid_buf :: "lifted_globals \<Rightarrow> 8 word ptr \<Rightarrow> nat \<Rightarrow> bool" where
+  "valid_buf s p n \<longleftrightarrow> (\<forall>j<n. IS_VALID(8 word) s (p +\<^sub>p int j))"
+
+definition in_buf :: "8 word ptr \<Rightarrow> nat \<Rightarrow> 8 word ptr \<Rightarrow> bool" where
+  "in_buf p n q \<longleftrightarrow> (\<exists>j<n. q = p +\<^sub>p int j)"
+
+text \<open>The \<open>q\<close>-th byte of the compressed data padded with zeros.\<close>
+
+definition pbyte8 :: "byte list \<Rightarrow> nat \<Rightarrow> byte" where
+  "pbyte8 cs q = (if q < length cs then cs ! q else 0)"
+
+text \<open>The input \<open>src[0..src_len)\<close> holds \<open>cs\<close>; \<open>inbuf[0..INBUFSIZ)\<close> is valid and disjoint from it.\<close>
+
+definition src_ok :: "byte list \<Rightarrow> lifted_globals \<Rightarrow> bool" where
+  "src_ok cs s \<longleftrightarrow> bytes_at s (src_'' s) cs \<and> unat (src_len_'' s) = length cs \<and>
+     valid_buf s (inbuf_'' s) 32768 \<and>
+     (\<forall>k<length cs. \<not> in_buf (inbuf_'' s) 32768 (src_'' s +\<^sub>p int k))"
+
+lemma ptr_add_inj8:
+  fixes p :: "8 word ptr"
+  assumes "p +\<^sub>p int i = p +\<^sub>p int j" "i < 2 ^ 32" "j < 2 ^ 32"
+  shows "i = j"
+  using assms by (simp add: ptr_add_def word_of_nat_eq_iff take_bit_nat_eq_self)
+
+text \<open>Invariant of the copy loop of \<open>fill_inbuf\<close>, started in state \<open>s0\<close>.\<close>
+
+definition fill_inv :: "byte list \<Rightarrow> lifted_globals \<Rightarrow> lifted_globals \<Rightarrow> bool" where
+  "fill_inv cs s0 t \<longleftrightarrow> (\<exists>h n. t = s0\<lparr>heap_w8 := h, insize_'' := n, src_pos_'' := src_pos_'' s0 + n\<rparr> \<and>
+     unat n \<le> 32768 \<and> unat (src_pos_'' s0) + unat n \<le> length cs \<and>
+     (\<forall>j<unat n. h (inbuf_'' s0 +\<^sub>p int j) = cs ! (unat (src_pos_'' s0) + j)) \<and>
+     (\<forall>p. \<not> in_buf (inbuf_'' s0) 32768 p \<longrightarrow> h p = heap_w8 s0 p))"
+
+text \<open>The state after \<open>fill_inbuf\<close> when it returns the \<open>q\<close>-th byte.\<close>
+
+definition filled :: "byte list \<Rightarrow> nat \<Rightarrow> lifted_globals \<Rightarrow> lifted_globals \<Rightarrow> bool" where
+  "filled cs q s t \<longleftrightarrow> (\<exists>h n sp.
+     t = s\<lparr>heap_w8 := h, insize_'' := n, inptr_'' := 1, src_pos_'' := sp\<rparr> \<and>
+     1 \<le> unat n \<and> unat n \<le> 32768 \<and>
+     (\<forall>j<unat n. h (inbuf_'' s +\<^sub>p int j) = pbyte8 cs (q + j)) \<and>
+     unat sp = min (length cs) (q + unat n) \<and> (length cs < q + unat n \<longrightarrow> unat n = 1) \<and>
+     (\<forall>p. \<not> in_buf (inbuf_'' s) 32768 p \<longrightarrow> h p = heap_w8 s p))"
+
+context gzip_core_global_addresses
+begin
+
+lemma fill_inbuf'_correct:
+  assumes ok: "src_ok cs s" and pos: "unat (src_pos_'' s) = min (length cs) q"
+  shows "fill_inbuf' 0 \<bullet> s
+    \<lbrace>\<lambda>r t. r = Result (uint (pbyte8 cs q)) \<and> filled cs q s t\<rbrace>"
+  unfolding fill_inbuf'_def
+  apply runs_to_vcg
+  apply (rule runs_to_whileLoop_res'[where I = "\<lambda>_ t. fill_inv cs (s\<lparr>insize_'' := 0\<rparr>) t"
+        and R = "measure (\<lambda>((), t). 32768 - unat (insize_'' t))"])
+  subgoal by simp
+  subgoal
+    using ok pos by (auto simp: fill_inv_def intro!: exI[of _ "heap_w8 s"] exI[of _ 0])
+  subgoal for r t
+  proof -
+    assume ex: "\<not> (insize_'' t < 0x8000 \<and> src_pos_'' t < src_len_'' t)"
+      and "fill_inv cs (s\<lparr>insize_'' := 0\<rparr>) t"
+    then obtain h n where t: "t = s\<lparr>heap_w8 := h, insize_'' := n, src_pos_'' := src_pos_'' s + n\<rparr>"
+      and n: "unat n \<le> 32768" "unat (src_pos_'' s) + unat n \<le> length cs"
+      and hv: "\<forall>j<unat n. h (inbuf_'' s +\<^sub>p int j) = cs ! (unat (src_pos_'' s) + j)"
+      and fr: "\<forall>p. \<not> in_buf (inbuf_'' s) 32768 p \<longrightarrow> h p = heap_w8 s p"
+      by (auto simp: fill_inv_def)
+    have len: "length cs < 2 ^ 32"
+      using ok unat_lt2p[of "src_len_'' s"] by (simp add: src_ok_def)
+    have slen: "unat (src_len_'' s) = length cs"
+      using ok by (simp add: src_ok_def)
+    have "\<forall>j<32768. IS_VALID(8 word) s (inbuf_'' s +\<^sub>p int j)"
+      using ok by (simp add: src_ok_def valid_buf_def)
+    then have "IS_VALID(8 word) s (inbuf_'' s +\<^sub>p int 0)"
+      by (rule allE[of _ 0]) simp
+    then have vin0: "IS_VALID(8 word) s (inbuf_'' s)"
+      by simp
+    have inb0: "in_buf (inbuf_'' s) 32768 (inbuf_'' s)"
+      unfolding in_buf_def by (rule exI[of _ 0]) simp
+    have sp: "unat (src_pos_'' s + n) = unat (src_pos_'' s) + unat n"
+      using n len by (intro unat_add_lem[THEN iffD1]) simp
+    show ?thesis
+    proof (cases "n = 0")
+      case True
+      have "\<not> unat (src_pos_'' s) < length cs"
+        using ex t True slen by (simp add: word_less_nat_alt)
+      then have q: "length cs \<le> q" "unat (src_pos_'' s) = length cs"
+        using pos n by auto
+      have fl: "filled cs q s (s\<lparr>heap_w8 := h(inbuf_'' s := 0), insize_'' := 1, inptr_'' := 1,
+                             src_pos_'' := src_pos_'' s\<rparr>)"
+        unfolding filled_def
+        apply (rule exI[of _ "h(inbuf_'' s := 0)"], rule exI[of _ 1], rule exI[of _ "src_pos_'' s"])
+        apply (intro conjI)
+        subgoal by simp
+        subgoal by simp
+        subgoal by simp
+        subgoal using q by (simp add: pbyte8_def)
+        subgoal using q by simp
+        subgoal by simp
+        subgoal using fr inb0 by auto
+        done
+      show ?thesis
+        unfolding t using True vin0 q fl
+        apply simp
+        apply runs_to_vcg
+         apply (simp_all add: pbyte8_def comp_def)
+        done
+    next
+      case False
+      have n0: "0 < unat n"
+        using False by (simp add: unat_gt_0)
+      have q: "q = unat (src_pos_'' s)" "unat (src_pos_'' s) < length cs"
+        using pos n n0 by auto
+      have h0: "h (inbuf_'' s) = pbyte8 cs q"
+        using hv[rule_format, of 0] n0 q by (simp add: pbyte8_def)
+      have fl: "filled cs q s (s\<lparr>heap_w8 := h, insize_'' := n, src_pos_'' := src_pos_'' s + n,
+                             inptr_'' := 1\<rparr>)"
+        unfolding filled_def
+        apply (rule exI[of _ h], rule exI[of _ n], rule exI[of _ "src_pos_'' s + n"])
+        apply (intro conjI)
+        subgoal by simp
+        subgoal using n0 by simp
+        subgoal using n by simp
+        subgoal using hv q n by (simp add: pbyte8_def)
+        subgoal using sp q n by simp
+        subgoal using q n by simp
+        subgoal using fr by blast
+        done
+      show ?thesis
+        unfolding t using False vin0 h0 fl
+        apply simp
+        apply runs_to_vcg
+         apply simp_all
+        done
+    qed
+  qed
+  subgoal for r t
+  proof -
+    assume c: "insize_'' t < 0x8000 \<and> src_pos_'' t < src_len_'' t"
+      and "fill_inv cs (s\<lparr>insize_'' := 0\<rparr>) t"
+    then obtain h n where t: "t = s\<lparr>heap_w8 := h, insize_'' := n, src_pos_'' := src_pos_'' s + n\<rparr>"
+      and n: "unat n \<le> 32768" "unat (src_pos_'' s) + unat n \<le> length cs"
+      and hv: "\<forall>j<unat n. h (inbuf_'' s +\<^sub>p int j) = cs ! (unat (src_pos_'' s) + j)"
+      and fr: "\<forall>p. \<not> in_buf (inbuf_'' s) 32768 p \<longrightarrow> h p = heap_w8 s p"
+      by (auto simp: fill_inv_def)
+    have len: "length cs < 2 ^ 32"
+      using ok unat_lt2p[of "src_len_'' s"] by (simp add: src_ok_def)
+    have n32: "unat n < 32768"
+      using c t by (simp add: word_less_nat_alt)
+    have sp: "unat (src_pos_'' s + n) = unat (src_pos_'' s) + unat n"
+      using n len by (intro unat_add_lem[THEN iffD1]) simp
+    have splt: "unat (src_pos_'' s) + unat n < length cs"
+      using c t ok sp by (simp add: src_ok_def word_less_nat_alt)
+    have "unat (n + 1) = unat n + unat (1 :: 32 word)"
+      using n32 by (intro unat_add_lem[THEN iffD1]) simp
+    then have n1: "unat (n + 1) = unat n + 1"
+      by simp
+    have sp1: "unat (src_pos_'' s + (n + 1)) = unat (src_pos_'' s) + unat n + 1"
+      using splt len n1 by (subst unat_add_lem[THEN iffD1]) simp_all
+    have "\<forall>j<32768. IS_VALID(8 word) s (inbuf_'' s +\<^sub>p int j)"
+      using ok by (simp add: src_ok_def valid_buf_def)
+    then have vin: "IS_VALID(8 word) s (inbuf_'' s +\<^sub>p int (unat n))"
+      using n32 by blast
+    have src_k: "IS_VALID(8 word) s (src_'' s +\<^sub>p int k) \<and> heap_w8 s (src_'' s +\<^sub>p int k) = cs ! k"
+      if "k < length cs" for k
+      using ok that by (simp add: src_ok_def bytes_at_def)
+    have nin: "\<not> in_buf (inbuf_'' s) 32768 (src_'' s +\<^sub>p int k)" if "k < length cs" for k
+      using ok that by (simp add: src_ok_def)
+    define p0 where "p0 = unat (src_pos_'' s) + unat n"
+    have up: "uint (src_pos_'' s + n) = int p0"
+      using arg_cong[OF sp, of int] by (simp add: p0_def)
+    have hsrc: "h (src_'' s +\<^sub>p int p0) = cs ! p0"
+      using fr nin[of p0] src_k[of p0] splt by (simp add: p0_def)
+    have hsrc': "h (src_'' s +\<^sub>p uint (src_pos_'' s + n)) = cs ! p0"
+      using hsrc by (simp add: up)
+    have ninj: "inbuf_'' s +\<^sub>p int j \<noteq> inbuf_'' s +\<^sub>p uint n" if "j < unat n" for j
+    proof
+      assume "inbuf_'' s +\<^sub>p int j = inbuf_'' s +\<^sub>p uint n"
+      then have "inbuf_'' s +\<^sub>p int j = inbuf_'' s +\<^sub>p int (unat n)"
+        by simp
+      then have "j = unat n"
+        using that n32 by (intro ptr_add_inj8) simp_all
+      with that show False by simp
+    qed
+    show ?thesis
+      unfolding t
+      apply runs_to_vcg
+      subgoal using vin by simp
+      subgoal
+      proof -
+        have "p0 < length cs" using splt by (simp add: p0_def)
+        then show ?thesis using src_k[of p0] up by simp
+      qed
+      subgoal
+        unfolding fill_inv_def
+        apply (rule exI[of _ "h(inbuf_'' s +\<^sub>p int (unat n) := cs ! p0)"])
+        apply (rule exI[of _ "n + 1"])
+        using n32 n1 sp sp1 splt hv fr hsrc' ninj
+        apply (auto simp: p0_def nth_append less_Suc_eq in_buf_def add.assoc comp_def)
+        done
+      subgoal using n1 n32 by simp
+      done
+  qed
+  done
+
+end
+
+end

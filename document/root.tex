@@ -1,0 +1,89 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{isabelle,isabellesym}
+
+% further packages required for unusual symbols (see also
+% isabellesym.sty), use only when needed
+
+\usepackage{amssymb}
+  %for \<leadsto>, \<box>, \<diamond>, \<sqsupset>, \<mho>, \<Join>,
+  %\<lhd>, \<lesssim>, \<greatersim>, \<lessapprox>, \<greaterapprox>,
+  %\<triangleq>, \<yen>, \<lozenge>
+
+%\usepackage{eurosym}
+  %for \<euro>
+
+%\usepackage[only,bigsqcap,bigparallel,fatsemi,interleave,sslash]{stmaryrd}
+  %for \<Sqinter>, \<Parallel>, \<Zsemi>, \<Parallel>, \<sslash>
+
+%\usepackage{eufrak}
+  %for \<AA> ... \<ZZ>, \<aa> ... \<zz> (also included in amssymb)
+
+%\usepackage{textcomp}
+  %for \<onequarter>, \<onehalf>, \<threequarters>, \<degree>, \<cent>,
+  %\<currency>
+
+% this should be the last package used
+\usepackage{pdfsetup}
+
+% urls in roman style, theory text in math-similar italics
+\urlstyle{rm}
+\isabellestyle{it}
+
+% for uniform font size
+%\renewcommand{\isastyle}{\isastyleminor}
+
+
+\begin{document}
+
+\title{A Verified Implementation of DEFLATE in GNU Gzip}
+\author{Tjark Weber}
+\maketitle
+
+\begin{abstract}
+  We verify the DEFLATE compressor (compression levels 1 to 9) and decompressor of GNU
+  Gzip~\cite{gzip} with Isabelle/HOL and AutoCorres2~\cite{AutoCorres2-AFP}. The C code
+  follows Gzip's source text; it was changed only where the C parser requires it, or to
+  replace file I/O by memory buffers. We formalize DEFLATE following RFC~1951~\cite{rfc1951}
+  and prove a total-correctness round-trip theorem: at every compression level, compression
+  terminates without undefined behaviour and produces a valid DEFLATE stream that decodes,
+  according to the specification, to the input; the output buffer overflows exactly when this
+  stream does not fit; and decompression of the stream terminates and reproduces the input.
+  The verification covers the raw DEFLATE data only: the Gzip file format of
+  RFC~1952~\cite{rfc1952}, with its header and its trailer of CRC-32 checksum and input size,
+  is out of scope.
+\end{abstract}
+
+\tableofcontents
+
+\section{Overview}
+
+The file \texttt{gzip\_core.c} contains the compressor and decompressor of GNU Gzip,
+extracted from Gzip's \texttt{deflate.c}, \texttt{trees.c}, \texttt{bits.c},
+\texttt{inflate.c} and \texttt{util.c}. Its header comment lists every change made to
+Gzip's code. Theory \texttt{Gzip\_C} translates it with the C parser~\cite{Tuch-POPL07} and
+AutoCorres2~\cite{Greenaway-ITP12,Greenaway-PLDI14,AutoCorres2-AFP}. The theories in
+\texttt{proofs/spec/} specify DEFLATE (\texttt{Deflate\_Spec}, tested by evaluation in
+\texttt{Deflate\_Spec\_Test}). The theories in \texttt{proofs/unzip/} (\texttt{Unzip\_*})
+prove the decompressor \texttt{unzip} correct, those in \texttt{proofs/zip/} (\texttt{Zip\_*})
+the compressor \texttt{zip}. The rest of a theory name
+\texttt{Unzip\_}\ldots{} or \texttt{Zip\_}\ldots{} names the C function or the part of the
+code it verifies. \texttt{Bit\_Buffer}, \texttt{Huft\_*}, \texttt{Huffman\_Tree} and
+\texttt{Length\_Rle} model Gzip's algorithms independently of the C code. The main theorem \texttt{zip\_round\_trip} is in
+theory \texttt{Gzip\_Roundtrip}.
+
+% sane default for proof documents
+\parindent 0pt\parskip 0.5ex
+
+% generated text of all theories
+\input{session}
+
+\bibliographystyle{abbrv}
+\bibliography{root}
+
+\end{document}
+
+%%% Local Variables:
+%%% mode: latex
+%%% TeX-master: t
+%%% End:
