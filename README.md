@@ -99,12 +99,13 @@ The proofs contain no `sorry`.
   output of `zip`. On some truncated streams, `gzip_core.c`
   supplies zero bytes where Gzip would read its trailer, and may loop forever.
 - **The machine model.** The theorem is about AutoCorres2's translation of
-  the C code. That translation uses the C parser's 32-bit model, where
-  `unsigned long` is 32 bits wide. To target a 64-bit model instead, set the
-  environment variable `L4V_ARCH` to `X64` (or `ARM64` or `RISCV64`) before
-  building, which makes the C parser use 64-bit `long` and pointers; this
-  rebuilds AutoCorres2 and `Gzip_C`, and the proofs, which state sizes such as
-  `n` and `cap` as 32-bit words, would have to be adapted.
+  the C code. That translation uses the C parser's default target
+  architecture, 32-bit ARM, where `unsigned long` and pointers are 32 bits
+  wide. The C parser can target a 64-bit architecture instead (`X64`, `ARM64`
+  or `RISCV64`, selected by the environment variable `L4V_ARCH` when
+  AutoCorres2 is built), with 64-bit `long` and pointers; the proofs, which
+  state sizes such as `n` and `cap` as 32-bit words, would then have to be
+  adapted.
 
 ## Building
 
