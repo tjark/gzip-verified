@@ -408,12 +408,12 @@ definition dyn_tail :: "32 word \<Rightarrow> 32 word \<Rightarrow> (int, int, l
      throw (if ret \<noteq> 0 then 1 else 0)
    }"
 
-definition bl_body :: "32 word \<Rightarrow> 32 word \<times> 32 word \<times> 32 word \<Rightarrow> (32 word \<times> 32 word \<times> 32 word, lifted_globals) res_monad" where
+definition bl_body :: "32 word \<Rightarrow> ulg \<times> 32 word \<times> 32 word \<Rightarrow> (ulg \<times> 32 word \<times> 32 word, lifted_globals) res_monad" where
   "bl_body w = (\<lambda>(b, j, k). do {
      (b, k) \<leftarrow> NBU 3 w (b, k);
      guard (\<lambda>s. Gzip_C.border.[unat j] < 0x13C);
      guard (\<lambda>s. j < 0x13);
-     modify (ll_''_update (\<lambda>a. Arrays.update a (unat (Gzip_C.border.[unat j])) (b && 7)));
+     modify (ll_''_update (\<lambda>a. Arrays.update a (unat (Gzip_C.border.[unat j])) (u32_of_ulg b && 7)));
      return (shiftr b 3, j + 1, k - 3)
    })"
 
@@ -423,14 +423,14 @@ lemma inflate_dynamic_eq:
      k \<leftarrow> gets bk_'';
      w \<leftarrow> gets outcnt_'';
      (b, k) \<leftarrow> NBU 5 w (b, k);
-     nl \<leftarrow> return (0x101 + (b && 0x1F));
+     nl \<leftarrow> return (0x101 + (u32_of_ulg b && 0x1F));
      (b, k) \<leftarrow> NBU 5 w (shiftr b 5, k - 5);
-     nd \<leftarrow> return (1 + (b && 0x1F));
+     nd \<leftarrow> return (1 + (u32_of_ulg b && 0x1F));
      (b, k) \<leftarrow> NBU 4 w (shiftr b 5, k - 5);
      condition (\<lambda>s. 0x11E < nl \<or> 0x1E < nd)
        (return 1)
        (do {
-          (b, j, k) \<leftarrow> whileLoop (\<lambda>(ba, j, k) s. j < 4 + (b && 0xF)) (bl_body w) (shiftr b 4, 0, k - 4);
+          (b, j, k) \<leftarrow> whileLoop (\<lambda>(ba, j, k) s. j < 4 + (u32_of_ulg b && 0xF)) (bl_body w) (shiftr b 4, 0, k - 4);
           j \<leftarrow> whileLoop (\<lambda>j s. j < 0x13)
             (\<lambda>j. do {
                guard (\<lambda>s. Gzip_C.border.[unat j] < 0x13C);
@@ -479,13 +479,13 @@ proof -
   define B where "B = Deflate_Spec.border"
   have Bd: "\<And>a b. a < 19 \<Longrightarrow> b < 19 \<Longrightarrow> B ! a = B ! b \<longleftrightarrow> a = b"
     unfolding B_def using border_facts(1,2) by (simp add: nth_eq_iff_index_eq)
-  define I where "I = (\<lambda>(v :: 32 word \<times> 32 word \<times> 32 word) (t :: lifted_globals). case v of (b, jw, k) \<Rightarrow>
+  define I where "I = (\<lambda>(v :: ulg \<times> 32 word \<times> 32 word) (t :: lifted_globals). case v of (b, jw, k) \<Rightarrow>
     unat jw \<le> unat nb \<and> dec_statel cs (j + 3 * unat jw) os b k w t \<and> outcnt_'' t = w \<and> lerase t = lerase s \<and>
     (\<forall>k < unat jw. aview (ll_'' t) (B ! k) = cl ! k) \<and>
     (\<forall>k. unat jw \<le> k \<longrightarrow> k < 19 \<longrightarrow> aview (ll_'' t) (B ! k) = aview (ll_'' s) (B ! k)))"
   show ?thesis
     apply (rule runs_to_whileLoop_res'[where I = I and
-          R = "measure (\<lambda>(v :: 32 word \<times> 32 word \<times> 32 word, t :: lifted_globals). unat nb - unat (fst (snd v)))"])
+          R = "measure (\<lambda>(v :: ulg \<times> 32 word \<times> 32 word, t :: lifted_globals). unat nb - unat (fst (snd v)))"])
     subgoal by simp
     subgoal unfolding I_def using st oc by simp
     subgoal premises p for v t
@@ -533,7 +533,7 @@ proof -
         apply (rule runs_to_weaken[OF NBU_field[OF stt ot W3 M7 g1]])
         subgoal premises q for r u
         proof -
-          obtain b1 k1 where r: "r = Result (b1, k1)" and mv: "b1 AND 7 = of_nat (cl ! unat jw)"
+          obtain b1 k1 where r: "r = Result (b1, k1)" and mv: "u32_of_ulg b1 AND 7 = of_nat (cl ! unat jw)"
             and st1: "dec_statel cs (j + 3 * unat jw + 3) os (b1 >> unat (3 :: 32 word)) (k1 - 3) w u"
             and o1: "outcnt_'' u = w" and e1: "dec_erase u = dec_erase t"
             using q by blast
@@ -546,9 +546,9 @@ proof -
             then show ?thesis
               unfolding pbits_def using bits_nat_less'[of "map (pbit cs) [j + 3 * unat jw..<j + 3 * unat jw + 3]"] by simp
           qed
-          define u1 where "u1 = ll_''_update (\<lambda>a. Arrays.update a (unat (Gzip_C.border.[unat jw])) (b1 AND 7)) u"
+          define u1 where "u1 = ll_''_update (\<lambda>a. Arrays.update a (unat (Gzip_C.border.[unat jw])) (u32_of_ulg b1 AND 7)) u"
           have av1: "aview (ll_'' u1) = (aview (ll_'' t))(B ! unat jw := cl ! unat jw)"
-            unfolding u1_def using aview_update[of "unat (Gzip_C.border.[unat jw])" "ll_'' u" "b1 AND 7"] bv b19 mv llu cl8
+            unfolding u1_def using aview_update[of "unat (Gzip_C.border.[unat jw])" "ll_'' u" "u32_of_ulg b1 AND 7"] bv b19 mv llu cl8
             by (simp add: unat_of_nat_eq)
           have i4: "\<forall>k < unat (jw + 1). aview (ll_'' u1) (B ! k) = cl ! k"
           proof (intro allI impI)
@@ -1077,7 +1077,7 @@ proof (cases rule: inflate_dynamic_SomeE)
     apply (rule runs_to_weaken[OF NBU_field[OF st0 oc W5 M5 g1]])
     subgoal premises p for r u1
     proof -
-      obtain b1 k1 where r: "r = Result (b1, k1)" and mv1: "b1 AND 0x1F = of_nat hl"
+      obtain b1 k1 where r: "r = Result (b1, k1)" and mv1: "u32_of_ulg b1 AND 0x1F = of_nat hl"
         and st1: "dec_statel cs i1 os (b1 >> 5) (k1 - 5) w u1" and o1: "outcnt_'' u1 = w"
         and e1: "dec_erase u1 = dec_erase s" and hl32: "hl < 32"
         using p by auto
@@ -1088,7 +1088,7 @@ proof (cases rule: inflate_dynamic_SomeE)
         apply (rule runs_to_weaken[OF NBU_field[OF st1 o1 W5 M5 g2]])
         subgoal premises p2 for r2 u2
         proof -
-          obtain b2 k2 where r2: "r2 = Result (b2, k2)" and mv2: "b2 AND 0x1F = of_nat hd"
+          obtain b2 k2 where r2: "r2 = Result (b2, k2)" and mv2: "u32_of_ulg b2 AND 0x1F = of_nat hd"
             and st2: "dec_statel cs i2 os (b2 >> 5) (k2 - 5) w u2" and o2: "outcnt_'' u2 = w"
             and e2: "dec_erase u2 = dec_erase u1" and hd32: "hd < 32"
             using p2 by auto
@@ -1099,7 +1099,7 @@ proof (cases rule: inflate_dynamic_SomeE)
             apply (rule runs_to_weaken[OF NBU_field[OF st2 o2 W4 M4 g3]])
             subgoal premises p3 for r3 u3
             proof -
-              obtain b3 k3 where r3: "r3 = Result (b3, k3)" and mv3: "b3 AND 0xF = of_nat hc"
+              obtain b3 k3 where r3: "r3 = Result (b3, k3)" and mv3: "u32_of_ulg b3 AND 0xF = of_nat hc"
                 and st3: "dec_statel cs i3 os (b3 >> 4) (k3 - 4) w u3" and o3: "outcnt_'' u3 = w"
                 and e3: "dec_erase u3 = dec_erase u2" and hc16: "hc < 16"
                 using p3 by auto

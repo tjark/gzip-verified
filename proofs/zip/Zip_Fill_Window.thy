@@ -44,10 +44,10 @@ proof -
   have k_le: "k \<le> unat size" "p0 + k \<le> length inp"
     unfolding k_def p0_def using src(3) by simp_all
   define I where "I = (\<lambda>(len :: 32 word) (t :: lifted_globals). \<exists>h. unat len \<le> k \<and>
-    t = s\<lparr>heap_w8 := h, src_pos_'' := src_pos_'' s + len\<rparr> \<and>
+    t = s\<lparr>heap_w8 := h, src_pos_'' := src_pos_'' s + UCAST(32 \<rightarrow> addr_bitsize) len\<rparr> \<and>
     (\<forall>j < unat len. h (window_'' s +\<^sub>p int (unat w + j)) = inp ! (p0 + j)) \<and>
     (\<forall>p. (\<forall>j < unat len. p \<noteq> window_'' s +\<^sub>p int (unat w + j)) \<longrightarrow> h p = heap_w8 s p))"
-  have len32: "length inp < 2 ^ 32"
+  have len32: "length inp < 2 ^ LENGTH(addr_bitsize)"
     using src(2) unat_lt2p[of "src_len_'' s"] by simp
   show ?thesis
     unfolding read_buf'_def
@@ -56,20 +56,20 @@ proof -
     subgoal unfolding I_def by (intro exI[of _ "heap_w8 s"]) simp
     subgoal premises p for len t
     proof -
-      obtain h where l: "unat len \<le> k" and t: "t = s\<lparr>heap_w8 := h, src_pos_'' := src_pos_'' s + len\<rparr>"
+      obtain h where l: "unat len \<le> k" and t: "t = s\<lparr>heap_w8 := h, src_pos_'' := src_pos_'' s + UCAST(32 \<rightarrow> addr_bitsize) len\<rparr>"
         and wr: "\<forall>j < unat len. h (window_'' s +\<^sub>p int (unat w + j)) = inp ! (p0 + j)"
         and fr: "\<forall>p. (\<forall>j < unat len. p \<noteq> window_'' s +\<^sub>p int (unat w + j)) \<longrightarrow> h p = heap_w8 s p"
         using p unfolding I_def by blast
-      have ex: "\<not> (len < size \<and> src_pos_'' s + len < src_len_'' s)"
+      have ex: "\<not> (len < size \<and> src_pos_'' s + UCAST(32 \<rightarrow> addr_bitsize) len < src_len_'' s)"
         using p t by simp
-      have pl: "unat (src_pos_'' s + len) = p0 + unat len"
-        using l k_le len32 unfolding p0_def by (simp add: unat_add_lem[symmetric])
+      have pl: "unat (src_pos_'' s + UCAST(32 \<rightarrow> addr_bitsize) len) = p0 + unat len"
+        using l k_le len32 unfolding p0_def by (subst unat_add_lem[THEN iffD1]) simp_all
       have "unat len = k"
       proof (rule ccontr)
         assume "unat len \<noteq> k"
         then have "unat len < unat size" "p0 + unat len < length inp"
           using l k_le unfolding k_def p0_def by auto
-        then have "len < size" "src_pos_'' s + len < src_len_'' s"
+        then have "len < size" "src_pos_'' s + UCAST(32 \<rightarrow> addr_bitsize) len < src_len_'' s"
           using pl src(2) by (simp_all add: word_less_nat_alt)
         then show False
           using ex by simp
@@ -78,24 +78,30 @@ proof -
         by (metis word_unat.Rep_inverse)
       have lk2: "unat len = k"
         by fact
+      have uk: "unat (word_of_nat k :: ulg) = k"
+        using lk2 k_le len32 by (simp add: unat_of_nat_eq)
+      have lku: "UCAST(32 \<rightarrow> addr_bitsize) len = word_of_nat k"
+        using uk lk2 by (simp add: word_unat_eq_iff)
+      have lku': "UCAST(32 \<rightarrow> addr_bitsize) (word_of_nat k :: 32 word) = (word_of_nat k :: ulg)"
+        using lku lk by simp
       show ?thesis
-        using t wr fr lk2 unfolding p0_def by (intro conjI exI[of _ h]) (simp_all add: lk)
+        using t wr fr lk2 unfolding p0_def by (intro conjI exI[of _ h]) (simp_all add: lk lku')
     qed
     subgoal premises p for len t
     proof -
-      obtain h where l: "unat len \<le> k" and t: "t = s\<lparr>heap_w8 := h, src_pos_'' := src_pos_'' s + len\<rparr>"
+      obtain h where l: "unat len \<le> k" and t: "t = s\<lparr>heap_w8 := h, src_pos_'' := src_pos_'' s + UCAST(32 \<rightarrow> addr_bitsize) len\<rparr>"
         and wr: "\<forall>j < unat len. h (window_'' s +\<^sub>p int (unat w + j)) = inp ! (p0 + j)"
         and fr: "\<forall>p. (\<forall>j < unat len. p \<noteq> window_'' s +\<^sub>p int (unat w + j)) \<longrightarrow> h p = heap_w8 s p"
         using p unfolding I_def by blast
-      have c: "len < size" "src_pos_'' s + len < src_len_'' s"
+      have c: "len < size" "src_pos_'' s + UCAST(32 \<rightarrow> addr_bitsize) len < src_len_'' s"
         using p t by simp_all
-      have pl: "unat (src_pos_'' s + len) = p0 + unat len"
-        using l k_le len32 unfolding p0_def by (simp add: unat_add_lem[symmetric])
+      have pl: "unat (src_pos_'' s + UCAST(32 \<rightarrow> addr_bitsize) len) = p0 + unat len"
+        using l k_le len32 unfolding p0_def by (subst unat_add_lem[THEN iffD1]) simp_all
       have lt: "unat len < k"
         using c pl src(2) unfolding k_def p0_def by (simp add: word_less_nat_alt)
       have uw: "uint (w + len) = int (unat w + unat len)"
         by (rule uint_add_small) (use lt k_le wsz in simp)
-      have up: "uint (src_pos_'' s + len) = int (p0 + unat len)"
+      have up: "uint (src_pos_'' s + UCAST(32 \<rightarrow> addr_bitsize) len) = int (p0 + unat len)"
         by (simp only: uint_nat pl)
       have vw: "IS_VALID(8 word) s (window_'' s +\<^sub>p int (unat w + unat len))"
         by (rule win[rule_format]) (use lt k_le in simp)
@@ -120,6 +126,8 @@ proof -
         using r1 r2 by (rule trans)
       have ul1: "unat (len + 1) = unat len + 1"
         by (rule unat_inc) (use lt k_le wsz in simp)
+      have u1: "UCAST(32 \<rightarrow> addr_bitsize) (len + 1) = UCAST(32 \<rightarrow> addr_bitsize) len + 1"
+        by (rule ucast_ulg_Suc) (use lt k_le wsz in simp)
       have ne: "\<And>j. j < unat len \<Longrightarrow> window_'' s +\<^sub>p int (unat w + unat len) \<noteq> window_'' s +\<^sub>p int (unat w + j)"
         using ptr_add_inj8[of "window_'' s"] lt k_le wsz by fastforce
       show ?thesis
@@ -131,7 +139,7 @@ proof -
           unfolding I_def
           apply (intro exI[of _ "h(window_'' s +\<^sub>p int (unat w + unat len) := inp ! (p0 + unat len))"] conjI)
           subgoal using lt ul1 by simp
-          subgoal using rd up by (simp add: add.assoc comp_def)
+          subgoal using rd up u1 by (simp add: add.assoc comp_def)
           subgoal using wr ne[THEN not_sym] ul1 by (auto simp: less_Suc_eq)
           subgoal using fr ul1 by (auto simp: less_Suc_eq)
           done
@@ -144,7 +152,7 @@ qed
 subsection \<open>\<open>fill_window\<close>\<close>
 
 definition fw_slide :: "32 word \<Rightarrow> (32 word, lifted_globals) res_monad" where
-  "fw_slide mr = condition (\<lambda>s::lifted_globals. (0xFEFA::32 word) \<le> strstart_'' s) (do { n::32 word \<leftarrow> whileLoop (\<lambda>(n::32 word) s::lifted_globals. n < (0x8000::32 word)) (\<lambda>n::32 word. do { guard (\<lambda>s::lifted_globals. IS_VALID(8 word) s (window_'' s +\<^sub>p uint n)); guard (\<lambda>s::lifted_globals. IS_VALID(8 word) s (window_'' s +\<^sub>p uint (n + (0x8000::32 word)))); modify (\<lambda>s::lifted_globals. heap_w8_update (\<lambda>a::8 word ptr \<Rightarrow> 8 word. a(window_'' s +\<^sub>p uint n := a (window_'' s +\<^sub>p uint (n + (0x8000::32 word))))) s); return (n + 1) }) 0; modify (match_start_''_update (\<lambda>a::32 word. a - (0x8000::32 word))); modify (strstart_''_update (\<lambda>a::32 word. a - (0x8000::32 word))); guard (\<lambda>s::lifted_globals. 0 \<le> (2147450880::int) + sint (block_start_'' s)); guard (\<lambda>s::lifted_globals. sint (block_start_'' s) \<le> (2147516415::int)); modify (block_start_''_update (\<lambda>a::32 signed word. a - (0x8000::32 signed word))); n::32 word \<leftarrow> whileLoop (\<lambda>(n::32 word) s::lifted_globals. n < (0x8000::32 word)) (\<lambda>n::32 word. do { guard (\<lambda>s::lifted_globals. IS_VALID(16 word) s (prev_'' s +\<^sub>p uint ((0x8000::32 word) + n))); m::32 word \<leftarrow> gets (\<lambda>s::lifted_globals. UCAST(16 \<rightarrow> 32) (heap_w16 s (prev_'' s +\<^sub>p uint ((0x8000::32 word) + n)))); modify (\<lambda>s::lifted_globals. heap_w16_update (\<lambda>h::16 word ptr \<Rightarrow> 16 word. h(prev_'' s +\<^sub>p uint ((0x8000::32 word) + n) := if (0x8000::32 word) \<le> m then UCAST(32 \<rightarrow> 16) (m - (0x8000::32 word)) else UCAST(32 \<rightarrow> 16) 0)) s); return (n + 1) }) 0; n::32 word \<leftarrow> whileLoop (\<lambda>(n::32 word) s::lifted_globals. n < (0x8000::32 word)) (\<lambda>n::32 word. do { guard (\<lambda>s::lifted_globals. IS_VALID(16 word) s (prev_'' s +\<^sub>p uint n)); m::32 word \<leftarrow> gets (\<lambda>s::lifted_globals. UCAST(16 \<rightarrow> 32) (heap_w16 s (prev_'' s +\<^sub>p uint n))); modify (\<lambda>s::lifted_globals. heap_w16_update (\<lambda>h::16 word ptr \<Rightarrow> 16 word. h(prev_'' s +\<^sub>p uint n := if (0x8000::32 word) \<le> m then UCAST(32 \<rightarrow> 16) (m - (0x8000::32 word)) else UCAST(32 \<rightarrow> 16) 0)) s); return (n + 1) }) 0; return (mr + (0x8000::32 word)) }) (return mr)"
+  "fw_slide mr = condition (\<lambda>s::lifted_globals. (0xFEFA::32 word) \<le> strstart_'' s) (do { n::32 word \<leftarrow> whileLoop (\<lambda>(n::32 word) s::lifted_globals. n < (0x8000::32 word)) (\<lambda>n::32 word. do { guard (\<lambda>s::lifted_globals. IS_VALID(8 word) s (window_'' s +\<^sub>p uint n)); guard (\<lambda>s::lifted_globals. IS_VALID(8 word) s (window_'' s +\<^sub>p uint (n + (0x8000::32 word)))); modify (\<lambda>s::lifted_globals. heap_w8_update (\<lambda>a::8 word ptr \<Rightarrow> 8 word. a(window_'' s +\<^sub>p uint n := a (window_'' s +\<^sub>p uint (n + (0x8000::32 word))))) s); return (n + 1) }) 0; modify (match_start_''_update (\<lambda>a::32 word. a - (0x8000::32 word))); modify (strstart_''_update (\<lambda>a::32 word. a - (0x8000::32 word))); guard (\<lambda>s::lifted_globals. 0 \<le> slide_lo + sint (block_start_'' s)); guard (\<lambda>s::lifted_globals. sint (block_start_'' s) \<le> slide_hi); modify (block_start_''_update (\<lambda>a::addr_bitsize signed word. a - 0x8000)); n::32 word \<leftarrow> whileLoop (\<lambda>(n::32 word) s::lifted_globals. n < (0x8000::32 word)) (\<lambda>n::32 word. do { guard (\<lambda>s::lifted_globals. IS_VALID(16 word) s (prev_'' s +\<^sub>p uint ((0x8000::32 word) + n))); m::32 word \<leftarrow> gets (\<lambda>s::lifted_globals. UCAST(16 \<rightarrow> 32) (heap_w16 s (prev_'' s +\<^sub>p uint ((0x8000::32 word) + n)))); modify (\<lambda>s::lifted_globals. heap_w16_update (\<lambda>h::16 word ptr \<Rightarrow> 16 word. h(prev_'' s +\<^sub>p uint ((0x8000::32 word) + n) := if (0x8000::32 word) \<le> m then UCAST(32 \<rightarrow> 16) (m - (0x8000::32 word)) else UCAST(32 \<rightarrow> 16) 0)) s); return (n + 1) }) 0; n::32 word \<leftarrow> whileLoop (\<lambda>(n::32 word) s::lifted_globals. n < (0x8000::32 word)) (\<lambda>n::32 word. do { guard (\<lambda>s::lifted_globals. IS_VALID(16 word) s (prev_'' s +\<^sub>p uint n)); m::32 word \<leftarrow> gets (\<lambda>s::lifted_globals. UCAST(16 \<rightarrow> 32) (heap_w16 s (prev_'' s +\<^sub>p uint n))); modify (\<lambda>s::lifted_globals. heap_w16_update (\<lambda>h::16 word ptr \<Rightarrow> 16 word. h(prev_'' s +\<^sub>p uint n := if (0x8000::32 word) \<le> m then UCAST(32 \<rightarrow> 16) (m - (0x8000::32 word)) else UCAST(32 \<rightarrow> 16) 0)) s); return (n + 1) }) 0; return (mr + (0x8000::32 word)) }) (return mr)"
 
 definition fw_read :: "32 word \<Rightarrow> (unit, lifted_globals) res_monad" where
   "fw_read mr = condition (\<lambda>s::lifted_globals. eofile_'' s = 0) (do { w::32 word \<leftarrow> gets (\<lambda>s::lifted_globals. strstart_'' s + lookahead_'' s); n::32 word \<leftarrow> read_buf' w mr; condition (\<lambda>s::lifted_globals. n = 0 \<or> n = - 1) (do { modify (eofile_''_update (\<lambda>old::32 signed word. 1)); guard (\<lambda>s::lifted_globals. IS_VALID(8 word) s (window_'' s +\<^sub>p uint (strstart_'' s + lookahead_'' s))); modify (\<lambda>s::lifted_globals. heap_w8_update (\<lambda>h::8 word ptr \<Rightarrow> 8 word. h(window_'' s +\<^sub>p uint (strstart_'' s + lookahead_'' s) := 0)) s); guard (\<lambda>s::lifted_globals. IS_VALID(8 word) s (window_'' s +\<^sub>p uint (strstart_'' s + lookahead_'' s + 1))); modify (\<lambda>s::lifted_globals. heap_w8_update (\<lambda>h::8 word ptr \<Rightarrow> 8 word. h(window_'' s +\<^sub>p uint (strstart_'' s + lookahead_'' s + 1) := 0)) s) }) (modify (lookahead_''_update (\<lambda>a::32 word. a + n))) }) skip"
@@ -612,6 +620,8 @@ proof -
           by (rule win[rule_format]) (use e2 in \<open>simp add: b_def\<close>)
         have uk: "unat (word_of_nat k :: 32 word) = k"
           using k1 by (simp add: unat_of_nat_eq)
+        have ukl: "unat (word_of_nat k :: ulg) = k"
+          using k1 by (simp add: unat_of_nat_eq)
         have ul: "unat (lookahead_'' s + word_of_nat k) = unat (lookahead_'' s) + k"
         proof -
           have a: "unat (lookahead_'' s) + unat (word_of_nat k :: 32 word) < 2 ^ LENGTH(32)"
@@ -625,14 +635,14 @@ proof -
         proof -
           have "unat (src_pos_'' s) + k \<le> length inp"
             unfolding k_def using src(3) by simp
-          moreover have "length inp < 2 ^ 32"
+          moreover have "length inp < 2 ^ LENGTH(addr_bitsize)"
             using src(2) unat_lt2p[of "src_len_'' s"] by simp
-          ultimately have a: "unat (src_pos_'' s) + unat (word_of_nat k :: 32 word) < 2 ^ LENGTH(32)"
-            using uk by simp
-          have "unat (src_pos_'' s + word_of_nat k) = unat (src_pos_'' s) + unat (word_of_nat k :: 32 word)"
+          ultimately have a: "unat (src_pos_'' s) + unat (word_of_nat k :: ulg) < 2 ^ LENGTH(addr_bitsize)"
+            using ukl by simp
+          have "unat (src_pos_'' s + word_of_nat k) = unat (src_pos_'' s) + unat (word_of_nat k :: ulg)"
             by (rule unat_add_lem[THEN iffD1, OF a])
           then show ?thesis
-            using uk by simp
+            using ukl by simp
         qed
         show ?thesis
         proof (cases "k = 0")

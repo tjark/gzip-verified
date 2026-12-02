@@ -11,7 +11,7 @@ subsection \<open>Splitting \<open>gzip_deflate\<close>\<close>
 
 definition lz_match :: "32 word \<Rightarrow> (32 word, lifted_globals) res_monad" where
   "lz_match hash_head = condition (\<lambda>s. hash_head \<noteq> 0 \<and> prev_length_'' s < max_lazy_match_'' s \<and>
-       strstart_'' s - hash_head \<le> 0x7EFA \<and> strstart_'' s \<le> 0xFEFA)
+       strstart_'' s - hash_head \<le> 0x7EFA \<and> ulg_of_u32 (strstart_'' s) \<le> (0xFEFA::ulg))
      (do {
         ret \<leftarrow> longest_match' hash_head;
         match_length \<leftarrow> return (word_of_int ret :: 32 word);
@@ -213,7 +213,7 @@ proof -
         and sz: "unat (strstart_'' t) + unat (lookahead_'' t) \<le> 65536"
         using m w unfolding mem_inv_def win_inv_def by simp_all
       have bs: "- 2147450880 \<le> sint (block_start_'' t)" "sint (block_start_'' t) \<le> 2147516415"
-        using tok_inv_bs[OF tk] sint_lt[of "block_start_'' t"] by simp_all
+        using tok_inv_bs[OF tk] sz by linarith+
       show ?thesis
         apply (rule runs_to_weaken[OF fill_window'_correct[OF src v8 v16 dj sz la bs]])
         subgoal premises q for r t2
@@ -468,7 +468,7 @@ proof -
     by (rule tok_invp_step[OF tk bst ctt f5 f1 pp nm k dec])
   show oi: "out_inv bl t'"
   proof -
-    have "bw_ok (nfb 0 bl) t" "0 \<le> sint (compressed_len_'' t)" "sint (compressed_len_'' t) \<le> 2 ^ 34 * int (length bl)"
+    have "bw_ok (nfb 0 bl) t" "0 \<le> sint (compressed_len_'' t)" "sint (compressed_len_'' t) \<le> 14 * int (toks_len (concat (map blk_toks bl))) + 128 * int (length bl)"
       using o unfolding out_inv_def by blast+
     then show ?thesis
       unfolding out_inv_def using LF(4)[OF TF(15)] LF(5) TF(12) by simp
@@ -804,11 +804,11 @@ subsection \<open>Flushing with a general insertion bound\<close>
 
 lemma fb_args2:
   fixes t :: lifted_globals
-  defines "S \<equiv> unat (strstart_'' t)" and "sl \<equiv> strstart_'' t - SCAST(32 signed \<rightarrow> 32) (block_start_'' t)"
+  defines "S \<equiv> unat (strstart_'' t)" and "sl \<equiv> ulg_of_u32 (strstart_'' t) - SCAST(addr_bitsize signed \<rightarrow> addr_bitsize) (block_start_'' t)"
   assumes m: "mem_inv inp t" and w: "win_inv inp off t" and tk: "tok_inv inp off bl t" and o: "out_inv bl t"
     and Sb: "S < 65536"
-  shows "fb_pre t" "bw_ok (nfb 0 bl) t" "omem_ok t" "0 \<le> sint (compressed_len_'' t)" "sint (compressed_len_'' t) \<le> 2 ^ 61"
-    "- INT_MAX - 1 \<le> sint (strstart_'' t) - sint (block_start_'' t)" "sint (strstart_'' t) - sint (block_start_'' t) \<le> INT_MAX"
+  shows "fb_pre t" "bw_ok (nfb 0 bl) t" "omem_ok t" "0 \<le> sint (compressed_len_'' t)" "sint (compressed_len_'' t) \<le> 2 ^ 63 - 2 ^ 50"
+    "- long_max - 1 \<le> long_val_u32 (strstart_'' t) - sint (block_start_'' t)" "long_val_u32 (strstart_'' t) - sint (block_start_'' t) \<le> long_max"
     "fb_buf t \<noteq> - 1 \<Longrightarrow> 0 \<le> fb_buf t \<and> win_ok t (nat (fb_buf t)) (unat sl) \<and> nat (fb_buf t) + unat sl < 2 ^ 32 \<and> unat sl < 65536"
     "fb_buf t \<noteq> - 1 \<Longrightarrow> take (nat (int off + sint (block_start_'' t))) inp @ wbytes t (nat (fb_buf t)) (unat sl) = take (off + S) inp"
 proof -
@@ -825,30 +825,36 @@ proof -
     using w unfolding win_inv_def S_def by blast+
   have li: "unat (src_len_'' t) = length inp"
     using m unfolding mem_inv_def by (timed2 30 \<open>blast\<close>)
-  have il: "length inp < 2 ^ 32"
-    using li unat_lt2p[of "src_len_'' t"] by (timed2 30 \<open>simp\<close>)
-  have "4096 * length bl < 2 ^ 32"
+  have il: "length inp < 2 ^ 59"
+    using m unfolding mem_inv_def by (timed2 30 \<open>blast\<close>)
+  have "4096 * length bl < 2 ^ 59"
     using t8 t1 t2 wi(1,2) il by (timed2 30 \<open>linarith\<close>)
-  then have "length bl \<le> 2 ^ 27"
+  then have lb: "int (length bl) \<le> 140737488355328"
     by (timed2 30 \<open>simp\<close>)
-  then have "2 ^ 34 * int (length bl) \<le> 2 ^ 61"
-    by (timed2 30 \<open>simp\<close>)
-  then show "sint (compressed_len_'' t) \<le> 2 ^ 61"
-    using o unfolding out_inv_def by (timed2 30 \<open>simp\<close>)
-  have ss: "sint (strstart_'' t) = int S"
-    unfolding S_def by (rule sint_small32) (use Sb in \<open>simp add: S_def\<close>)
+  have dz: "lz_decode (concat (map blk_toks bl)) [] = Some (take (nat (int off + sint (block_start_'' t))) inp)"
+    using tk unfolding tok_inv_def by blast
+  have "toks_len (concat (map blk_toks bl)) \<le> length inp"
+    using lz_decode_len[OF dz] by simp
+  then have tl: "int (toks_len (concat (map blk_toks bl))) < 576460752303423488"
+    using il by simp
+  have "sint (compressed_len_'' t) \<le> 9222246136947933184"
+    using o tl lb unfolding out_inv_def by (timed2 30 \<open>linarith\<close>)
+  then show "sint (compressed_len_'' t) \<le> 2 ^ 63 - 2 ^ 50"
+    by simp
+  have ss: "long_val_u32 (strstart_'' t) = int S"
+    unfolding S_def by (rule long_val_u32_small) (use Sb in \<open>simp add: S_def\<close>)
   have lc: "length (cur_toks t) \<le> 32767"
     by (timed2 30 \<open>rule blk_st_last_lit[OF bs]\<close>)
-  show "- INT_MAX - 1 \<le> sint (strstart_'' t) - sint (block_start_'' t)" "sint (strstart_'' t) - sint (block_start_'' t) \<le> INT_MAX"
-    unfolding ss INT_MAX_def using t1 t4 lc by (timed2 30 \<open>simp_all\<close>)
+  show "- long_max - 1 \<le> long_val_u32 (strstart_'' t) - sint (block_start_'' t)" "long_val_u32 (strstart_'' t) - sint (block_start_'' t) \<le> long_max"
+    unfolding ss using t1 t4 lc by (timed2 30 \<open>simp_all add: INT_MAX_def LONG_MAX_def\<close>)
   assume ne: "fb_buf t \<noteq> - 1"
   then have b0: "0 \<le> sint (block_start_'' t)" and fb: "fb_buf t = sint (block_start_'' t)"
     unfolding fb_buf_def by (timed2 30 \<open>simp_all add: word_sle_eq split: if_splits\<close>)
   define B where "B = nat (sint (block_start_'' t))"
   have Bi: "sint (block_start_'' t) = int B" using b0 unfolding B_def by (timed2 30 \<open>simp\<close>)
   have BS: "B \<le> S" using t1 Bi by (timed2 30 \<open>simp\<close>)
-  have us: "unat (SCAST(32 signed \<rightarrow> 32) (block_start_'' t)) = B"
-    unfolding B_def by (timed2 30 \<open>rule unat_scast_nonneg[OF b0]\<close>)
+  have us: "unat (SCAST(addr_bitsize signed \<rightarrow> addr_bitsize) (block_start_'' t)) = B"
+    unfolding B_def by (timed2 30 \<open>rule unat_scast_nonneg_l[OF b0]\<close>)
   have usl: "unat sl = S - B"
     unfolding sl_def S_def using us BS unfolding S_def by (timed2 30 \<open>simp add: unat_sub word_le_nat_alt\<close>)
   have v8: "\<forall>j < 65536. IS_VALID(8 word) t (window_'' t +\<^sub>p int j)"
@@ -890,8 +896,8 @@ qed
 
 lemma flush_new2:
   fixes t t1 :: lifted_globals
-  defines "S \<equiv> unat (strstart_'' t)" and "sl \<equiv> strstart_'' t - SCAST(32 signed \<rightarrow> 32) (block_start_'' t)"
-    and "t2 \<equiv> block_start_''_update (\<lambda>_. UCAST(32 \<rightarrow> 32 signed) (strstart_'' t1)) t1"
+  defines "S \<equiv> unat (strstart_'' t)" and "sl \<equiv> ulg_of_u32 (strstart_'' t) - SCAST(addr_bitsize signed \<rightarrow> addr_bitsize) (block_start_'' t)"
+    and "t2 \<equiv> block_start_''_update (\<lambda>_. UCAST(32 \<rightarrow> addr_bitsize signed) (strstart_'' t1)) t1"
   assumes m: "mem_inv inp t" and w: "win_inv inp off t" and tk: "tok_inv inp off bl t" and o: "out_inv bl t"
     and ok: "ins_ok t J Si (epad t)" and Sb: "S < 65536" and n: "4096 \<le> unat (last_lit_'' t)"
     and fp: "fb_post t (nfb 0 bl) (fb_buf t) sl 0 t1"
@@ -905,7 +911,7 @@ proof -
     and bt: "blk_toks b = cur_toks t \<or> (fb_buf t \<noteq> - 1 \<and> b = Stored (wbytes t (nat (fb_buf t)) (unat sl)))"
     and bw: "bw_ok (fb_bits (nfb 0 bl) 0 b) t1" and om: "omem_ok t1" and fr: "dframe t t1" and bi: "blk_init t1"
     and tb: "tables_ok t1" "static_ok t1" "descs_ok t1"
-    and cl: "0 \<le> sint (compressed_len_'' t1)" "sint (compressed_len_'' t1) \<le> sint (compressed_len_'' t) + 2 ^ 34"
+    and cl: "0 \<le> sint (compressed_len_'' t1)" "sint (compressed_len_'' t1) \<le> sint (compressed_len_'' t) + 14 * int (toks_len (blk_toks b)) + 128"
     using fp unfolding fb_post_def by blast
   note D = dframe_sel[OF fr]
   note FF = flush_frame[OF m fr om]
@@ -934,8 +940,8 @@ proof -
     unfolding epad_def q ..
   have bs2: "sint (block_start_'' t2) = int S"
   proof -
-    have "sint (UCAST(32 \<rightarrow> 32 signed) (strstart_'' t)) = int S"
-      unfolding S_def by (rule sint_ucast_small) (use Sb in \<open>simp add: S_def\<close>)
+    have "sint (UCAST(32 \<rightarrow> addr_bitsize signed) (strstart_'' t)) = int S"
+      unfolding S_def by (rule sint_ucast_l) (use Sb in \<open>simp add: S_def\<close>)
     then show ?thesis unfolding t2_def using D(11) by simp
   qed
   have mi2: "mem_inv inp t2"
@@ -992,7 +998,7 @@ proof -
   proof -
     have "bw_ok (nfb 0 (bl @ [b])) t1"
       using bw unfolding nfb_snoc fb_bits_def by simp
-    moreover have "sint (compressed_len_'' t) \<le> 2 ^ 34 * int (length bl)"
+    moreover have "sint (compressed_len_'' t) \<le> 14 * int (toks_len (concat (map blk_toks bl))) + 128 * int (length bl)"
       using o unfolding out_inv_def by blast
     ultimately show ?thesis
       unfolding out_inv_def t2_def using cl by simp
@@ -1041,7 +1047,7 @@ proof -
     subgoal by assumption
     subgoal premises p for r t1
     proof -
-      have fp: "fb_post t (nfb 0 bl) (fb_buf t) (strstart_'' t - SCAST(32 signed \<rightarrow> 32) (block_start_'' t)) 0 t1"
+      have fp: "fb_post t (nfb 0 bl) (fb_buf t) (ulg_of_u32 (strstart_'' t) - SCAST(addr_bitsize signed \<rightarrow> addr_bitsize) (block_start_'' t)) 0 t1"
         and r: "\<exists>v. r = Result v"
         using p by simp_all
       note FN = flush_new2[OF m w tk o ok Sb n fp]
@@ -1086,7 +1092,7 @@ proof -
     subgoal premises p for r t'
     proof -
       obtain b where bok: "blk_ok b"
-        and bt: "blk_toks b = cur_toks t \<or> (fb_buf t \<noteq> - 1 \<and> b = Stored (wbytes t (nat (fb_buf t)) (unat (strstart_'' t - SCAST(32 signed \<rightarrow> 32) (block_start_'' t)))))"
+        and bt: "blk_toks b = cur_toks t \<or> (fb_buf t \<noteq> - 1 \<and> b = Stored (wbytes t (nat (fb_buf t)) (unat (ulg_of_u32 (strstart_'' t) - SCAST(addr_bitsize signed \<rightarrow> addr_bitsize) (block_start_'' t)))))"
         and bw: "bw_ok (fb_bits (nfb 0 bl) 1 b) t'" and om: "omem_ok t'" and fr: "dframe t t'" and bv: "bi_valid_'' t' = 0"
         and r: "\<exists>v. r = Result v"
         using p unfolding fb_post_def by (timed2 30 \<open>auto\<close>)
@@ -1095,8 +1101,8 @@ proof -
       proof
         assume "blk_toks b = cur_toks t" then show ?thesis using tk1(2) all by (timed2 30 \<open>simp\<close>)
       next
-        assume a: "fb_buf t \<noteq> - 1 \<and> b = Stored (wbytes t (nat (fb_buf t)) (unat (strstart_'' t - SCAST(32 signed \<rightarrow> 32) (block_start_'' t))))"
-        have "take (nat (int off + sint (block_start_'' t))) inp @ wbytes t (nat (fb_buf t)) (unat (strstart_'' t - SCAST(32 signed \<rightarrow> 32) (block_start_'' t))) = inp"
+        assume a: "fb_buf t \<noteq> - 1 \<and> b = Stored (wbytes t (nat (fb_buf t)) (unat (ulg_of_u32 (strstart_'' t) - SCAST(addr_bitsize signed \<rightarrow> addr_bitsize) (block_start_'' t))))"
+        have "take (nat (int off + sint (block_start_'' t))) inp @ wbytes t (nat (fb_buf t)) (unat (ulg_of_u32 (strstart_'' t) - SCAST(addr_bitsize signed \<rightarrow> addr_bitsize) (block_start_'' t))) = inp"
           using FA(9) a all by (timed2 30 \<open>simp\<close>)
         then show ?thesis using a by (timed2 30 \<open>simp add: lz_decode_lits\<close>)
       qed

@@ -19,13 +19,21 @@ Isabelle/HOL and AutoCorres2.
 `gzip_core.c` follows Gzip's source text. It was changed only where
 AutoCorres2's C parser needs it, or to make the code independent of files and
 the operating system. The header comment of `gzip_core.c` lists every change
-(T1 to T12) and argues that each one preserves behaviour. The main changes are:
+(T1 to T13) and argues that each one preserves behaviour. The main changes are:
 
 - expressions with side effects are split into separate statements;
 - pointers into Gzip's global arrays become array indices;
 - file I/O becomes in-memory buffers;
 - the Gzip header, the trailer and the CRC are left out;
 - `huft_build` is split into helper functions.
+
+Gzip compiles the same compressor and decompressor code on all architectures
+that AutoCorres2 supports, except that `long` is 32 or 64 bits wide and that
+`longest_match` has a second variant for `UNALIGNED_OK`. Gzip defines
+`UNALIGNED_OK` on RISC-V when the compiler reports fast misaligned access
+(`__riscv_misaligned_fast`); a build may also define it on the command line,
+as Debian does on amd64. `gzip_core.c` contains both variants of
+`longest_match` and selects them in the same way.
 
 The interface, declared in `gzip_core.h`, is:
 
@@ -54,7 +62,11 @@ Its assumptions are:
   sets itself (`descs_ok`);
 - the Huffman trees are either untouched, as before the first call of `zip`,
   or fully initialised by an earlier call (`ct_ready`);
-- the compression level is from 1 to 9.
+- the compression level is from 1 to 9;
+- the input is shorter than 2^59 bytes (512 PiB). On the 32-bit
+  architectures this follows from the type of `n`. Some bound is necessary,
+  because Gzip's bit counter overflows on very large inputs; see
+  [Overflow of `compressed_len`](#overflow-of-compressed_len).
 
 The table conditions hold in the initial state of the C program; they are
 assumptions only because the theorem is about arbitrary states.
@@ -86,26 +98,81 @@ restricted to the streams that Gzip's decoder accepts.
 evaluation on streams from Gzip's test suite, on Gzip's output, and on
 hand-made valid and invalid streams.
 
-The proofs contain no `sorry`.
+The proofs contain no `sorry`. They are checked for every architecture that
+AutoCorres2 supports (`ARM`, `ARM_HYP`, `ARM64`, `RISCV64` and `X64`; see
+[Other architectures](#other-architectures)). The C parser translates
+`gzip_core.c` with the sizes of the chosen architecture, so that `long` and
+pointers are 32 bits wide on `ARM` and `ARM_HYP`, and 64 bits wide on the
+others. The proofs state sizes such as `n` and `cap` with the type `ulg`, C's
+`unsigned long`, and handle the differences between the architectures with
+`if_architecture_context` and `if_architecture_by`, mainly in
+[`proofs/unzip/Unzip_Bits.thy`](proofs/unzip/Unzip_Bits.thy).
 
 ### What is not proved
 
 - **Equality with Gzip's output.** The proofs show that `zip` produces some
   valid encoding of its input, not that it produces Gzip's exact bytes. The
   tests in `test/` check Gzip's exact bytes against the system Gzip.
-- **That `gzip_core.c` matches Gzip.** The changes T1 to T12 are argued in
+- **That `gzip_core.c` matches Gzip.** The changes T1 to T13 are argued in
   comments and checked by the tests, not proved.
+- **The `UNALIGNED_OK` variant of `longest_match`.** The C parser preprocesses
+  `gzip_core.c` with the host's `cpp`, which does not define
+  `UNALIGNED_OK`, so `Gzip_C` and the proofs are about the other variant. The
+  `UNALIGNED_OK` variant is only tested.
 - **Invalid input to `unzip`.** The theorem is only about `unzip` on the
   output of `zip`. On some truncated streams, `gzip_core.c`
   supplies zero bytes where Gzip would read its trailer, and may loop forever.
 - **The machine model.** The theorem is about AutoCorres2's translation of
-  the C code. That translation uses the C parser's default target
-  architecture, 32-bit ARM, where `unsigned long` and pointers are 32 bits
-  wide. The C parser can target a 64-bit architecture instead (`X64`, `ARM64`
-  or `RISCV64`, selected by the environment variable `L4V_ARCH` when
-  AutoCorres2 is built), with 64-bit `long` and pointers; the proofs, which
-  state sizes such as `n` and `cap` as 32-bit words, would then have to be
-  adapted.
+  the C code for one target architecture, chosen by `L4V_ARCH`. That
+  translation fixes the sizes of the C types and the semantics of the
+  operations on them; it does not model the compiler or the processor.
+
+### Overflow of `compressed_len`
+
+Making the proofs work for 64-bit architectures uncovered undefined
+behaviour in Gzip itself. It occurs only on inputs far larger than any
+practical file.
+Gzip's `trees.c` keeps the length of the compressed output in bits in the
+variable `compressed_len`, of the signed type `off_t`
+(`static off_t compressed_len; /* total bit length of compressed file */`,
+line 284 in Gzip 1.15). `ct_init` resets it to 0 for each file, and every
+call of `flush_block` adds the bits of the block it writes. Nothing bounds the
+sum. Gzip enables large-file support (gnulib's `largefile` module), so `off_t`
+has 64 bits even on 32-bit systems. Once the compressed output exceeds 2^63
+bits (2^60 bytes, 1 EiB), the addition overflows, which is undefined behaviour
+in C.
+
+Real Gzip reads its input in chunks, so the length of the input is not
+limited by memory or by the architecture. Compressing an unbounded stream of
+incompressible data from a pipe would eventually trigger the overflow. At
+1 GB/s this takes about 36 years. With the usual two's-complement wrap-around,
+the compressed bytes would most likely still be correct: the code uses the
+counter only modulo 8 (for padding and byte alignment), compares it with 0
+only before the first block, and `zip.c` ignores the value that
+`gzip_deflate` returns.
+
+In C, undefined behaviour is a property of an execution, not of a program as
+a whole: the standard places no requirements on an execution that overflows a
+signed integer, but a statement such as `compressed_len += …` is well defined
+whenever the sum fits. So Gzip's behaviour is undefined only for inputs whose
+compressed output exceeds 2^63 bits; on all smaller inputs, which includes
+every input that occurs in practice, it is fully defined. A compiler may
+assume that the overflow never happens and optimise accordingly, but such
+assumptions hold in every execution without overflow, so they cannot change
+the behaviour on smaller inputs. The theorem `zip_round_trip` has the same
+form: it rules out undefined behaviour for every input below its size bound.
+
+On the 32-bit architectures, `gzip_core.c` takes its input in a buffer of at
+most 2^32 bytes, so the overflow cannot happen. On the 64-bit architectures it
+can, and `zip_round_trip` therefore assumes that the input is shorter than
+2^59 bytes. The proofs show that each block adds at most 14 bits per input
+byte to `compressed_len`, plus 128 bits: whichever block type `flush_block`
+chooses costs at most as much as the block with the fixed Huffman codes, which
+needs at most 9 bits for a literal and 31 bits for a match of at least 3
+bytes. The bound cannot exceed about 2^60 bytes, because incompressible input
+of that size makes the counter overflow. Getting close to that limit would
+require showing that Gzip's dynamic Huffman codes cost at most about 8 bits per
+byte.
 
 ## Building
 
@@ -136,6 +203,33 @@ isabelle build -v -o browser_info -o "document=pdf" -o "document_variants=docume
 
 Without the document, `isabelle build -D .` is enough. The translation of
 `gzip_core.c` alone takes about 6 minutes.
+
+### Other architectures
+
+AutoCorres2 reads the target architecture from the environment variable
+`L4V_ARCH` (`ARM`, the default, `ARM_HYP`, `ARM64`, `RISCV64` or `X64`) when its
+own heap is built. Isabelle does not rebuild a heap when an environment
+variable changes, so each architecture needs its own heap directory. Add this
+to `$ISABELLE_HOME_USER/etc/settings` (for example
+`~/.isabelle/Isabelle2026/etc/settings`):
+
+```sh
+if [ -n "$L4V_ARCH" ] && [ "$L4V_ARCH" != ARM ]; then
+  ISABELLE_HEAPS="$ISABELLE_HOME_USER/heaps-$L4V_ARCH"
+fi
+```
+
+Then [`build-archs.sh`](build-archs.sh) builds the session for each
+architecture and reports which ones fail:
+
+```sh
+./build-archs.sh                  # all five architectures
+./build-archs.sh X64 -- -v        # only X64, passing -v to isabelle build
+```
+
+The script refuses to run if two architectures would share a heap directory.
+The first build for an architecture also builds HOL and AutoCorres2 into that
+architecture's heap directory.
 
 ## Tests
 

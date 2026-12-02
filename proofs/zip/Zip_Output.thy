@@ -198,7 +198,7 @@ proof -
           unfolding q_def by (rule in_buf_offset[OF Lc])
         have len2: "unat (gz_dst_len_'' t2) = Suc L"
         proof -
-          have "unat (gz_dst_len_'' t + 1) = unat (gz_dst_len_'' t) + unat (1 :: 32 word)"
+          have "unat (gz_dst_len_'' t + 1) = unat (gz_dst_len_'' t) + unat (1 :: ulg)"
             by (rule unat_add_lem[THEN iffD1]) (use Lc unat_lt2p[of "dst_cap_'' s"] in \<open>simp add: L_def\<close>)
           then show ?thesis
             by (simp add: t2_def L_def)
@@ -481,24 +481,24 @@ qed
 
 lemma scast_sub16:
   assumes "sint (x::32 signed word) = int k" "k \<le> 16"
-  shows "(0x10 :: 32 word) - SCAST(32 signed \<rightarrow> 32) x < 0x20"
+  shows "(0x10 :: ulg) - SCAST(32 signed \<rightarrow> addr_bitsize) x < 0x20"
   using assms
-  apply (subgoal_tac "SCAST(32 signed \<rightarrow> 32) x = of_nat k")
+  apply (subgoal_tac "SCAST(32 signed \<rightarrow> addr_bitsize) x = of_nat k")
    apply (simp add: word_less_nat_alt unat_sub_if' unat_of_nat_eq)
   apply (simp add: scast_def word_of_int_eq_iff)
   done
 
 lemma unat_scast_sub16:
   assumes "sint (x::32 signed word) = int k" "k \<le> 16"
-  shows "unat ((0x10 :: 32 word) - SCAST(32 signed \<rightarrow> 32) x) = 16 - k"
+  shows "unat ((0x10 :: ulg) - SCAST(32 signed \<rightarrow> addr_bitsize) x) = 16 - k"
   using assms
-  apply (subgoal_tac "SCAST(32 signed \<rightarrow> 32) x = of_nat k")
+  apply (subgoal_tac "SCAST(32 signed \<rightarrow> addr_bitsize) x = of_nat k")
    apply (simp add: unat_sub_if' unat_of_nat_eq)
   apply (simp add: scast_def word_of_int_eq_iff)
   done
 
 lemma bs16: "(0x10 * word_of_nat (size_of TYPE(8 word)) :: 32 signed word) = 0x10"
-  "(0x10 * word_of_nat (size_of TYPE(8 word)) :: 32 word) = 0x10" "sint (0x10 :: 32 signed word) = 16"
+  "(0x10 * word_of_nat (size_of TYPE(8 word)) :: ulg) = 0x10" "sint (0x10 :: 32 signed word) = 16"
   by simp_all
 
 lemma PS_correct:

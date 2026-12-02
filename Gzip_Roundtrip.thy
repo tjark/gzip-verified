@@ -9,7 +9,7 @@ begin
 
 text \<open>The preconditions of the decompressor \<open>unzip\<close> for compressed data \<open>cs\<close> at \<open>q\<close>.\<close>
 
-definition unzip_pre :: "lifted_globals \<Rightarrow> 8 word ptr \<Rightarrow> byte list \<Rightarrow> 32 word \<Rightarrow> 8 word ptr \<Rightarrow> 32 word \<Rightarrow> gz_work_C ptr \<Rightarrow> bool" where
+definition unzip_pre :: "lifted_globals \<Rightarrow> 8 word ptr \<Rightarrow> byte list \<Rightarrow> ulg \<Rightarrow> 8 word ptr \<Rightarrow> ulg \<Rightarrow> gz_work_C ptr \<Rightarrow> bool" where
   "unzip_pre s q cs n outp cap work \<longleftrightarrow> (let ib = inbuf_C (heap_gz_work_C s work); wd = window_C (heap_gz_work_C s work);
       hp = huft_pool_C (heap_gz_work_C s work) in
      IS_VALID(gz_work_C) s work \<and>
@@ -39,8 +39,8 @@ text \<open>
 \<close>
 
 theorem zip_round_trip:
-  fixes s :: lifted_globals and p out :: "8 word ptr" and n cap :: "32 word" and work :: "gz_work_C ptr"
-  assumes src: "bytes_at s p inp" "unat n = length inp" and mem: "zip_mem s p inp out cap work"
+  fixes s :: lifted_globals and p out :: "8 word ptr" and n cap :: ulg and work :: "gz_work_C ptr"
+  assumes src: "bytes_at s p inp" "unat n = length inp" and sz: "length inp < 2 ^ 59" and mem: "zip_mem s p inp out cap work"
     and et: "etabs_ok s" and ds: "descs_ok s" and cr: "ct_ready s"
     and lv: "1 \<le> sint (level_'' s)" "sint (level_'' s) \<le> 9"
   shows "zip' p n out cap work \<bullet> s \<lbrace>\<lambda>r t. r = Result 0 \<and> (\<exists>cs. inflate cs = Some inp \<and>
@@ -50,7 +50,7 @@ theorem zip_round_trip:
        unzip' q n' outp cap' work' \<bullet> s' \<lbrace>\<lambda>r' t'.
          r' = Result 0 \<and> unat (gz_dst_len_'' t') = length inp \<and>
          (\<forall>j < length inp. heap_w8 t' (outp +\<^sub>p int j) = inp ! j) \<and> gz_dst_overflow_'' t' = 0\<rbrace>))\<rbrace>"
-  apply (rule runs_to_weaken[OF zip'_correct[OF src mem et ds cr lv]])
+  apply (rule runs_to_weaken[OF zip'_correct[OF src sz mem et ds cr lv]])
   using unzip_inverse by blast
 
 end

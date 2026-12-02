@@ -1016,14 +1016,14 @@ definition bt_res :: "lifted_globals \<Rightarrow> int \<Rightarrow> int \<Right
 
 theorem build_tree'_res:
   fixes s :: lifted_globals
-  assumes ok: "descs_ok s" "0 \<le> d" "d < 3" and et: "etabs_ok s"
-  shows "build_tree' d \<bullet> s \<lbrace>\<lambda>r t'. r = Result () \<and> (\<exists>mxc. bt_res s d mxc t')\<rbrace>"
-proof (rule runs_to_weaken[OF build_tree'_full[OF ok et]])
+  assumes ok: "descs_ok s" "0 \<le> d" "d < 3" and et: "etabs_ok s" and so: "static_ok s"
+  shows "build_tree' d \<bullet> s \<lbrace>\<lambda>r t'. r = Result () \<and> (\<exists>mxc. bt_res s d mxc t') \<and> gbl_bnd s d t'\<rbrace>"
+proof (rule runs_to_weaken[OF build_tree'_full[OF ok et so]])
   fix r t'
   assume "r = Result () \<and> (\<exists>mxc u t. bt_post s d mxc u \<and> gbl_post s d mxc u t \<and>
-    codes_post (sint (dyn_tree_C (descs_'' s.[nat d]))) mxc t t')"
+    codes_post (sint (dyn_tree_C (descs_'' s.[nat d]))) mxc t t') \<and> gbl_bnd s d t'"
   then obtain mxc u t where r: "r = Result ()" and B: "bt_post s d mxc u" and G: "gbl_post s d mxc u t"
-      and C: "codes_post (sint (dyn_tree_C (descs_'' s.[nat d]))) mxc t t'"
+      and C: "codes_post (sint (dyn_tree_C (descs_'' s.[nat d]))) mxc t t'" and Bn: "gbl_bnd s d t'"
     by (timed 20 \<open>blast\<close>)
   define D where "D = descs_'' s.[nat d]"
   define tr where "tr = sint (dyn_tree_C D)"
@@ -1144,8 +1144,8 @@ proof (rule runs_to_weaken[OF build_tree'_full[OF ok et]])
   have "bt_res s d mxc t'"
     unfolding bt_res_def Let_def D_def[symmetric] tr_def[symmetric] E_def[symmetric] mx_def[symmetric] ls'
     using B0(1,2) bte fr z P(6,4,5) fq tok by (intro conjI)
-  then show "r = Result () \<and> (\<exists>mxc. bt_res s d mxc t')"
-    using r by blast
+  then show "r = Result () \<and> (\<exists>mxc. bt_res s d mxc t') \<and> gbl_bnd s d t'"
+    using r Bn by blast
 qed
 
 lemma bl_order_list: "map (\<lambda>i. unat (bl_order.[i])) [0..<19] = Deflate_Spec.border"
@@ -1325,6 +1325,10 @@ lemma bt_erase_descs_upd: "bt_erase (descs_''_update f x) = descs_''_update f (b
 lemma code_ok_pad: "n < length xs \<Longrightarrow> code_ok (xs @ replicate k 0) n c = code_ok xs n c"
   unfolding code_ok_def by (simp add: code_bits_pad nth_append)
 
+definition bbt_bnd :: "lifted_globals \<Rightarrow> lifted_globals \<Rightarrow> bool" where
+  "bbt_bnd s t \<longleftrightarrow> (\<exists>V. opt_len_'' t = opt_len_'' s + word_of_int V \<and> static_len_'' t = static_len_'' s \<and>
+     0 \<le> V \<and> V \<le> 34865071)"
+
 theorem build_bl_tree'_correct:
   fixes s :: lifted_globals
   assumes ok: "descs_ok s" and et: "etabs_ok s"
@@ -1333,8 +1337,8 @@ theorem build_bl_tree'_correct:
     and lL: "\<forall>k \<le> nat (sint (max_code_C (descs_'' s.[0]))). unat (len_C (trees_'' s.[k])) < 16"
     and lD: "\<forall>k \<le> nat (sint (max_code_C (descs_'' s.[1]))). unat (len_C (trees_'' s.[573 + k])) < 16"
     and nzL: "\<exists>k \<le> nat (sint (max_code_C (descs_'' s.[0]))). unat (len_C (trees_'' s.[k])) \<noteq> 0"
-    and bz: "\<forall>k < 19. freq_C (trees_'' s.[952 + k]) = 0"
-  shows "build_bl_tree' \<bullet> s \<lbrace>\<lambda>r t. \<exists>mbi mcB. r = Result mbi \<and> bbt_post s mbi mcB t\<rbrace>"
+    and bz: "\<forall>k < 19. freq_C (trees_'' s.[952 + k]) = 0" and so: "static_ok s"
+  shows "build_bl_tree' \<bullet> s \<lbrace>\<lambda>r t. \<exists>mbi mcB. r = Result mbi \<and> bbt_post s mbi mcB t \<and> bbt_bnd s t\<rbrace>"
 proof -
   define mcL where "mcL = sint (max_code_C (descs_'' s.[0]))"
   define mcD where "mcD = sint (max_code_C (descs_'' s.[1]))"
@@ -1386,6 +1390,22 @@ proof -
     using ok unfolding s2_def descs_ok_def by simp_all
   have et2: "etabs_ok s2"
     by (rule etabs_ok_cong[THEN iffD2, OF _ _ et]) (simp_all add: s2_def)
+  have so2: "static_ok s2"
+  proof -
+    have e: "trees_'' s2.[i] = trees_'' s.[i]" if "634 \<le> i" "i < 952" for i
+    proof -
+      have a: "T2.[i] = (fupdate (573 + nat mcD + 1) (len_C_update (\<lambda>_. 0xFFFF)) T1).[i]"
+        unfolding T2_def using foldl_bl_inc_low[OF that(2)] .
+      have b: "T1.[i] = (fupdate (nat mcL + 1) (len_C_update (\<lambda>_. 0xFFFF)) (trees_'' s)).[i]"
+        unfolding T1_def using foldl_bl_inc_low[OF that(2)] .
+      have c: "573 + nat mcD + 1 < 634" "nat mcL + 1 < 634"
+        using mL mD unfolding mcL_def[symmetric] mcD_def[symmetric] by simp_all
+      show ?thesis
+        unfolding s2_def using a b c that by (simp add: fupdate_index)
+    qed
+    show ?thesis
+      using so e unfolding static_ok_def by simp
+  qed
   show ?thesis
     unfolding build_bl_tree'_def bl_max_def[symmetric]
     apply runs_to_vcg
@@ -1396,11 +1416,21 @@ proof -
     apply (rule runs_to_weaken[OF SC2])
     apply clarsimp
     apply runs_to_vcg
-    apply (rule runs_to_weaken[OF build_tree'_res[OF ok2 et2]])
+    apply (rule runs_to_weaken[OF build_tree'_res[OF ok2 et2 so2]])
     subgoal premises p for r t3
     proof -
-      obtain mcB where r: "r = Result ()" and BR: "bt_res s2 2 mcB t3"
+      obtain mcB where r: "r = Result ()" and BR: "bt_res s2 2 mcB t3" and Bn: "gbl_bnd s2 2 t3"
         using p by blast
+      have bnd_upd: "bbt_bnd s (opt_len_''_update f t3)"
+        if "f (opt_len_'' t3) = opt_len_'' t3 + word_of_int (3 * (mbi + 1) + 14)" "3 \<le> mbi" "mbi \<le> 18" for f mbi
+      proof -
+        obtain V W where v: "opt_len_'' t3 = opt_len_'' s2 + word_of_int V" "static_len_'' t3 = static_len_'' s2 + word_of_int W"
+            "0 \<le> V" "V \<le> 1835000 * 19" "W = 0"
+          using Bn ok2(1) unfolding gbl_bnd_def Let_def descs_ok_def by auto
+        show ?thesis
+          unfolding bbt_bnd_def
+          by (rule exI[of _ "V + (3 * (mbi + 1) + 14)"]) (use v that in \<open>simp add: s2_def of_int_add\<close>)
+      qed
       have dd: "sint (dyn_tree_C (descs_'' s2.[nat 2])) = 952" "sint (elems_C (descs_'' s2.[nat 2])) = 19"
           "nat (sint (max_length_C (descs_'' s2.[nat 2]))) = 7"
         using ok2(1) unfolding descs_ok_def by simp_all
@@ -1593,7 +1623,10 @@ proof -
             unfolding Q(1,2) apply simp
             apply runs_to_vcg
                   using Q(3,4) apply (simp_all add: INT_MAX_def)
-            using post[OF Q(3,4,5,6)] by blast
+            apply (rule exI[of _ mcB])
+             apply (rule post[OF Q(3,4,5,6)])
+            apply (rule bnd_upd[OF _ Q(3,4)])
+            using Q(3,4) ulg_scast_wi[of "17 + 3 * mbi"] by (simp add: INT_MAX_def)
         qed
         done
     qed

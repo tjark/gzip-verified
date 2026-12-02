@@ -11,18 +11,18 @@ definition df_ins :: "(32 word, lifted_globals) res_monad" where
   "df_ins = do { guard (\<lambda>s::lifted_globals. IS_VALID(8 word) s (window_'' s +\<^sub>p uint ((2::32 word) + strstart_'' s))); modify (\<lambda>s::lifted_globals. ins_h_''_update (\<lambda>a::32 word. ((a << (5::nat)) xor UCAST(8 \<rightarrow> 32) (heap_w8 s (window_'' s +\<^sub>p uint ((2::32 word) + strstart_'' s)))) && (0x7FFF::32 word)) s); guard (\<lambda>s::lifted_globals. IS_VALID(16 word) s (prev_'' s +\<^sub>p uint ((0x8000::32 word) + ins_h_'' s))); guard (\<lambda>s::lifted_globals. IS_VALID(16 word) s (prev_'' s +\<^sub>p uint (strstart_'' s && (0x7FFF::32 word)))); hash_head::32 word \<leftarrow> gets (\<lambda>s::lifted_globals. UCAST(16 \<rightarrow> 32) (heap_w16 s (prev_'' s +\<^sub>p uint ((0x8000::32 word) + ins_h_'' s)))); modify (\<lambda>s::lifted_globals. heap_w16_update (\<lambda>a::16 word ptr \<Rightarrow> 16 word. a(prev_'' s +\<^sub>p uint (strstart_'' s && (0x7FFF::32 word)) := UCAST(32 \<rightarrow> 16) hash_head)) s); modify (\<lambda>s::lifted_globals. heap_w16_update (\<lambda>a::16 word ptr \<Rightarrow> 16 word. a(prev_'' s +\<^sub>p uint ((0x8000::32 word) + ins_h_'' s) := UCAST(32 \<rightarrow> 16) (strstart_'' s))) s); return hash_head }"
 
 definition df_match :: "32 word \<Rightarrow> 32 word \<Rightarrow> (32 word, lifted_globals) res_monad" where
-  "df_match hash_head match_length = condition (\<lambda>s::lifted_globals. hash_head \<noteq> 0 \<and> strstart_'' s - hash_head \<le> (0x7EFA::32 word) \<and> strstart_'' s \<le> (0xFEFA::32 word)) (do { ml::int \<leftarrow> longest_match' hash_head; match_length::32 word \<leftarrow> return (word_of_int ml); condition (\<lambda>s::lifted_globals. lookahead_'' s < match_length) (gets lookahead_'') (return match_length) }) (return match_length)"
+  "df_match hash_head match_length = condition (\<lambda>s::lifted_globals. hash_head \<noteq> 0 \<and> strstart_'' s - hash_head \<le> (0x7EFA::32 word) \<and> ulg_of_u32 (strstart_'' s) \<le> (0xFEFA::ulg)) (do { ml::int \<leftarrow> longest_match' hash_head; match_length::32 word \<leftarrow> return (word_of_int ml); condition (\<lambda>s::lifted_globals. lookahead_'' s < match_length) (gets lookahead_'') (return match_length) }) (return match_length)"
 
 definition df_emit :: "32 word \<Rightarrow> (int \<times> 32 word, lifted_globals) res_monad" where
   "df_emit match_length = condition (\<lambda>s::lifted_globals. (3::32 word) \<le> match_length) (do { guard (\<lambda>s::lifted_globals. 0 \<le> (2147483645::int) + sint match_length); guard (\<lambda>s::lifted_globals. sint match_length \<le> (2147483650::int)); dist::int \<leftarrow> gets (\<lambda>s::lifted_globals. sint (UCAST(32 \<rightarrow> 32 signed) (strstart_'' s) - UCAST(32 \<rightarrow> 32 signed) (match_start_'' s))); flush::int \<leftarrow> ct_tally' dist (sint match_length - (3::int)); modify (lookahead_''_update (\<lambda>a::32 word. a - match_length)); match_length::32 word \<leftarrow> condition (\<lambda>s::lifted_globals. match_length \<le> max_lazy_match_'' s) (do { modify (strstart_''_update (\<lambda>a::32 word. a + 1)); hash_head::32 word \<leftarrow> df_ins; match_length::32 word \<leftarrow> whileLoop (\<lambda>(match_length::32 word) s::lifted_globals. match_length \<noteq> 0) (\<lambda>match_length::32 word. do { modify (strstart_''_update (\<lambda>a::32 word. a + 1)); hash_head::32 word \<leftarrow> df_ins; return (match_length - 1) }) ((0xFFFFFFFE::32 word) + match_length); modify (strstart_''_update (\<lambda>a::32 word. a + 1)); return match_length }) (do { modify (strstart_''_update (\<lambda>a::32 word. a + match_length)); guard (\<lambda>s::lifted_globals. IS_VALID(8 word) s (window_'' s +\<^sub>p uint (strstart_'' s))); modify (\<lambda>s::lifted_globals. s\<lparr>ins_h_'' := UCAST(8 \<rightarrow> 32) (heap_w8 s (window_'' s +\<^sub>p uint (strstart_'' s)))\<rparr>); guard (\<lambda>s::lifted_globals. IS_VALID(8 word) s (window_'' s +\<^sub>p uint (strstart_'' s + 1))); modify (\<lambda>s::lifted_globals. ins_h_''_update (\<lambda>a::32 word. ((a << (5::nat)) xor UCAST(8 \<rightarrow> 32) (heap_w8 s (window_'' s +\<^sub>p uint (strstart_'' s + 1)))) && (0x7FFF::32 word)) s); return 0 }); return (flush, match_length) }) (do { guard (\<lambda>s::lifted_globals. IS_VALID(8 word) s (window_'' s +\<^sub>p uint (strstart_'' s))); lc::int \<leftarrow> gets (\<lambda>s::lifted_globals. uint (heap_w8 s (window_'' s +\<^sub>p uint (strstart_'' s)))); flush::int \<leftarrow> ct_tally' 0 lc; modify (lookahead_''_update (\<lambda>a::32 word. a - 1)); modify (strstart_''_update (\<lambda>a::32 word. a + 1)); return (flush, match_length) })"
 
 definition df_tail :: "int \<Rightarrow> 32 word \<Rightarrow> (int \<times> 32 word, lifted_globals) res_monad" where
-  "df_tail flush match_length = do { unless (flush = 0) (do { guard (\<lambda>s::lifted_globals. - INT_MAX - 1 \<le> sint (strstart_'' s) - sint (block_start_'' s)); guard (\<lambda>s::lifted_globals. sint (strstart_'' s) - sint (block_start_'' s) \<le> INT_MAX); guard (\<lambda>s::lifted_globals. - INT_MAX - 1 < flush); guard (\<lambda>s::lifted_globals. flush \<le> INT_MAX + 1); buf::int \<leftarrow> gets (\<lambda>s::lifted_globals. if 0 \<le>s block_start_'' s then sint (block_start_'' s) else sint (- 1 :: 32 signed word)); stored_len::32 word \<leftarrow> gets (\<lambda>s::lifted_globals. strstart_'' s - SCAST(32 signed \<rightarrow> 32) (block_start_'' s)); r::int \<leftarrow> flush_block' buf stored_len (flush - 1) 0; modify (\<lambda>s::lifted_globals. s\<lparr>block_start_'' := UCAST(32 \<rightarrow> 32 signed) (strstart_'' s)\<rparr>) }); whileLoop (\<lambda>(_::unit) s::lifted_globals. lookahead_'' s < (0x106::32 word) \<and> eofile_'' s = 0) (\<lambda>_. fill_window') (); return (flush, match_length) }"
+  "df_tail flush match_length = do { unless (flush = 0) (do { guard (\<lambda>s::lifted_globals. - long_max - 1 \<le> long_val_u32 (strstart_'' s) - sint (block_start_'' s)); guard (\<lambda>s::lifted_globals. long_val_u32 (strstart_'' s) - sint (block_start_'' s) \<le> long_max); guard (\<lambda>s::lifted_globals. - INT_MAX - 1 < flush); guard (\<lambda>s::lifted_globals. flush \<le> INT_MAX + 1); buf::int \<leftarrow> gets (\<lambda>s::lifted_globals. if 0 \<le>s block_start_'' s then sint (block_start_'' s) else sint (- 1 :: addr_bitsize signed word)); stored_len::ulg \<leftarrow> gets (\<lambda>s::lifted_globals. ulg_of_u32 (strstart_'' s) - SCAST(addr_bitsize signed \<rightarrow> addr_bitsize) (block_start_'' s)); r::int \<leftarrow> flush_block' buf stored_len (flush - 1) 0; modify (\<lambda>s::lifted_globals. s\<lparr>block_start_'' := UCAST(32 \<rightarrow> addr_bitsize signed) (strstart_'' s)\<rparr>) }); whileLoop (\<lambda>(_::unit) s::lifted_globals. lookahead_'' s < (0x106::32 word) \<and> eofile_'' s = 0) (\<lambda>_. fill_window') (); return (flush, match_length) }"
 
 definition df_final :: "int \<Rightarrow> (int, lifted_globals) res_monad" where
-  "df_final flush = do { guard (\<lambda>s::lifted_globals. - INT_MAX - 1 \<le> sint (strstart_'' s) - sint (block_start_'' s)); guard (\<lambda>s::lifted_globals. sint (strstart_'' s) - sint (block_start_'' s) \<le> INT_MAX); guard (\<lambda>s::lifted_globals. - INT_MAX - 1 < flush); guard (\<lambda>s::lifted_globals. flush \<le> INT_MAX + 1); buf::int \<leftarrow> gets (\<lambda>s::lifted_globals. if 0 \<le>s block_start_'' s then sint (block_start_'' s) else sint (- 1 :: 32 signed word)); stored_len::32 word \<leftarrow> gets (\<lambda>s::lifted_globals. strstart_'' s - SCAST(32 signed \<rightarrow> 32) (block_start_'' s)); flush_block' buf stored_len (flush - 1) 1 }"
+  "df_final flush = do { guard (\<lambda>s::lifted_globals. - long_max - 1 \<le> long_val_u32 (strstart_'' s) - sint (block_start_'' s)); guard (\<lambda>s::lifted_globals. long_val_u32 (strstart_'' s) - sint (block_start_'' s) \<le> long_max); guard (\<lambda>s::lifted_globals. - INT_MAX - 1 < flush); guard (\<lambda>s::lifted_globals. flush \<le> INT_MAX + 1); buf::int \<leftarrow> gets (\<lambda>s::lifted_globals. if 0 \<le>s block_start_'' s then sint (block_start_'' s) else sint (- 1 :: addr_bitsize signed word)); stored_len::ulg \<leftarrow> gets (\<lambda>s::lifted_globals. ulg_of_u32 (strstart_'' s) - SCAST(addr_bitsize signed \<rightarrow> addr_bitsize) (block_start_'' s)); flush_block' buf stored_len (flush - 1) 1 }"
 
-lemma ws_106: "window_size - (0x106::32 word) = 0xFEFA"
+lemma ws_106: "window_size - (0x106::ulg) = 0xFEFA"
   by (simp add: window_size_def)
 
 lemma deflate_fast'_split: "deflate_fast' = do {
@@ -252,7 +252,7 @@ definition mem_inv :: "byte list \<Rightarrow> lifted_globals \<Rightarrow> bool
         \<not> in_buf (dst_'' s) (unat (dst_cap_'' s)) (src_'' s +\<^sub>p int k) \<and>
         \<not> in_buf (inbuf_'' s) 32768 (src_'' s +\<^sub>p int k)) \<and>
      (\<forall>j < 65536. \<forall>k < 32768. prev_'' s +\<^sub>p int j \<noteq> d_buf_'' s +\<^sub>p int k) \<and>
-     omem_ok s \<and> buf_mem s"
+     omem_ok s \<and> buf_mem s \<and> length inp < 2 ^ 59"
 
 
 lemma lz_erase_sel:
@@ -338,6 +338,7 @@ lemma blk_st_local:
     and h8: "\<forall>k < 32768. heap_w8 t (inbuf_'' s +\<^sub>p int k) = heap_w8 s (inbuf_'' s +\<^sub>p int k)"
     and h16: "\<forall>k < 32768. heap_w16 t (d_buf_'' s +\<^sub>p int k) = heap_w16 s (d_buf_'' s +\<^sub>p int k)"
     and w32: "heap_w32 t = heap_w32 s" "IS_VALID(32 word) t = IS_VALID(32 word) s"
+    and ol: "opt_len_'' t = opt_len_'' s" "static_len_'' t = static_len_'' s"
   shows "blk_st t" "cur_toks t = cur_toks s"
 proof -
   have n: "unat (last_lit_'' s) \<le> 32767"
@@ -401,7 +402,7 @@ proof -
   have et: "etabs_ok t = etabs_ok s"
     by (rule etabs_ok_cong[OF w32])
   show "blk_st t"
-    using b tm unfolding blk_st_def q fo bm tb ld et by simp
+    using b tm unfolding blk_st_def q fo bm tb ld et ol by simp
 qed
 
 
@@ -467,8 +468,10 @@ proof -
     then show "heap_w16 t (d_buf_'' s +\<^sub>p int k) = heap_w16 s (d_buf_'' s +\<^sub>p int k)"
       by (rule sel(32))
   qed
+  have ol0: "opt_len_'' t = opt_len_'' s" "static_len_'' t = static_len_'' s"
+    using arg_cong[OF e, of opt_len_''] arg_cong[OF e, of static_len_''] by (simp_all add: lz_erase_def fr_erase_def)
   show "blk_st s \<Longrightarrow> blk_st t" "blk_st s \<Longrightarrow> cur_toks t = cur_toks s"
-    using blk_st_local[of s t, OF _ sel(27,5,6,22,23,24,25,26,16,17,18,19,20,21,7,8,9,29,30) h_in h_d sel(33,34)] by simp_all
+    using blk_st_local[of s t, OF _ sel(27,5,6,22,23,24,25,26,16,17,18,19,20,21,7,8,9,29,30) h_in h_d sel(33,34) ol0] by simp_all
   show "bw_ok B s \<Longrightarrow> bw_ok B t"
     using bw_ok_local[OF _ sel(7,8,9,10,11,12,13,14) h_out h_dst] by simp
   show "compressed_len_'' t = compressed_len_'' s" "prev_length_'' t = prev_length_'' s"
@@ -530,7 +533,8 @@ lemma tok_inv_def:
   by (simp add: tok_invp_def)
 
 definition out_inv :: "blk list \<Rightarrow> lifted_globals \<Rightarrow> bool" where
-  "out_inv bl s \<longleftrightarrow> bw_ok (nfb 0 bl) s \<and> 0 \<le> sint (compressed_len_'' s) \<and> sint (compressed_len_'' s) \<le> 2 ^ 34 * int (length bl)"
+  "out_inv bl s \<longleftrightarrow> bw_ok (nfb 0 bl) s \<and> 0 \<le> sint (compressed_len_'' s) \<and> sint (compressed_len_'' s) \<le>
+     14 * int (toks_len (concat (map blk_toks bl))) + 128 * int (length bl)"
 
 definition dfi :: "byte list \<Rightarrow> nat \<Rightarrow> blk list \<Rightarrow> nat set \<Rightarrow> lifted_globals \<Rightarrow> bool" where
   "dfi inp off bl I s \<longleftrightarrow> mem_inv inp s \<and> win_inv inp off s \<and> hash_inv I s \<and> tok_inv inp off bl s \<and> out_inv bl s"
@@ -667,17 +671,17 @@ proof -
 qed
 
 lemma sint_sub_32768:
-  fixes w :: "32 signed word"
+  fixes w :: "addr_bitsize signed word"
   assumes "- 2147450880 \<le> sint w"
   shows "sint (w - 0x8000) = sint w - 32768"
 proof -
-  have e1: "(word_of_int (sint w - 32768) :: 32 signed word) = word_of_int (sint w) - word_of_int 32768"
+  have e1: "(word_of_int (sint w - 32768) :: addr_bitsize signed word) = word_of_int (sint w) - word_of_int 32768"
     by (rule of_int_diff)
-  have e2: "(word_of_int (sint w) :: 32 signed word) = w"
+  have e2: "(word_of_int (sint w) :: addr_bitsize signed word) = w"
     by (rule word_sint.Rep_inverse)
-  have "w - 0x8000 = (word_of_int (sint w - 32768) :: 32 signed word)"
+  have "w - 0x8000 = (word_of_int (sint w - 32768) :: addr_bitsize signed word)"
     unfolding e1 e2 by simp
-  moreover have "sint (word_of_int (sint w - 32768) :: 32 signed word) = sint w - 32768"
+  moreover have "sint (word_of_int (sint w - 32768) :: addr_bitsize signed word) = sint w - 32768"
     using assms sint_lt[of w] by (intro sint_of_int_eq) simp_all
   ultimately show ?thesis
     by simp
@@ -854,8 +858,10 @@ proof -
   have m: "mem_inv inp s" and w: "win_inv inp off s" and h: "ins_ok s I (unat (strstart_'' s)) (epad s)"
     and tk: "tok_invp p inp off bl s" and o: "out_inv bl s"
     using d unfolding dfi0p_def by blast+
+  have sw: "unat (strstart_'' s) \<le> 65536"
+    using w unfolding win_inv_def by simp
   have bs: "- 2147450880 \<le> sint (block_start_'' s)" "sint (block_start_'' s) \<le> 2147516415"
-    using tok_inv_bs[OF tk] sint_lt[of "block_start_'' s"] by simp_all
+    using tok_inv_bs[OF tk] sw by linarith+
   note F = slid_facts[OF sl S m bs]
   define S0 where "S0 = unat (strstart_'' s)"
   define L where "L = unat (lookahead_'' s)"
@@ -1126,7 +1132,7 @@ proof -
 qed
 
 
-abbreviation dstc :: "lifted_globals \<Rightarrow> 8 word ptr \<times> 32 word" where
+abbreviation dstc :: "lifted_globals \<Rightarrow> 8 word ptr \<times> ulg" where
   "dstc y \<equiv> (dst_'' y, dst_cap_'' y)"
 
 lemma fw_last_lit:
@@ -1201,7 +1207,7 @@ proof -
         and sz: "unat (strstart_'' t) + unat (lookahead_'' t) \<le> 65536"
         using m w unfolding mem_inv_def win_inv_def by simp_all
       have bs: "- 2147450880 \<le> sint (block_start_'' t)" "sint (block_start_'' t) \<le> 2147516415"
-        using tok_inv_bs[OF tk] sint_lt[of "block_start_'' t"] by simp_all
+        using tok_inv_bs[OF tk] sz by linarith+
       show ?thesis
         apply (rule runs_to_weaken[OF fill_window'_correct[OF src v8 v16 dj sz la bs]])
         subgoal premises q for r t2
@@ -1371,6 +1377,8 @@ proof -
             unfolding kv by auto
           have uk: "unat (word_of_nat k :: 32 word) = k"
             using kN by (simp add: unat_of_nat_eq)
+          have ukl: "unat (word_of_nat k :: ulg) = k"
+            using kN by (simp add: unat_of_nat_eq)
           define X where "X = (\<lambda>e lw. eofile_''_update (\<lambda>old. e) (lookahead_''_update (\<lambda>old. lw)
             (u1\<lparr>heap_w8 := h8, src_pos_'' := src_pos_'' u1 + word_of_nat k\<rparr>)))"
           have lzX: "lz_erase (X e lw) = lz_erase s" for e lw
@@ -1417,7 +1425,7 @@ proof -
             have sel: "unat (strstart_'' (X e (word_of_nat k))) = 0" "unat (lookahead_'' (X e (word_of_nat k))) = k"
               "unat (src_pos_'' (X e (word_of_nat k))) = k" "eofile_'' (X e (word_of_nat k)) = e"
               "sint (block_start_'' (X e (word_of_nat k))) = 0"
-              unfolding X_def u1_def using uk sp0 by simp_all
+              unfolding X_def u1_def using uk ukl sp0 by simp_all
             have wbX: "\<forall>i < k. wb (X e (word_of_nat k)) i = inp ! i"
               unfolding X_def u1_def wb_def using w8 by simp
             have pvX: "\<forall>i < 32768. pv (X e (word_of_nat k)) (32768 + i) = 0"
@@ -1443,7 +1451,7 @@ proof -
             note lzf = lz_frame[OF lzY m]
             have sel: "unat (strstart_'' Y) = 0" "unat (lookahead_'' Y) = 0"
               "unat (src_pos_'' Y) = 0" "eofile_'' Y = 1" "sint (block_start_'' Y) = 0"
-              unfolding Y_def X_def u1_def using uk sp0 k0 by simp_all
+              unfolding Y_def X_def u1_def using uk ukl sp0 k0 by simp_all
             have N0: "length inp = 0"
               using kN(3) k0 by simp
             have wi: "win_inv inp 0 Y"

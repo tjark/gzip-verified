@@ -100,7 +100,7 @@ subsection \<open>\<open>NEEDBITS\<close> with the window position kept in \<ope
 
 text \<open>\<open>NEEDBITS(n)\<close> without the guard on the shift distance (as in \<open>inflate_dynamic\<close>).\<close>
 
-definition NBU :: "32 word \<Rightarrow> 32 word \<Rightarrow> 32 word \<times> 32 word \<Rightarrow> (32 word \<times> 32 word, lifted_globals) res_monad" where
+definition NBU :: "32 word \<Rightarrow> 32 word \<Rightarrow> ulg \<times> 32 word \<Rightarrow> (ulg \<times> 32 word, lifted_globals) res_monad" where
   "NBU n w bk = whileLoop (\<lambda>(b, k) s. k < n)
       (\<lambda>(b, k).
           do {
@@ -108,14 +108,14 @@ definition NBU :: "32 word \<Rightarrow> 32 word \<Rightarrow> 32 word \<times> 
               condition (\<lambda>s. inptr_'' s < insize_'' s)
                 (do {
                    guard (\<lambda>s. IS_VALID(8 word) s (inbuf_'' s +\<^sub>p uint (inptr_'' s)));
-                   b \<leftarrow> gets (\<lambda>s. b || (UCAST(8 \<rightarrow> 32) (heap_w8 s (inbuf_'' s +\<^sub>p uint (inptr_'' s))) << unat k));
+                   b \<leftarrow> gets (\<lambda>s. b || (UCAST(8 \<rightarrow> addr_bitsize) (heap_w8 s (inbuf_'' s +\<^sub>p uint (inptr_'' s))) << unat k));
                    modify (inptr_''_update (\<lambda>a. a + 1));
                    return b
                  })
                 (do {
                    modify (outcnt_''_update (\<lambda>old. w));
                    r \<leftarrow> fill_inbuf' 0;
-                   return (b || (UCAST(8 \<rightarrow> 32) (SCAST(32 signed \<rightarrow> 8) (word_of_int r)) << unat k))
+                   return (b || (UCAST(8 \<rightarrow> addr_bitsize) (SCAST(32 signed \<rightarrow> 8) (word_of_int r)) << unat k))
                  });
             return (b, k + 8)
           })
@@ -196,7 +196,7 @@ lemma NBU_field:
   assumes st: "dec_statel cs j os b k w s" and oc: "outcnt_'' s = w"
     and W: "unat W \<le> 16" and M: "M = mask (unat W)"
     and gb: "get_bits (bytes_bits cs) j (unat W) = Some (r, j')"
-  shows "NBU W w (b, k) \<bullet> s \<lbrace>\<lambda>res t. \<exists>b' k'. res = Result (b', k') \<and> (b' AND M) = of_nat r \<and> r < 2 ^ unat W \<and>
+  shows "NBU W w (b, k) \<bullet> s \<lbrace>\<lambda>res t. \<exists>b' k'. res = Result (b', k') \<and> (u32_of_ulg b' AND M :: 32 word) = of_nat r \<and> r < 2 ^ unat W \<and>
     dec_statel cs j' os (b' >> unat W) (k' - W) w t \<and> outcnt_'' t = w \<and> dec_erase t = dec_erase s\<rbrace>"
 proof -
   have rv: "r = pbits cs j (unat W)" "j' = j + unat W"
@@ -214,16 +214,18 @@ proof -
         using p by blast
       have bo: "buf_ok cs j (unat k') (unat b')"
         using q(2) by (simp add: dec_statel_def dec_okl_def)
-      have mv: "unat (b' AND M) = r"
+      have mv: "unat (u32_of_ulg b' AND M :: 32 word) = r"
       proof -
-        have "unat (b' AND M) = unat b' mod 2 ^ unat W"
+        have "unat (u32_of_ulg b' AND M :: 32 word) = unat (u32_of_ulg b' :: 32 word) mod 2 ^ unat W"
           unfolding M by (rule unat_and_mask_mod)
-        also have "\<dots> = pbits cs j (unat W)"
+        moreover have "unat (u32_of_ulg b' :: 32 word) mod 2 ^ unat W = unat b' mod 2 ^ unat W"
+          using W by (intro unat_u32_of_ulg_mod) simp
+        moreover have "unat b' mod 2 ^ unat W = pbits cs j (unat W)"
           using bo pbits_mod[of "unat W" "unat k'" cs j] q(3) by (simp add: buf_ok_def word_le_nat_alt)
-        finally show ?thesis
+        ultimately show ?thesis
           using rv by simp
       qed
-      have mw: "b' AND M = of_nat r"
+      have mw: "u32_of_ulg b' AND M = (of_nat r :: 32 word)"
         using mv by (metis word_unat.Rep_inverse)
       have sd: "dec_statel cs j' os (b' >> unat W) (k' - W) w t"
         using DUMPBITS_statel[OF q(2) q(3)] rv(2) by simp
@@ -289,14 +291,14 @@ qed
 
 subsection \<open>Decoding one code length code\<close>
 
-definition RLD :: "32 word \<Rightarrow> int \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow>
-    (int, 32 word \<times> 32 word \<times> 32 word, lifted_globals) exn_monad" where
+definition RLD :: "32 word \<Rightarrow> int \<Rightarrow> 32 word \<Rightarrow> ulg \<Rightarrow> 32 word \<Rightarrow>
+    (int, ulg \<times> 32 word \<times> 32 word, lifted_globals) exn_monad" where
   "RLD tlb bl w b k = do {
      (b, k) \<leftarrow> liftE (NB (word_of_int bl) w (b, k));
-     td \<leftarrow> return (tlb + (b && UCAST(16 \<rightarrow> 32) (mask_bits.[nat bl])));
+     td \<leftarrow> return (tlb + (u32_of_ulg b && UCAST(16 \<rightarrow> 32) (mask_bits.[nat bl])));
      guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint td));
      j \<leftarrow> gets (\<lambda>s. UCAST(8 \<rightarrow> 32) (b_C (hp s td)));
-     guard (\<lambda>s. j < 0x20);
+     guard (\<lambda>s. j < ulg_width);
      b \<leftarrow> return (shiftr b (unat j));
      k \<leftarrow> return (k - j);
      condition (\<lambda>s. uint (e_C (hp s td)) = 99) (throw 2) skip;
@@ -308,10 +310,10 @@ definition RLD :: "32 word \<Rightarrow> int \<Rightarrow> 32 word \<Rightarrow>
 lemma RLD_bind:
   "do {
      (b, k) \<leftarrow> liftE (NB (word_of_int bl) w (b, k));
-     td \<leftarrow> return (tlb + (b && UCAST(16 \<rightarrow> 32) (mask_bits.[nat bl])));
+     td \<leftarrow> return (tlb + (u32_of_ulg b && UCAST(16 \<rightarrow> 32) (mask_bits.[nat bl])));
      guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint td));
      j \<leftarrow> gets (\<lambda>s. UCAST(8 \<rightarrow> 32) (b_C (hp s td)));
-     guard (\<lambda>s. j < 0x20);
+     guard (\<lambda>s. j < ulg_width);
      b \<leftarrow> return (shiftr b (unat j));
      k \<leftarrow> return (k - j);
      condition (\<lambda>s. uint (e_C (hp s td)) = 99) (throw 2) skip;
@@ -358,11 +360,11 @@ proof -
         using pe pu by (simp add: I0_def)
       have lt: "I0 < 0x4000"
         using pool_ofD(1)[OF pa0] .
-      have rb: "unat (b1 AND UCAST(16 \<rightarrow> 32) (mask_bits.[nat bl])) = sbits (pbit cs) j (nat bl)"
+      have rb: "unat (u32_of_ulg b1 AND UCAST(16 \<rightarrow> 32) (mask_bits.[nat bl])) = sbits (pbit cs) j (nat bl)"
         by (rule read_bitsl[OF ok1 bk1 l16])
-      have uT: "unat (tlb + (b1 AND UCAST(16 \<rightarrow> 32) (mask_bits.[nat bl]))) = I0"
+      have uT: "unat (tlb + (u32_of_ulg b1 AND UCAST(16 \<rightarrow> 32) (mask_bits.[nat bl]))) = I0"
         using lt rb by (simp add: I0_def unat_add_lem[THEN iffD1])
-      have T0: "tlb + (b1 AND UCAST(16 \<rightarrow> 32) (mask_bits.[nat bl])) = of_nat I0"
+      have T0: "tlb + (u32_of_ulg b1 AND UCAST(16 \<rightarrow> 32) (mask_bits.[nat bl])) = of_nat I0"
         using uT by (metis word_unat.Rep_inverse)
       have ui: "uint (of_nat I0 :: 32 word) = int I0"
         using lt by (simp add: uint_nat unat_of_nat_eq)
@@ -373,7 +375,7 @@ proof -
         using pool_ofD(3,4,5)[OF pa0] by simp_all
       have hb': "UCAST(8 \<rightarrow> 32) (b_C ?h) = of_nat (bt ! sy)"
         by (rule word_of_unat) (simp add: hb unat_ucast8)
-      have hb32: "(of_nat (bt ! sy) :: 32 word) < 0x20"
+      have hb32: "(of_nat (bt ! sy) :: 32 word) < ulg_width"
         using bL l16 by (simp add: word_less_nat_alt unat_of_nat_eq)
       have he': "uint (e_C ?h) = 16"
         using he by (simp add: uint_nat)
@@ -472,7 +474,7 @@ lemma rep_branch:
     and i0: "0 \<le> i" and room: "nat i + (unat C + r) \<le> unat n" and n316: "unat n \<le> 316"
   shows "(do {
        (b, k) \<leftarrow> liftE (NBU W w (b, k));
-       j \<leftarrow> return (C + (b && M));
+       j \<leftarrow> return (C + (u32_of_ulg b && M));
        when (n < word_of_int i + j) (throw 1);
        liftE (do {
          (i, j) \<leftarrow> whileLoop (\<lambda>(i, j) s. j \<noteq> 0)
@@ -484,7 +486,7 @@ lemma rep_branch:
             }) (i, j);
          return (shiftr b Wn, i, k - W, R)
        })
-     } :: (int, 32 word \<times> int \<times> 32 word \<times> 32 word, lifted_globals) exn_monad) \<bullet> s
+     } :: (int, ulg \<times> int \<times> 32 word \<times> 32 word, lifted_globals) exn_monad) \<bullet> s
     \<lbrace>\<lambda>res t. \<exists>b' k'. res = Result (b', i + int (unat C + r), k', R) \<and>
       dec_statel cs j' os b' k' w t \<and> outcnt_'' t = w \<and> lerase t = lerase s \<and>
       ll_'' t = afill (ll_'' s) (nat i) (nat i + (unat C + r)) x\<rbrace>"
@@ -504,10 +506,10 @@ proof -
     apply (simp only: Result_eq_Result Result_neq_Exn simp_thms prod.case case_exception_or_result_Result)
     subgoal premises p for res u b1 k1
     proof -
-      have mw: "b1 AND M = of_nat r" and st1: "dec_statel cs j' os (b1 >> unat W) (k1 - W) w u"
+      have mw: "u32_of_ulg b1 AND M = (of_nat r :: 32 word)" and st1: "dec_statel cs j' os (b1 >> unat W) (k1 - W) w u"
         and o1: "outcnt_'' u = w" and e1: "dec_erase u = dec_erase s"
         using p by simp_all
-      have cw: "C + (b1 AND M) = of_nat (unat C + r)"
+      have cw: "C + (u32_of_ulg b1 AND M) = of_nat (unat C + r)"
         unfolding mw by simp
       have cw2: "C + of_nat r = (of_nat (unat C + r) :: 32 word)"
         by simp
@@ -548,8 +550,8 @@ qed
 
 subsection \<open>One step\<close>
 
-definition rl_body :: "32 word \<Rightarrow> int \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> 32 word \<times> int \<times> 32 word \<times> 32 word \<Rightarrow>
-    (int, 32 word \<times> int \<times> 32 word \<times> 32 word, lifted_globals) exn_monad" where
+definition rl_body :: "32 word \<Rightarrow> int \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> ulg \<times> int \<times> 32 word \<times> 32 word \<Rightarrow>
+    (int, ulg \<times> int \<times> 32 word \<times> 32 word, lifted_globals) exn_monad" where
   "rl_body tlb bl n w = (\<lambda>(b, i, k, l). do {
      (b, j, k) \<leftarrow> RLD tlb bl w b k;
      condition (\<lambda>s. j < 0x10)
@@ -562,7 +564,7 @@ definition rl_body :: "32 word \<Rightarrow> int \<Rightarrow> 32 word \<Rightar
        (condition (\<lambda>s. j = 0x10)
           (do {
              (b, k) \<leftarrow> liftE (NBU 2 w (b, k));
-             j \<leftarrow> return (3 + (b && 3));
+             j \<leftarrow> return (3 + (u32_of_ulg b && 3));
              when (n < word_of_int i + j) (throw 1);
              liftE (do {
                (i, j) \<leftarrow> whileLoop (\<lambda>(i, j) s. j \<noteq> 0)
@@ -578,7 +580,7 @@ definition rl_body :: "32 word \<Rightarrow> int \<Rightarrow> 32 word \<Rightar
           (condition (\<lambda>s. j = 0x11)
              (do {
                 (b, k) \<leftarrow> liftE (NBU 3 w (b, k));
-                j \<leftarrow> return (3 + (b && 7));
+                j \<leftarrow> return (3 + (u32_of_ulg b && 7));
                 when (n < word_of_int i + j) (throw 1);
                 liftE (do {
                   (i, j) \<leftarrow> whileLoop (\<lambda>(i, j) s. j \<noteq> 0)
@@ -593,7 +595,7 @@ definition rl_body :: "32 word \<Rightarrow> int \<Rightarrow> 32 word \<Rightar
               })
              (do {
                 (b, k) \<leftarrow> liftE (NBU 7 w (b, k));
-                j \<leftarrow> return (0xB + (b && 0x7F));
+                j \<leftarrow> return (0xB + (u32_of_ulg b && 0x7F));
                 when (n < word_of_int i + j) (throw 1);
                 liftE (do {
                   (i, j) \<leftarrow> whileLoop (\<lambda>(i, j) s. j \<noteq> 0)
@@ -609,7 +611,7 @@ definition rl_body :: "32 word \<Rightarrow> int \<Rightarrow> 32 word \<Rightar
    })"
 
 definition rlq :: "nat list \<Rightarrow> nat \<Rightarrow> byte list \<Rightarrow> byte list \<Rightarrow> nat list \<Rightarrow> nat \<Rightarrow> nat list \<Rightarrow> 32 word \<Rightarrow>
-    lifted_globals \<Rightarrow> (int option, 32 word \<times> int \<times> 32 word \<times> 32 word) exception_or_result \<Rightarrow> lifted_globals \<Rightarrow> bool" where
+    lifted_globals \<Rightarrow> (int option, ulg \<times> int \<times> 32 word \<times> 32 word) exception_or_result \<Rightarrow> lifted_globals \<Rightarrow> bool" where
   "rlq bt N cs os lens i' acc w s r t \<longleftrightarrow> lerase t = lerase s \<and> (\<exists>b2 i2 k2 l2 j2 acc2. r = Result (b2, i2, k2, l2) \<and>
      dec_statel cs j2 os b2 k2 w t \<and> outcnt_'' t = w \<and> read_lens bt N (bytes_bits cs) j2 (unat l2) acc2 = Some (lens, i') \<and>
      0 \<le> i2 \<and> nat i2 = length acc2 \<and> length acc < length acc2 \<and> length acc2 \<le> N \<and>
@@ -640,7 +642,7 @@ lemma rep_case:
     and x16: "unat x < 16" and C1: "1 \<le> unat C"
   shows "(do {
        (b, k) \<leftarrow> liftE (NBU W w (b1, k1));
-       j \<leftarrow> return (C + (b && M));
+       j \<leftarrow> return (C + (u32_of_ulg b && M));
        when (n < word_of_int i + j) (throw 1);
        liftE (do {
          (i, j) \<leftarrow> whileLoop (\<lambda>(i, j) s. j \<noteq> 0)
@@ -652,7 +654,7 @@ lemma rep_case:
             }) (i, j);
          return (shiftr b Wn, i, k - W, x)
        })
-     } :: (int, 32 word \<times> int \<times> 32 word \<times> 32 word, lifted_globals) exn_monad) \<bullet> u
+     } :: (int, ulg \<times> int \<times> 32 word \<times> 32 word, lifted_globals) exn_monad) \<bullet> u
     \<lbrace>rlq bt (unat n) cs os lens i' acc w s\<rbrace>"
 proof -
   have room': "nat i + (unat C + r) \<le> unat n"
@@ -852,11 +854,11 @@ theorem rl_loop:
     \<lbrace>\<lambda>r t. \<exists>b' i2 k' l'. r = Result (b', i2, k', l') \<and> dec_statel cs i' os b' k' w t \<and> outcnt_'' t = w \<and>
       length lens = unat n \<and> (\<forall>k < unat n. aview (ll_'' t) k = lens ! k) \<and> lerase t = lerase s\<rbrace>"
 proof -
-  define W where "W = (\<lambda>(v :: 32 word \<times> int \<times> 32 word \<times> 32 word) (t :: lifted_globals). case v of (b, i, k, l) \<Rightarrow>
+  define W where "W = (\<lambda>(v :: ulg \<times> int \<times> 32 word \<times> 32 word) (t :: lifted_globals). case v of (b, i, k, l) \<Rightarrow>
     \<exists>j2 acc2. dec_statel cs j2 os b k w t \<and> outcnt_'' t = w \<and>
     read_lens bt (unat n) (bytes_bits cs) j2 (unat l) acc2 = Some (lens, i') \<and> 0 \<le> i \<and> nat i = length acc2 \<and>
     length acc2 \<le> unat n \<and> (\<forall>k < length acc2. aview (ll_'' t) k = acc2 ! k) \<and> unat l < 16)"
-  define LI where "LI = (\<lambda>(r :: (int option, 32 word \<times> int \<times> 32 word \<times> 32 word) exception_or_result) (t :: lifted_globals).
+  define LI where "LI = (\<lambda>(r :: (int option, ulg \<times> int \<times> 32 word \<times> 32 word) exception_or_result) (t :: lifted_globals).
     lerase t = lerase s \<and> (\<forall>e. r \<noteq> Exn e) \<and> (\<forall>v. r = Result v \<longrightarrow> W v t))"
   have init: "W (b0, 0, k0, 0) s"
     unfolding W_def using st oc sp by auto
@@ -871,7 +873,7 @@ proof -
   qed
   show ?thesis
     apply (rule runs_to_whileLoop_exn[where I = LI and
-          R = "measure (\<lambda>(v :: 32 word \<times> int \<times> 32 word \<times> 32 word, t :: lifted_globals). unat n - nat (fst (snd v)))"])
+          R = "measure (\<lambda>(v :: ulg \<times> int \<times> 32 word \<times> 32 word, t :: lifted_globals). unat n - nat (fst (snd v)))"])
     subgoal by simp
     subgoal unfolding LI_def using init by simp
     subgoal premises p for v t

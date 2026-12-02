@@ -215,13 +215,29 @@ proof -
         using \<open>P k' t'\<close> unfolding pk(3) .
       have vs: "sint v = sint (heap_'' s.[nat k])"
         unfolding v_def H_def ..
+      have jn: "j < sint (heap_len_'' s) \<Longrightarrow> j < 572 \<and>
+          0 \<le> tree + sint (A.[unat (word_of_int j + 1 :: 32 signed word)]) \<and>
+          tree + sint (A.[unat (word_of_int j + 1 :: 32 signed word)]) < 991 \<and>
+          0 \<le> sint (A.[nat (j + 1)]) \<and> sint (A.[nat (j + 1)]) < 573 \<and>
+          0 \<le> tree + sint (A.[nat (j + 1)]) \<and> tree + sint (A.[nat (j + 1)]) < 991"
+      proof -
+        assume "j < sint (heap_len_'' s)"
+        then have jl: "j < L"
+          unfolding L_def .
+        then have j5: "j < 572"
+          using L572 by linarith
+        have e: "nat (j + 1) = Suc (nat j)"
+          using kj by simp
+        show ?thesis
+          unfolding e idx1[OF j5] using j5 vj1[OF jl] tr by simp
+      qed
       show ?thesis
         unfolding a pk(3) prod.case
         apply runs_to_vcg
         unfolding I_def
-        by (solves \<open>use vj vj1 vv idx1 Pstep P1 n1 jL kj L572 jk Pk' tr in \<open>simp (no_asm_simp) add: comp_def L_def[symmetric] v_def[unfolded H_def, symmetric] INT_MAX_def\<close>\<close> |
+        by (solves \<open>blast dest: jn\<close> |
+            solves \<open>use vj vj1 vv idx1 Pstep P1 n1 jL kj L572 jk Pk' tr in \<open>simp (no_asm_simp) add: comp_def L_def[symmetric] v_def[unfolded H_def, symmetric] INT_MAX_def\<close>\<close> |
             solves \<open>use kj jL L572 jk vj vj1 tr in linarith\<close> |
-            solves \<open>simp add: vj vj1 vv idx1 Pstep P1 n1 jL kj L572 jk Pk' tr comp_def L_def[symmetric] v_def[unfolded H_def, symmetric] INT_MAX_def\<close> |
             use vj vj1 vv idx1 Pstep P1 n1 jL kj L572 jk Pk' tr in \<open>simp add: comp_def L_def[symmetric] v_def[unfolded H_def, symmetric] INT_MAX_def\<close>)+
     qed
     done

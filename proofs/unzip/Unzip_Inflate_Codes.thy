@@ -113,7 +113,7 @@ lemma COPY_bind:
    } = do { w \<leftarrow> COPY d n w; f w }"
   by (simp add: COPY_def CHUNK_def cstep_def bind_assoc case_prod_unfold)
 
-definition LIT :: "32 word \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> (32 word \<times> 32 word \<times> 32 word, lifted_globals) res_monad" where
+definition LIT :: "32 word \<Rightarrow> ulg \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> (ulg \<times> 32 word \<times> 32 word, lifted_globals) res_monad" where
   "LIT t b k w = do {
      x \<leftarrow> guard (\<lambda>s. IS_VALID(8 word) s (window_'' s +\<^sub>p uint w));
      guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint t));
@@ -130,8 +130,8 @@ definition LIT :: "32 word \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightar
      return (b, k, w)
    }"
 
-definition ic_body :: "32 word \<Rightarrow> 32 word \<Rightarrow> int \<Rightarrow> int \<Rightarrow> 32 word \<times> 32 word \<times> 32 word \<Rightarrow>
-    (int + 32 word \<times> 32 word \<times> 32 word, 32 word \<times> 32 word \<times> 32 word, lifted_globals) exn_monad" where
+definition ic_body :: "32 word \<Rightarrow> 32 word \<Rightarrow> int \<Rightarrow> int \<Rightarrow> ulg \<times> 32 word \<times> 32 word \<Rightarrow>
+    (int + ulg \<times> 32 word \<times> 32 word, ulg \<times> 32 word \<times> 32 word, lifted_globals) exn_monad" where
   "ic_body tz0 tz1 bl bd = (\<lambda>(b, k, w). do {
      (b, e, k, t) \<leftarrow> DEC tz0 bl w b k;
      condition (\<lambda>s. e = 0x10)
@@ -143,14 +143,14 @@ definition ic_body :: "32 word \<Rightarrow> 32 word \<Rightarrow> int \<Rightar
             guard (\<lambda>s. e < 0x11);
             guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint t))
           });
-          n \<leftarrow> gets (\<lambda>s. UCAST(16 \<rightarrow> 32) (n_C (hp s t)) + (b && UCAST(16 \<rightarrow> 32) (mask_bits.[unat e])));
+          n \<leftarrow> gets (\<lambda>s. UCAST(16 \<rightarrow> 32) (n_C (hp s t)) + (u32_of_ulg b && UCAST(16 \<rightarrow> 32) (mask_bits.[unat e])));
           (b, e, k, t) \<leftarrow> DEC tz1 bd w (shiftr b (unat e)) (k - e);
           (b, k) \<leftarrow> liftE (NB e w (b, k));
           liftE (do {
             guard (\<lambda>s. e < 0x11);
             guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint t))
           });
-          d \<leftarrow> gets (\<lambda>s. w - UCAST(16 \<rightarrow> 32) (n_C (hp s t)) - (b && UCAST(16 \<rightarrow> 32) (mask_bits.[unat e])));
+          d \<leftarrow> gets (\<lambda>s. w - UCAST(16 \<rightarrow> 32) (n_C (hp s t)) - (u32_of_ulg b && UCAST(16 \<rightarrow> 32) (mask_bits.[unat e])));
           condition (\<lambda>s. fresh_'' s \<noteq> 0 \<and> w \<le> d) (throw (Inl 1)) skip;
           liftE (do { w \<leftarrow> COPY d n w; return (shiftr b (unat e), k - e, w) })
         })
@@ -366,7 +366,7 @@ lemma len_min: "i < 29 \<Longrightarrow> 3 \<le> len_base ! i \<and> len_base ! 
 subsection \<open>One iteration\<close>
 
 definition ic_post :: "byte list \<Rightarrow> nat list \<Rightarrow> nat list \<Rightarrow> nat \<Rightarrow> byte list \<Rightarrow> nat \<Rightarrow> lifted_globals \<Rightarrow>
-    ((int + 32 word \<times> 32 word \<times> 32 word) option, 32 word \<times> 32 word \<times> 32 word) exception_or_result \<Rightarrow> lifted_globals \<Rightarrow> bool" where
+    ((int + ulg \<times> 32 word \<times> 32 word) option, ulg \<times> 32 word \<times> 32 word) exception_or_result \<Rightarrow> lifted_globals \<Rightarrow> bool" where
   "ic_post cs lt dt i' os' n s r t \<longleftrightarrow> dst_cap_'' t = dst_cap_'' s \<and> doe t = doe s \<and>
     ((\<exists>b k w. r = Exn (Inr (b, k, w)) \<and> dec_statel cs i' os' b k w t) \<or>
      (\<exists>b k w. r = Result (b, k, w) \<and> (\<exists>j' os1' ts'. dec_statel cs j' os1' b k w t \<and>
@@ -512,9 +512,9 @@ next
             using q2(2) by (simp add: dec_statel_def)
           have bk2: "len_extra ! kk \<le> unat k2"
             using q2(3) q(3) by (simp add: word_le_nat_alt)
-          have rb: "unat (b2 AND UCAST(16 \<rightarrow> 32) (mask_bits.[unat e1])) = e"
+          have rb: "unat (u32_of_ulg b2 AND UCAST(16 \<rightarrow> 32) (mask_bits.[unat e1])) = e"
             using read_bitsl[OF ok2 bk2 lx16] ev q(3) by (simp add: pbits_sbits)
-          have nv: "UCAST(16 \<rightarrow> 32) (n_C (hp u2 t1)) + (b2 AND UCAST(16 \<rightarrow> 32) (mask_bits.[unat e1])) = of_nat LEN"
+          have nv: "UCAST(16 \<rightarrow> 32) (n_C (hp u2 t1)) + (u32_of_ulg b2 AND UCAST(16 \<rightarrow> 32) (mask_bits.[unat e1])) = of_nat LEN"
             using pn2(2) rb unfolding LEN_def by (metis of_nat_add word_unat.Rep_inverse)
           have st3: "dec_statel cs j2 os1 (b2 >> unat e1) (k2 - e1) w u2"
             using DUMPBITS_statel[OF q2(2) q2(3)] q(3) ev(2) by simp
@@ -557,7 +557,7 @@ next
                     using q4(2) by (simp add: dec_statel_def)
                   have bk4: "dist_extra ! d \<le> unat k4"
                     using q4(3) q3(3) by (simp add: word_le_nat_alt)
-                  have rb4: "unat (b4 AND UCAST(16 \<rightarrow> 32) (mask_bits.[unat e3])) = e'"
+                  have rb4: "unat (u32_of_ulg b4 AND UCAST(16 \<rightarrow> 32) (mask_bits.[unat e3])) = e'"
                     using read_bitsl[OF ok4 bk4 dx16(2)] ev' q3(3) by (simp add: pbits_sbits)
                   have st5: "dec_statel cs j4 os1 (b4 >> unat e3) (k4 - e3) w u4"
                     using DUMPBITS_statel[OF q4(2) q4(3)] q3(3) ev'(2) by simp
@@ -578,9 +578,9 @@ next
                     then show ?thesis
                       using dist_max[OF copy(6)] unfolding DIST_def by simp
                   qed
-                  have wb: "(b4 AND UCAST(16 \<rightarrow> 32) (mask_bits.[unat e3])) = of_nat e'"
+                  have wb: "(u32_of_ulg b4 AND UCAST(16 \<rightarrow> 32) (mask_bits.[unat e3])) = of_nat e'"
                     using rb4 by (rule word_of_unat)
-                  have dwv: "w - UCAST(16 \<rightarrow> 32) (n_C (hp u4 t3)) - (b4 AND UCAST(16 \<rightarrow> 32) (mask_bits.[unat e3])) =
+                  have dwv: "w - UCAST(16 \<rightarrow> 32) (n_C (hp u4 t3)) - (u32_of_ulg b4 AND UCAST(16 \<rightarrow> 32) (mask_bits.[unat e3])) =
                       w - of_nat DIST"
                     unfolding wb pn4(2) DIST_def by simp
                   have uD: "unat (of_nat DIST :: 32 word) = DIST"
@@ -687,11 +687,11 @@ theorem inflate_codes'_correct:
   shows "inflate_codes' tz0 tz1 (int Ll) (int Ld) \<bullet> s \<lbrace>\<lambda>r t. r = Result 0 \<and> dec_state cs i' os' t \<and>
     pool_of t = pool_of s \<and> dst_cap_'' t = dst_cap_'' s \<and> doe t = doe s\<rbrace>"
 proof -
-  define W where "W = (\<lambda>t (v :: 32 word \<times> 32 word \<times> 32 word) n. case v of (b, k, w) \<Rightarrow>
+  define W where "W = (\<lambda>t (v :: ulg \<times> 32 word \<times> 32 word) n. case v of (b, k, w) \<Rightarrow>
     \<exists>j os1 ts2. dec_statel cs j os1 b k w t \<and> inflate_codes lt dt (bytes_bits cs) j = Some (ts2, i') \<and>
       lz_decode ts2 os1 = Some os' \<and> length ts2 = n)"
   define \<mu> where "\<mu> = (\<lambda>v t. LEAST n. W t v n)"
-  define LI where "LI = (\<lambda>(r :: ((int + 32 word \<times> 32 word \<times> 32 word) option, 32 word \<times> 32 word \<times> 32 word) exception_or_result)
+  define LI where "LI = (\<lambda>(r :: ((int + ulg \<times> 32 word \<times> 32 word) option, ulg \<times> 32 word \<times> 32 word) exception_or_result)
       (t :: lifted_globals).
     dst_cap_'' t = dst_cap_'' s \<and> doe t = doe s \<and>
     (\<forall>v. r = Result v \<longrightarrow> (\<exists>n. W t v n)) \<and>

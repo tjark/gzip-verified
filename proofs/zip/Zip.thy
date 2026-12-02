@@ -44,7 +44,7 @@ section \<open>The compressor \<open>zip\<close>\<close>
 text \<open>Memory layout required by \<open>gz_deflate\<close>: the work area buffers, the input and the output are valid
   and pairwise disjoint.\<close>
 
-definition zip_mem :: "lifted_globals \<Rightarrow> 8 word ptr \<Rightarrow> byte list \<Rightarrow> 8 word ptr \<Rightarrow> 32 word \<Rightarrow> gz_work_C ptr \<Rightarrow> bool" where
+definition zip_mem :: "lifted_globals \<Rightarrow> 8 word ptr \<Rightarrow> byte list \<Rightarrow> 8 word ptr \<Rightarrow> ulg \<Rightarrow> gz_work_C ptr \<Rightarrow> bool" where
   "zip_mem s p inp out cap work \<longleftrightarrow> (let W = heap_gz_work_C s work; ib = inbuf_C W; ob = outbuf_C W; db = d_buf_C W;
       wd = window_C W; pr = prev_C W in IS_VALID(gz_work_C) s work \<and>
      (\<forall>j < 65536. IS_VALID(8 word) s (wd +\<^sub>p int j)) \<and> (\<forall>j < 65536. IS_VALID(16 word) s (pr +\<^sub>p int j)) \<and>
@@ -60,8 +60,8 @@ definition zip_mem :: "lifted_globals \<Rightarrow> 8 word ptr \<Rightarrow> byt
      (\<forall>k < 32768. IS_VALID(16 word) s (db +\<^sub>p int k)))"
 
 theorem zip'_correct:
-  fixes s :: lifted_globals and p out :: "8 word ptr" and n cap :: "32 word" and work :: "gz_work_C ptr"
-  assumes src: "bytes_at s p inp" "unat n = length inp"
+  fixes s :: lifted_globals and p out :: "8 word ptr" and n cap :: ulg and work :: "gz_work_C ptr"
+  assumes src: "bytes_at s p inp" "unat n = length inp" and sz: "length inp < 2 ^ 59"
     and mem: "zip_mem s p inp out cap work" and et: "etabs_ok s" and ds: "descs_ok s" and cr: "ct_ready s"
     and lv: "1 \<le> sint (level_'' s)" "sint (level_'' s) \<le> 9"
   shows "zip' p n out cap work \<bullet> s \<lbrace>\<lambda>r t. r = Result 0 \<and> (\<exists>cs. inflate cs = Some inp \<and>
@@ -75,7 +75,7 @@ proof -
     prev_'' := prev_C W, src_'' := p, src_len_'' := n, src_pos_'' := 0, dst_'' := out, dst_cap_'' := cap, gz_dst_len_'' := 0,
     gz_dst_overflow_'' := 0, outcnt_'' := 0, bi_buf_'' := 0, bi_valid_'' := 0\<rparr>"
   have m1: "mem_inv inp s1"
-    using mem src unfolding zip_mem_def Let_def W_def[symmetric] mem_inv_def omem_ok_def buf_mem_def s1_def bytes_at_def
+    using mem src sz unfolding zip_mem_def Let_def W_def[symmetric] mem_inv_def omem_ok_def buf_mem_def s1_def bytes_at_def
       valid_buf_def
     by simp
   have et1: "etabs_ok s1"

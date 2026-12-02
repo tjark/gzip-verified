@@ -4,11 +4,12 @@
 # For each input and level L in 1..9: (1) our raw DEFLATE output equals the
 # payload of "gzip -L -n" (header: 10 bytes, trailer: 8 bytes); (2) our
 # inflate recovers the input from that payload; (3) round trip.
+# CFLAGS is passed to cc, e.g. CFLAGS=-DUNALIGNED_OK.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 work=${1:-$(mktemp -d)}
 mkdir -p "$work"
-cc -std=c99 -Wall -Wextra -Wno-unused-function -O2 -o "$work/harness" \
+cc -std=c99 -Wall -Wextra -Wno-unused-function -O2 ${CFLAGS:-} -o "$work/harness" \
    "$here/harness.c" "$here/../code/gzip_core.c" 2>/dev/null
 fail=0
 for f in "$work"/in.*; do
