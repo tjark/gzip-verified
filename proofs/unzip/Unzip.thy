@@ -501,7 +501,7 @@ qed
 subsection \<open>\<open>unzip\<close>: the decompressor\<close>
 
 theorem unzip'_correct:
-  fixes s :: lifted_globals and inp outp :: "8 word ptr" and n cap :: "32 word" and work :: "gz_work_C ptr"
+  fixes s :: lifted_globals and inp outp :: "8 word ptr" and n cap :: ulg and work :: "gz_work_C ptr"
   defines "ib \<equiv> inbuf_C (heap_gz_work_C s work)" and "wd \<equiv> window_C (heap_gz_work_C s work)"
     and "hpl \<equiv> huft_pool_C (heap_gz_work_C s work)"
   assumes wv: "IS_VALID(gz_work_C) s work"

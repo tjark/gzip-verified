@@ -56,14 +56,15 @@ qed
 
 lemma read_bits:
   assumes "dec_state cs j os u" "k \<le> unat (bk_'' u)" "k \<le> 16"
-  shows "unat (bb_'' u AND UCAST(16 \<rightarrow> 32) (mask_bits.[k])) = sbits (pbit cs) j k"
+  shows "unat (u32_of_ulg (bb_'' u) AND UCAST(16 \<rightarrow> 32) (mask_bits.[k])) = sbits (pbit cs) j k"
 proof -
   have "buf_ok cs j (unat (bk_'' u)) (unat (bb_'' u))"
     using assms(1) by (simp add: dec_state_def dec_ok_def)
   then have "unat (bb_'' u) mod 2 ^ k = pbits cs j k"
     using pbits_mod[OF assms(2)] by (simp add: buf_ok_def)
   then show ?thesis
-    using unat_and_mask_mod[of "bb_'' u" k] by (simp add: mask_bits_mask[OF assms(3)] pbits_sbits)
+    using unat_and_mask_mod[of "u32_of_ulg (bb_'' u) :: 32 word" k] unat_u32_of_ulg_mod[of k "bb_'' u"] assms(3)
+    by (simp add: mask_bits_mask[OF assms(3)] pbits_sbits)
 qed
 
 subsection \<open>\<open>huft_decode\<close>\<close>
@@ -74,21 +75,21 @@ lemma lookup_idx:
   assumes "dec_state cs j os u" "L \<le> unat (bk_'' u)" "L \<le> 16"
     and "pool_of u (tb + sbits (pbit cs) j L) = Some x"
     and "unat (t0 :: 32 word) = tb"
-  shows "t0 + (bb_'' u AND UCAST(16 \<rightarrow> 32) (mask_bits.[L])) = of_nat (tb + sbits (pbit cs) j L)"
-    "uint (t0 + (bb_'' u AND UCAST(16 \<rightarrow> 32) (mask_bits.[L]))) = int (tb + sbits (pbit cs) j L)"
+  shows "t0 + (u32_of_ulg (bb_'' u) AND UCAST(16 \<rightarrow> 32) (mask_bits.[L])) = of_nat (tb + sbits (pbit cs) j L)"
+    "uint (t0 + (u32_of_ulg (bb_'' u) AND UCAST(16 \<rightarrow> 32) (mask_bits.[L]))) = int (tb + sbits (pbit cs) j L)"
 proof -
-  have r: "unat (bb_'' u AND UCAST(16 \<rightarrow> 32) (mask_bits.[L])) = sbits (pbit cs) j L"
+  have r: "unat (u32_of_ulg (bb_'' u) AND UCAST(16 \<rightarrow> 32) (mask_bits.[L])) = sbits (pbit cs) j L"
     by (rule read_bits[OF assms(1-3)])
   have lt: "tb + sbits (pbit cs) j L < 0x4000"
     using assms(4) by (cases x) (auto dest: pool_ofD(1))
-  have u: "unat (t0 + (bb_'' u AND UCAST(16 \<rightarrow> 32) (mask_bits.[L]))) = tb + sbits (pbit cs) j L"
+  have u: "unat (t0 + (u32_of_ulg (bb_'' u) AND UCAST(16 \<rightarrow> 32) (mask_bits.[L]))) = tb + sbits (pbit cs) j L"
     using lt r assms(5) by (simp add: unat_add_lem[THEN iffD1])
-  then show "t0 + (bb_'' u AND UCAST(16 \<rightarrow> 32) (mask_bits.[L])) = of_nat (tb + sbits (pbit cs) j L)"
+  then show "t0 + (u32_of_ulg (bb_'' u) AND UCAST(16 \<rightarrow> 32) (mask_bits.[L])) = of_nat (tb + sbits (pbit cs) j L)"
     by (metis word_unat.Rep_inverse)
-  have "uint (t0 + (bb_'' u AND UCAST(16 \<rightarrow> 32) (mask_bits.[L]))) =
-      int (unat (t0 + (bb_'' u AND UCAST(16 \<rightarrow> 32) (mask_bits.[L]))))"
+  have "uint (t0 + (u32_of_ulg (bb_'' u) AND UCAST(16 \<rightarrow> 32) (mask_bits.[L]))) =
+      int (unat (t0 + (u32_of_ulg (bb_'' u) AND UCAST(16 \<rightarrow> 32) (mask_bits.[L]))))"
     by (rule uint_nat)
-  then show "uint (t0 + (bb_'' u AND UCAST(16 \<rightarrow> 32) (mask_bits.[L]))) = int (tb + sbits (pbit cs) j L)"
+  then show "uint (t0 + (u32_of_ulg (bb_'' u) AND UCAST(16 \<rightarrow> 32) (mask_bits.[L]))) = int (tb + sbits (pbit cs) j L)"
     using u by simp
 qed
 
@@ -143,7 +144,7 @@ lemma ptr_step:
     and wk: "walk fu (pool_of s) t1 (e - 16) (pbit cs) (j + b) = Some (idx, i')"
     and tt: "unat (tw :: 32 word) = t1"
   obtains fu' I1 e1 b1 n1 t2 where "fu = Suc fu'"
-    "tw + (bb_'' uc AND UCAST(16 \<rightarrow> 32) (mask_bits.[e - 16])) = of_nat I1"
+    "tw + (u32_of_ulg (bb_'' uc) AND UCAST(16 \<rightarrow> 32) (mask_bits.[e - 16])) = of_nat I1"
     "uint (of_nat I1 :: 32 word) = int I1" "unat (of_nat I1 :: 32 word) = I1"
     "pool_of uc I1 = Some (e1, b1, n1, t2)" "pool_of s I1 = Some (e1, b1, n1, t2)"
     "b1 \<le> e - 16"
@@ -159,8 +160,8 @@ proof -
   define I1 where "I1 = t1 + sbits (pbit cs) (j + b) (e - 16)"
   have pc: "pool_of uc I1 = Some (e1, b1, n1, t2)"
     using p1 pool_of_erase[OF erc] by (simp add: I1_def)
-  have L: "tw + (bb_'' uc AND UCAST(16 \<rightarrow> 32) (mask_bits.[e - 16])) = of_nat I1"
-    "uint (tw + (bb_'' uc AND UCAST(16 \<rightarrow> 32) (mask_bits.[e - 16]))) = int I1"
+  have L: "tw + (u32_of_ulg (bb_'' uc) AND UCAST(16 \<rightarrow> 32) (mask_bits.[e - 16])) = of_nat I1"
+    "uint (tw + (u32_of_ulg (bb_'' uc) AND UCAST(16 \<rightarrow> 32) (mask_bits.[e - 16]))) = int I1"
     using lookup_idx[OF stc bkc le pc[unfolded I1_def] tt] by (simp_all add: I1_def)
   have lt: "I1 < 0x4000"
     using pool_ofD(1)[OF pc] .

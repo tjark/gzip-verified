@@ -153,7 +153,7 @@ proof -
   have W: "?W \<le> 32768" "?W \<le> length os" and cap: "length os \<le> unat (dst_cap_'' s)"
     and dl: "unat (gz_dst_len_'' s) = ?D" and dv: "\<forall>j<?D. heap_w8 s (dst_'' s +\<^sub>p int j) = os ! j"
     using raw by (simp_all add: out_raw_def Let_def)
-  have cap32: "unat (dst_cap_'' s) < 2 ^ 32"
+  have cap32: "unat (dst_cap_'' s) < 2 ^ LENGTH(addr_bitsize)"
     using unat_lt2p[of "dst_cap_'' s"] by simp
   define I where "I = (\<lambda>(i :: 32 word) t. unat i \<le> ?W \<and> outcnt_'' t = outcnt_'' s \<and>
       out_erase t = out_erase s \<and> fresh_'' t = fresh_'' s \<and> unat (gz_dst_len_'' t) = ?D + unat i \<and>
@@ -190,7 +190,7 @@ proof -
         using dlt iW W cap sel by (simp add: word_less_nat_alt)
       have dl1: "unat (gz_dst_len_'' t + 1) = unat (gz_dst_len_'' t) + 1"
       proof -
-        have "unat (gz_dst_len_'' t + 1) = unat (gz_dst_len_'' t) + unat (1 :: 32 word)"
+        have "unat (gz_dst_len_'' t + 1) = unat (gz_dst_len_'' t) + unat (1 :: ulg)"
           using room unat_lt2p[of "dst_cap_'' t"]
           by (intro unat_add_lem[THEN iffD1]) (simp add: word_less_nat_alt)
         then show ?thesis by simp

@@ -180,15 +180,16 @@ definition codes_post :: "int \<Rightarrow> int \<Rightarrow> lifted_globals \<R
 
 theorem bt_tail_correct:
   fixes s u :: lifted_globals
-  assumes ok: "descs_ok s" "0 \<le> d" "d < 3" and bp: "bt_post s d mxc u" and et: "etabs_ok s"
+  assumes ok: "descs_ok s" "0 \<le> d" "d < 3" and bp: "bt_post s d mxc u" and et: "etabs_ok s" and so: "static_ok s"
   shows "bt_tail d (sint (dyn_tree_C (descs_'' s.[nat d]))) mxc \<bullet> u
-    \<lbrace>\<lambda>r t'. r = Result () \<and> (\<exists>t. gbl_post s d mxc u t \<and> codes_post (sint (dyn_tree_C (descs_'' s.[nat d]))) mxc t t')\<rbrace>"
+    \<lbrace>\<lambda>r t'. r = Result () \<and> (\<exists>t. gbl_post s d mxc u t \<and> codes_post (sint (dyn_tree_C (descs_'' s.[nat d]))) mxc t t') \<and>
+      gbl_bnd s d t'\<rbrace>"
   unfolding bt_tail_def
   apply runs_to_vcg
-  apply (rule runs_to_weaken[OF gen_bitlen'_correct[OF ok bp et]])
+  apply (rule runs_to_weaken[OF gen_bitlen'_correct[OF ok bp et so]])
   subgoal premises p for r t
   proof -
-    have r: "r = Result ()" and G: "gbl_post s d mxc u t"
+    have r: "r = Result ()" and G: "gbl_post s d mxc u t" and Bn: "gbl_bnd s d t"
       using p by simp_all
     note C = gbl_codes_pre[OF ok bp G refl refl refl]
     have l15: "\<forall>x \<in> set (map (\<lambda>k. unat (len_C (trees_'' t.[nat (sint (dyn_tree_C (descs_'' s.[nat d]))) + k]))) [0..<Suc (nat mxc)]). x \<le> 15"
@@ -197,18 +198,27 @@ theorem bt_tail_correct:
       unfolding r
       apply simp
       apply (rule runs_to_weaken[OF gen_codes'_correct[OF C(1,2,3) refl l15 C(7,8)]])
-      using G unfolding codes_post_def Let_def by blast
+      subgoal premises q for r' t'
+      proof -
+        obtain trs where e: "t' = trees_''_update (\<lambda>_. trs) t"
+          using q by blast
+        have "gbl_bnd s d t'"
+          using Bn unfolding e gbl_bnd_def Let_def by simp
+        then show ?thesis
+          using G q unfolding codes_post_def Let_def by blast
+      qed
+      done
   qed
   done
 
 theorem build_tree'_full:
   fixes s :: lifted_globals
-  assumes ok: "descs_ok s" "0 \<le> d" "d < 3" and et: "etabs_ok s"
+  assumes ok: "descs_ok s" "0 \<le> d" "d < 3" and et: "etabs_ok s" and so: "static_ok s"
   shows "build_tree' d \<bullet> s \<lbrace>\<lambda>r t'. r = Result () \<and> (\<exists>mxc u t. bt_post s d mxc u \<and> gbl_post s d mxc u t \<and>
-    codes_post (sint (dyn_tree_C (descs_'' s.[nat d]))) mxc t t')\<rbrace>"
+    codes_post (sint (dyn_tree_C (descs_'' s.[nat d]))) mxc t t') \<and> gbl_bnd s d t'\<rbrace>"
   apply (rule build_tree'_correct[OF ok])
   subgoal premises p for u mxc
-    by (rule runs_to_weaken[OF bt_tail_correct[OF ok p et]]) (use p in blast)
+    by (rule runs_to_weaken[OF bt_tail_correct[OF ok p et so]]) (use p in blast)
   done
 
 end

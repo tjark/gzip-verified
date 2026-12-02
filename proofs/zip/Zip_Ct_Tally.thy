@@ -103,7 +103,8 @@ definition blk_st :: "lifted_globals \<Rightarrow> bool" where
   "blk_st s \<longleftrightarrow> tables_ok s \<and> static_ok s \<and> descs_ok s \<and> buf_mem s \<and> unat (last_lit_'' s) \<le> 32767 \<and>
      unat (last_flags_'' s) = unat (last_lit_'' s) div 8 \<and> unat (flag_bit_'' s) = 2 ^ (unat (last_lit_'' s) mod 8) \<and>
      (\<forall>j. unat (last_lit_'' s) mod 8 \<le> j \<longrightarrow> \<not> bit (flags_'' s) j) \<and>
-     unat (last_dist_'' s) = mc (fl_st s) (unat (last_lit_'' s)) \<and> tok_mem (fl_st s) \<and> freq_ok s \<and> etabs_ok s"
+     unat (last_dist_'' s) = mc (fl_st s) (unat (last_lit_'' s)) \<and> tok_mem (fl_st s) \<and> freq_ok s \<and> etabs_ok s \<and>
+     opt_len_'' s = 0 \<and> static_len_'' s = 0"
 
 definition tl_erase :: "lifted_globals \<Rightarrow> lifted_globals" where
   "tl_erase y = y\<lparr>heap_w8 := (\<lambda>_. 0), heap_w16 := (\<lambda>_. 0),
@@ -358,8 +359,11 @@ proof -
     then show ?thesis
       using fl(3) False nm unfolding n_def[symmetric] F'_def by fastforce
   qed
+  have olt: "opt_len_'' t = 0" "static_len_'' t = 0"
+    using bs arg_cong[OF te, of opt_len_''] arg_cong[OF te, of static_len_'']
+    unfolding blk_st_def tl_erase_def by simp_all
   have "blk_st t"
-    unfolding blk_st_def using tbt stt dst bmt nt n32 lft fl(4) f3t mcn ld ldm tmt fqt ett
+    unfolding blk_st_def using tbt stt dst bmt nt n32 lft fl(4) f3t mcn ld ldm tmt fqt ett olt
     unfolding n_def[symmetric] by simp
   then show ?thesis
     using ct unfolding tk_def by simp
@@ -378,17 +382,17 @@ definition tl_G :: "(int, lifted_globals) res_monad" where
   "tl_G = finally (do {
      condition (\<lambda>s. 2 <s level_'' s \<and> last_lit_'' s && 0xFFF = 0)
        (do {
-          out_length \<leftarrow> gets (\<lambda>s. last_lit_'' s * 8);
-          in_length \<leftarrow> gets (\<lambda>s. strstart_'' s - SCAST(32 signed \<rightarrow> 32) (block_start_'' s));
+          out_length \<leftarrow> gets (\<lambda>s. ulg_of_u32 (last_lit_'' s) * 8);
+          in_length \<leftarrow> gets (\<lambda>s. ulg_of_u32 (strstart_'' s) - SCAST(addr_bitsize signed \<rightarrow> addr_bitsize) (block_start_'' s));
           (dcode, out_length) \<leftarrow> liftE (whileLoop (\<lambda>(dcode, out_length) s. dcode < 30)
             (\<lambda>(dcode, out_length). do {
                 x \<leftarrow> guard (\<lambda>s. nat dcode < 30);
                 x \<leftarrow> guard (\<lambda>s. IS_VALID(32 word) s (PTR(32 word) &(extra_dbits_'\<rightarrow>[replicate (nat dcode) CHR ''1''])));
-                x \<leftarrow> guard (\<lambda>s. 0 \<le> 2147483653 + sint (heap_w32 s (PTR(32 word) &(extra_dbits_'\<rightarrow>[replicate (nat dcode) CHR ''1'']))));
-                x \<leftarrow> guard (\<lambda>s. sint (heap_w32 s (PTR(32 word) &(extra_dbits_'\<rightarrow>[replicate (nat dcode) CHR ''1'']))) \<le> 2147483642);
+                x \<leftarrow> guard (\<lambda>s. 0 \<le> long_max_p6 + sint (heap_w32 s (PTR(32 word) &(extra_dbits_'\<rightarrow>[replicate (nat dcode) CHR ''1'']))));
+                x \<leftarrow> guard (\<lambda>s. sint (heap_w32 s (PTR(32 word) &(extra_dbits_'\<rightarrow>[replicate (nat dcode) CHR ''1'']))) \<le> long_max_m5);
                 x \<leftarrow> guard (\<lambda>s. 0 \<le> dcode);
                 guard (\<lambda>s. \<forall>a\<in>set (array_addrs EDP 30). IS_VALID(32 word) s (PTR_COERCE(32 signed word \<rightarrow> 32 word) a));
-                out_length \<leftarrow> gets (\<lambda>s. out_length + UCAST(16 \<rightarrow> 32) (freq_C (trees_'' s.[unat ((0x23D :: 32 signed word) + word_of_int dcode)])) * (5 + heap_w32 s (PTR(32 word) &(extra_dbits_'\<rightarrow>[replicate (nat dcode) CHR ''1'']))));
+                out_length \<leftarrow> gets (\<lambda>s. out_length + UCAST(16 \<rightarrow> addr_bitsize) (freq_C (trees_'' s.[unat ((0x23D :: 32 signed word) + word_of_int dcode)])) * (5 + ulg_of_intw (heap_w32 s (PTR(32 word) &(extra_dbits_'\<rightarrow>[replicate (nat dcode) CHR ''1''])))));
                 return (dcode + 1, out_length)
               }) (0, out_length));
           ret \<leftarrow> gets (\<lambda>s. last_dist_'' s < last_lit_'' s div 2);
@@ -401,24 +405,24 @@ definition tl_G :: "(int, lifted_globals) res_monad" where
    })"
 
 lemma tl_loop:
-  fixes s :: lifted_globals and ol :: "32 word"
+  fixes s :: lifted_globals and ol :: ulg
   assumes et: "etabs_ok s"
   shows "(whileLoop (\<lambda>(dcode, out_length) s. dcode < 30)
             (\<lambda>(dcode, out_length). do {
                 x \<leftarrow> guard (\<lambda>s. nat dcode < 30);
                 x \<leftarrow> guard (\<lambda>s. IS_VALID(32 word) s (PTR(32 word) &(extra_dbits_'\<rightarrow>[replicate (nat dcode) CHR ''1''])));
-                x \<leftarrow> guard (\<lambda>s. 0 \<le> 2147483653 + sint (heap_w32 s (PTR(32 word) &(extra_dbits_'\<rightarrow>[replicate (nat dcode) CHR ''1'']))));
-                x \<leftarrow> guard (\<lambda>s. sint (heap_w32 s (PTR(32 word) &(extra_dbits_'\<rightarrow>[replicate (nat dcode) CHR ''1'']))) \<le> 2147483642);
+                x \<leftarrow> guard (\<lambda>s. 0 \<le> long_max_p6 + sint (heap_w32 s (PTR(32 word) &(extra_dbits_'\<rightarrow>[replicate (nat dcode) CHR ''1'']))));
+                x \<leftarrow> guard (\<lambda>s. sint (heap_w32 s (PTR(32 word) &(extra_dbits_'\<rightarrow>[replicate (nat dcode) CHR ''1'']))) \<le> long_max_m5);
                 x \<leftarrow> guard (\<lambda>s. 0 \<le> dcode);
                 guard (\<lambda>s. \<forall>a\<in>set (array_addrs EDP 30). IS_VALID(32 word) s (PTR_COERCE(32 signed word \<rightarrow> 32 word) a));
-                out_length \<leftarrow> gets (\<lambda>s. out_length + UCAST(16 \<rightarrow> 32) (freq_C (trees_'' s.[unat ((0x23D :: 32 signed word) + word_of_int dcode)])) * (5 + heap_w32 s (PTR(32 word) &(extra_dbits_'\<rightarrow>[replicate (nat dcode) CHR ''1'']))));
+                out_length \<leftarrow> gets (\<lambda>s. out_length + UCAST(16 \<rightarrow> addr_bitsize) (freq_C (trees_'' s.[unat ((0x23D :: 32 signed word) + word_of_int dcode)])) * (5 + ulg_of_intw (heap_w32 s (PTR(32 word) &(extra_dbits_'\<rightarrow>[replicate (nat dcode) CHR ''1''])))));
                 return (dcode + 1, out_length)
-              }) (0, ol) :: (int \<times> 32 word, lifted_globals) res_monad) \<bullet> s
+              }) (0, ol) :: (int \<times> ulg, lifted_globals) res_monad) \<bullet> s
     \<lbrace>\<lambda>r t. t = s \<and> (\<exists>v. r = Result v)\<rbrace>"
 proof -
-  define I where "I = (\<lambda>(d :: int, ow :: 32 word) (t :: lifted_globals). t = s \<and> 0 \<le> d \<and> d \<le> 30)"
+  define I where "I = (\<lambda>(d :: int, ow :: ulg) (t :: lifted_globals). t = s \<and> 0 \<le> d \<and> d \<le> 30)"
   show ?thesis
-    apply (rule runs_to_whileLoop_res'[where I = I and R = "measure (\<lambda>((d :: int, ow :: 32 word), t :: lifted_globals). nat (30 - d))"])
+    apply (rule runs_to_whileLoop_res'[where I = I and R = "measure (\<lambda>((d :: int, ow :: ulg), t :: lifted_globals). nat (30 - d))"])
     subgoal by simp
     subgoal unfolding I_def by simp
     subgoal premises p for v t
@@ -1156,6 +1160,7 @@ lemma blk_st_init:
   shows "blk_st t \<and> cur_toks t = []"
 proof -
   have z: "last_lit_'' t = 0" "last_dist_'' t = 0" "last_flags_'' t = 0" "flags_'' t = 0" "flag_bit_'' t = 1"
+      "opt_len_'' t = 0" "static_len_'' t = 0"
     and fr: "\<forall>i < 991. dyn_sym i \<longrightarrow> freq_C (trees_'' t.[i]) = (if i = 256 then 1 else 0)"
     using assms(1) unfolding blk_init_def by simp_all
   have ct: "cur_toks t = []"

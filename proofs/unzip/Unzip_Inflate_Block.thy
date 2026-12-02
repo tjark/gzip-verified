@@ -49,14 +49,14 @@ lemma NBU1_eq:
         b \<leftarrow> condition (\<lambda>s. inptr_'' s < insize_'' s)
               (do {
                  guard (\<lambda>s. IS_VALID(8 word) s (inbuf_'' s +\<^sub>p uint (inptr_'' s)));
-                 b \<leftarrow> gets (\<lambda>s. b || UCAST(8 \<rightarrow> 32) (heap_w8 s (inbuf_'' s +\<^sub>p uint (inptr_'' s))));
+                 b \<leftarrow> gets (\<lambda>s. b || UCAST(8 \<rightarrow> addr_bitsize) (heap_w8 s (inbuf_'' s +\<^sub>p uint (inptr_'' s))));
                  modify (inptr_''_update (\<lambda>a. a + 1));
                  return b
                })
               (do {
                  modify (outcnt_''_update (\<lambda>old. w));
                  r \<leftarrow> fill_inbuf' 0;
-                 return (b || UCAST(8 \<rightarrow> 32) (SCAST(32 signed \<rightarrow> 8) (word_of_int r)))
+                 return (b || UCAST(8 \<rightarrow> addr_bitsize) (SCAST(32 signed \<rightarrow> 8) (word_of_int r)))
                });
         return (b, 8)
       }) = NBU 1 w"
@@ -81,9 +81,9 @@ lemma inflate_block_eq:
      k \<leftarrow> gets bk_'';
      w \<leftarrow> gets outcnt_'';
      (b, k) \<leftarrow> NBU 1 w (b, k);
-     modify (inflate_e_''_update (\<lambda>old. UCAST(32 \<rightarrow> 32 signed) b && 1));
+     modify (inflate_e_''_update (\<lambda>old. UCAST(addr_bitsize \<rightarrow> 32 signed) b && 1));
      (b, k) \<leftarrow> NBU 2 w (shiftr b 1, k - 1);
-     t \<leftarrow> return (b && 3);
+     t \<leftarrow> return (u32_of_ulg b && 3);
      modify (bb_''_update (\<lambda>old. shiftr b 2));
      modify (bk_''_update (\<lambda>old. k - 2));
      blk_dispatch t
@@ -145,23 +145,24 @@ proof -
     apply (rule runs_to_weaken[OF NBU_field[OF st0 oc W1 M1 g1']])
     subgoal premises p for r u1
     proof -
-      obtain b1 k1 where r: "r = Result (b1, k1)" and mv1: "b1 AND 1 = of_nat fin" and f2: "fin < 2"
+      obtain b1 k1 where r: "r = Result (b1, k1)" and mv1: "u32_of_ulg b1 AND 1 = (of_nat fin :: 32 word)" and f2: "fin < 2"
         and st1: "dec_statel cs i1 os (b1 >> 1) (k1 - 1) w u1" and o1: "outcnt_'' u1 = w"
         and e1: "dec_erase u1 = dec_erase s"
         using p by auto
-      define e where "e = UCAST(32 \<rightarrow> 32 signed) b1 AND 1"
+      define e where "e = UCAST(addr_bitsize \<rightarrow> 32 signed) b1 AND 1"
       have ee: "(e = 0) \<longleftrightarrow> fin = 0"
       proof -
-        have "unat (UCAST(32 \<rightarrow> 32 signed) b1 AND mask 1) = unat (UCAST(32 \<rightarrow> 32 signed) b1) mod 2 ^ 1"
+        have "unat (UCAST(addr_bitsize \<rightarrow> 32 signed) b1 AND mask 1) =
+            unat (UCAST(addr_bitsize \<rightarrow> 32 signed) b1) mod 2 ^ 1"
           by (rule unat_and_mask_mod)
         then have "unat e = unat b1 mod 2"
-          unfolding e_def using unat_lt2p[of b1] by (simp add: mask_def unat_ucast)
+          unfolding e_def by (simp add: mask_def unat_ucast mod_mod_cancel)
         moreover have "unat b1 mod 2 = fin"
         proof -
-          have "unat (b1 AND mask 1) = unat b1 mod 2 ^ 1"
+          have "unat (u32_of_ulg b1 AND mask 1 :: 32 word) = unat (u32_of_ulg b1 :: 32 word) mod 2 ^ 1"
             by (rule unat_and_mask_mod)
           then show ?thesis
-            using mv1 f2 by (simp add: mask_def unat_of_nat_eq)
+            using mv1 f2 unat_u32_of_ulg_mod[of 1 b1] by (simp add: mask_def unat_of_nat_eq)
         qed
         ultimately show ?thesis
           by (metis unat_eq_zero)
@@ -177,7 +178,7 @@ proof -
         apply (rule runs_to_weaken[OF NBU_field[OF st1' o1' W2 M3 g2']])
         subgoal premises p2 for r2 u2
         proof -
-          obtain b2 k2 where r2: "r2 = Result (b2, k2)" and mv2: "b2 AND 3 = of_nat ty" and ty4: "ty < 4"
+          obtain b2 k2 where r2: "r2 = Result (b2, k2)" and mv2: "u32_of_ulg b2 AND 3 = (of_nat ty :: 32 word)" and ty4: "ty < 4"
             and st2: "dec_statel cs i2 os (b2 >> 2) (k2 - 2) w u2" and o2: "outcnt_'' u2 = w"
             and e2: "dec_erase u2 = dec_erase u1'"
             using p2 by auto

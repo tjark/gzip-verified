@@ -16,6 +16,7 @@ lemma desc_facts:
     "d = 0 \<longrightarrow> sint (extra_base_C D) = 257 \<and> sint (elems_C D) = 286"
     "d = 1 \<longrightarrow> sint (extra_base_C D) = 0 \<and> sint (elems_C D) = 30"
     "d = 2 \<longrightarrow> sint (extra_base_C D) = 0 \<and> sint (elems_C D) = 19"
+    "sint (static_tree_C D) = - 1 \<or> sint (dyn_tree_C D) + 2 * sint (elems_C D) \<le> sint (static_tree_C D)"
 proof -
   have "d = 0 \<or> d = 1 \<or> d = 2"
     using assms(2,3) by auto
@@ -27,6 +28,7 @@ proof -
     "d = 0 \<longrightarrow> sint (extra_base_C D) = 257 \<and> sint (elems_C D) = 286"
     "d = 1 \<longrightarrow> sint (extra_base_C D) = 0 \<and> sint (elems_C D) = 30"
     "d = 2 \<longrightarrow> sint (extra_base_C D) = 0 \<and> sint (elems_C D) = 19"
+    "sint (static_tree_C D) = - 1 \<or> sint (dyn_tree_C D) + 2 * sint (elems_C D) \<le> sint (static_tree_C D)"
     using assms(1) unfolding D_def descs_ok_def by auto
 qed
 
@@ -82,14 +84,20 @@ text \<open>What \<open>build_tree\<close> establishes for \<open>gen_bitlen\<cl
 
 definition bt_post :: "lifted_globals \<Rightarrow> int \<Rightarrow> int \<Rightarrow> lifted_globals \<Rightarrow> bool" where
   "bt_post s d mxc u \<longleftrightarrow> (let tr = sint (dyn_tree_C (descs_'' s.[nat d])); E = sint (elems_C (descs_'' s.[nat d]));
-     hm = nat (sint (heap_max_'' u)) in
+     st = sint (static_tree_C (descs_'' s.[nat d])); hm = nat (sint (heap_max_'' u)) in
      bt_erase u = bt_erase (descs_''_update (fupdate (nat d) (max_code_C_update (\<lambda>_. word_of_int mxc))) s) \<and>
      (\<forall>i < 991. (i < nat tr \<or> nat tr + 2 * nat E \<le> i) \<longrightarrow> trees_'' u.[i] = trees_'' s.[i]) \<and>
      0 \<le> mxc \<and> mxc < E \<and> 1 \<le> hm \<and> hm < 573 \<and> (\<forall>i. hm \<le> i \<and> i < 573 \<longrightarrow> 0 \<le> sint (heap_'' u.[i])) \<and>
      (\<exists>S nd T. aforest (nat E) S nd [T] (map (hv u) [Suc hm..<573]) (dad tr u) \<and> hv u hm = rid T \<and>
        nat mxc \<in> S \<and> (\<forall>x \<in> S. x \<le> nat mxc) \<and> 2 \<le> card S \<and>
        (\<forall>k < nat E. freq_C (trees_'' s.[nat tr + k]) \<noteq> 0 \<longrightarrow> k \<in> S) \<and>
-       (\<forall>k < nat E. k \<notin> S \<longrightarrow> len_C (trees_'' u.[nat tr + k]) = 0)))"
+       (\<forall>k < nat E. k \<notin> S \<longrightarrow> len_C (trees_'' u.[nat tr + k]) = 0) \<and>
+       (\<forall>k \<in> S. freq_C (trees_'' s.[nat tr + k]) = 0 \<longrightarrow> freq_C (trees_'' u.[nat tr + k]) = 1) \<and>
+       card {k \<in> S. freq_C (trees_'' s.[nat tr + k]) = 0} \<le> 2 \<and>
+       opt_len_'' u = opt_len_'' s - word_of_nat (card {k \<in> S. freq_C (trees_'' s.[nat tr + k]) = 0}) \<and>
+       static_len_'' u = static_len_'' s - word_of_int (if st = - 1 then 0 else
+         \<Sum>k \<in> {k \<in> S. freq_C (trees_'' s.[nat tr + k]) = 0}. uint (len_C (trees_'' s.[nat st + k]))) \<and>
+       (\<forall>k < nat E. freq_C (trees_'' s.[nat tr + k]) \<noteq> 0 \<longrightarrow> freq_C (trees_'' u.[nat tr + k]) = freq_C (trees_'' s.[nat tr + k]))))"
 
 lemma sint_inc:
   fixes w :: "32 signed word"
@@ -247,6 +255,7 @@ proof -
   define E where "E = sint (elems_C D)"
   note df = desc_facts[OF ok, folded D_def, folded tr_def E_def]
   define fq where "fq k = freq_C (trees_'' s.[nat tr + k])" for k
+  define st where "st = sint (static_tree_C D)"
   define Lf where "Lf n = filter (\<lambda>k. fq k \<noteq> 0) [0..<n]" for n
   define I1 where "I1 = (\<lambda>(mc :: int, n :: int) (t :: lifted_globals). 0 \<le> n \<and> n \<le> E \<and>
     bt_erase t = bt_erase s \<and> sint (heap_max_'' t) = 573 \<and>
@@ -254,7 +263,8 @@ proof -
     hlist (length (Lf (nat n))) (heap_'' t) = map wid (Lf (nat n)) \<and>
     mc = (if Lf (nat n) = [] then - 1 else int (last (Lf (nat n)))) \<and>
     (\<forall>i < 991. trees_'' t.[i] = (if nat tr \<le> i \<and> i < nat tr + nat n \<and> fq (i - nat tr) = 0
-        then len_C_update (\<lambda>_. 0) (trees_'' s.[i]) else trees_'' s.[i])))"
+        then len_C_update (\<lambda>_. 0) (trees_'' s.[i]) else trees_'' s.[i])) \<and>
+    opt_len_'' t = opt_len_'' s \<and> static_len_'' t = static_len_'' s)"
   show ?thesis
     unfolding build_tree'_def merge_blk_def[symmetric] bt_tail_def[symmetric] D_def[symmetric] tr_def[symmetric] E_def[symmetric]
     apply runs_to_vcg
@@ -277,6 +287,8 @@ proof -
           "\<forall>i < 991. trees_'' t.[i] = (if nat tr \<le> i \<and> i < nat tr + nat n \<and> fq (i - nat tr) = 0
               then len_C_update (\<lambda>_. 0) (trees_'' s.[i]) else trees_'' s.[i])"
         using p unfolding v I1_def prod.case D_def[symmetric] tr_def[symmetric] E_def[symmetric] by simp_all
+      have q10: "opt_len_'' t = opt_len_'' s" "static_len_'' t = static_len_'' s"
+        using p unfolding v I1_def prod.case by simp_all
       have lL: "length (Lf (nat n)) \<le> nat n"
         unfolding Lf_def using length_filter_le[of _ "[0..<nat n]"] by simp
       have idx: "unat (word_of_int tr + word_of_int n :: 32 signed word) = nat tr + nat n"
@@ -337,8 +349,8 @@ proof -
         apply runs_to_vcg
         unfolding D_def[symmetric] tr_def[symmetric] E_def[symmetric] idx'
         unfolding I1_def
-                       apply (solves \<open>use q lL lb df hl1 uhl1 ft Lsuc nn T1 T2 in \<open>simp (no_asm_simp) add: word_sless_alt word_sle_eq INT_MAX_def fq_def[symmetric] hlist_snoc wn comp_def fupdate_index uint_0_iff\<close>\<close> |
-                         use q lL lb df hl1 uhl1 ft Lsuc nn T1 T2 in \<open>simp add: word_sless_alt word_sle_eq INT_MAX_def fq_def[symmetric] hlist_snoc wn comp_def fupdate_index uint_0_iff\<close>)+
+                       apply (solves \<open>use q q10 lL lb df hl1 uhl1 ft Lsuc nn T1 T2 in \<open>simp (no_asm_simp) add: word_sless_alt word_sle_eq INT_MAX_def fq_def[symmetric] hlist_snoc wn comp_def fupdate_index uint_0_iff\<close>\<close> |
+                         use q q10 lL lb df hl1 uhl1 ft Lsuc nn T1 T2 in \<open>simp add: word_sless_alt word_sle_eq INT_MAX_def fq_def[symmetric] hlist_snoc wn comp_def fupdate_index uint_0_iff\<close>)+
         done
     qed
     subgoal premises p for v t
@@ -352,13 +364,20 @@ proof -
           "\<forall>i < 991. trees_'' t.[i] = (if nat tr \<le> i \<and> i < nat tr + nat E \<and> fq (i - nat tr) = 0
               then len_C_update (\<lambda>_. 0) (trees_'' s.[i]) else trees_'' s.[i])"
         using p unfolding v I1_def prod.case D_def[symmetric] tr_def[symmetric] E_def[symmetric] by auto
+      have q9: "opt_len_'' t = opt_len_'' s" "static_len_'' t = static_len_'' s"
+        using p unfolding v I1_def prod.case by simp_all
       define I2 where "I2 = (\<lambda>(mc :: int) (u :: lifted_globals). \<exists>L'. distinct L' \<and> (\<forall>x \<in> set L'. x < nat E) \<and>
         set (Lf (nat E)) \<subseteq> set L' \<and> length L' \<le> max 2 (length (Lf (nat E))) \<and>
         sint (heap_len_'' u) = int (length L') \<and> hlist (length L') (heap_'' u) = map wid L' \<and>
         - 1 \<le> mc \<and> mc < E \<and> (L' = [] \<longrightarrow> mc = - 1) \<and> (L' \<noteq> [] \<longrightarrow> nat mc \<in> set L' \<and> 0 \<le> mc \<and> (\<forall>x \<in> set L'. x \<le> nat mc)) \<and>
         bt_erase u = bt_erase s \<and> sint (heap_max_'' u) = 573 \<and>
         (\<forall>k < nat E. k \<notin> set L' \<longrightarrow> len_C (trees_'' u.[nat tr + k]) = 0) \<and>
-        (\<forall>i < 991. (i < nat tr \<or> nat tr + nat E \<le> i) \<longrightarrow> trees_'' u.[i] = trees_'' s.[i]))"
+        (\<forall>i < 991. (i < nat tr \<or> nat tr + nat E \<le> i) \<longrightarrow> trees_'' u.[i] = trees_'' s.[i]) \<and>
+        (\<forall>k \<in> set L'. fq k = 0 \<longrightarrow> freq_C (trees_'' u.[nat tr + k]) = 1) \<and>
+        opt_len_'' u = opt_len_'' s - word_of_nat (length (filter (\<lambda>k. fq k = 0) L')) \<and>
+        static_len_'' u = static_len_'' s - word_of_int (if st = - 1 then 0 else
+          \<Sum>k\<leftarrow>filter (\<lambda>k. fq k = 0) L'. uint (len_C (trees_'' s.[nat st + k]))) \<and>
+        (\<forall>k < nat E. fq k \<noteq> 0 \<longrightarrow> freq_C (trees_'' u.[nat tr + k]) = fq k))"
       show ?thesis
         unfolding v
         apply simp
@@ -399,6 +418,22 @@ proof -
           qed
           show "\<forall>i < 991. (i < nat tr \<or> nat tr + nat E \<le> i) \<longrightarrow> trees_'' t.[i] = trees_'' s.[i]"
             using q(7) by auto
+          have f0: "filter (\<lambda>k. fq k = 0) (Lf (nat E)) = []"
+            unfolding Lf_def by (simp add: filter_empty_conv)
+          show "\<forall>k \<in> set (Lf (nat E)). fq k = 0 \<longrightarrow> freq_C (trees_'' t.[nat tr + k]) = 1"
+            unfolding Lf_def by simp
+          show "opt_len_'' t = opt_len_'' s - word_of_nat (length (filter (\<lambda>k. fq k = 0) (Lf (nat E))))"
+            using q9 unfolding f0 by simp
+          show "static_len_'' t = static_len_'' s - word_of_int (if st = - 1 then 0 else
+              \<Sum>k\<leftarrow>filter (\<lambda>k. fq k = 0) (Lf (nat E)). uint (len_C (trees_'' s.[nat st + k])))"
+            using q9 unfolding f0 by simp
+          show "\<forall>k < nat E. fq k \<noteq> 0 \<longrightarrow> freq_C (trees_'' t.[nat tr + k]) = fq k"
+          proof (intro allI impI)
+            fix k
+            assume k: "k < nat E" "fq k \<noteq> 0"
+            then show "freq_C (trees_'' t.[nat tr + k]) = fq k"
+              using q(7)[rule_format, of "nat tr + k"] df(1,2,4) unfolding fq_def by simp
+          qed
         qed
         prefer 2
         subgoal premises p for mc u
@@ -411,6 +446,11 @@ proof -
               "bt_erase u = bt_erase s" "sint (heap_max_'' u) = 573"
               "\<forall>k < nat E. k \<notin> set L' \<longrightarrow> len_C (trees_'' u.[nat tr + k]) = 0"
               "\<forall>i < 991. (i < nat tr \<or> nat tr + nat E \<le> i) \<longrightarrow> trees_'' u.[i] = trees_'' s.[i]"
+              "\<forall>k \<in> set L'. fq k = 0 \<longrightarrow> freq_C (trees_'' u.[nat tr + k]) = 1"
+              "opt_len_'' u = opt_len_'' s - word_of_nat (length (filter (\<lambda>k. fq k = 0) L'))"
+              "static_len_'' u = static_len_'' s - word_of_int (if st = - 1 then 0 else
+                \<Sum>k\<leftarrow>filter (\<lambda>k. fq k = 0) L'. uint (len_C (trees_'' s.[nat st + k])))"
+              "\<forall>k < nat E. fq k \<noteq> 0 \<longrightarrow> freq_C (trees_'' u.[nat tr + k]) = fq k"
             using p(2) unfolding I2_def by blast
           have l1: "length L' \<le> 1"
             using p(1) L(5) by (simp add: word_sless_alt)
@@ -427,9 +467,45 @@ proof -
               and nw: "nw \<notin> set L'" "nw < nat E"
               and m: "- 1 \<le> mc'" "mc' < E" "nat mc' \<in> set (L' @ [nw])" "0 \<le> mc'"
                 "\<forall>x \<in> set (L' @ [nw]). x \<le> nat mc'"
+              and b: "freq_C (trees_'' u'.[nat tr + nw]) = 1" "opt_len_'' u' = opt_len_'' u - 1"
+                "static_len_'' u' = static_len_'' u - word_of_int (if st = - 1 then 0 else uint (len_C (trees_'' s.[nat st + nw])))"
             for mc' u' nw
             unfolding I2_def
           proof (intro exI[of _ "L' @ [nw]"] conjI)
+            have fq0: "fq nw = 0"
+            proof (rule ccontr)
+              assume "fq nw \<noteq> 0"
+              then have "nw \<in> set (Lf (nat E))"
+                unfolding Lf_def using nw(2) by simp
+              then show False
+                using L(3) nw(1) by blast
+            qed
+            show "\<forall>k \<in> set (L' @ [nw]). fq k = 0 \<longrightarrow> freq_C (trees_'' u'.[nat tr + k]) = 1"
+            proof (intro ballI impI)
+              fix k
+              assume k: "k \<in> set (L' @ [nw])" "fq k = 0"
+              show "freq_C (trees_'' u'.[nat tr + k]) = 1"
+              proof (cases "k = nw")
+                case True
+                then show ?thesis
+                  using b(1) by simp
+              next
+                case False
+                then have kL: "k \<in> set L'"
+                  using k(1) by simp
+                have "nat tr + k < 991"
+                  using L(2) kL df(1,2,3) by fastforce
+                then have "trees_'' u'.[nat tr + k] = trees_'' u.[nat tr + k]"
+                  using a(5) False by simp
+                then show ?thesis
+                  using L(15) kL k(2) by simp
+              qed
+            qed
+            show "opt_len_'' u' = opt_len_'' s - word_of_nat (length (filter (\<lambda>k. fq k = 0) (L' @ [nw])))"
+              using L(16) b(2) fq0 by simp
+            show "static_len_'' u' = static_len_'' s - word_of_int (if st = - 1 then 0 else
+                \<Sum>k\<leftarrow>filter (\<lambda>k. fq k = 0) (L' @ [nw]). uint (len_C (trees_'' s.[nat st + k])))"
+              using L(17) b(3) fq0 by (cases "st = - 1") simp_all
             show "distinct (L' @ [nw])" "\<forall>x \<in> set (L' @ [nw]). x < nat E" "set (Lf (nat E)) \<subseteq> set (L' @ [nw])"
                 "length (L' @ [nw]) \<le> max 2 (length (Lf (nat E)))"
               using L(1,2,3) nw l1 by auto
@@ -446,6 +522,19 @@ proof -
               using L(13) a(5) df(1,2,4) by auto
             show "\<forall>i < 991. (i < nat tr \<or> nat tr + nat E \<le> i) \<longrightarrow> trees_'' u'.[i] = trees_'' s.[i]"
               using L(14) a(5) nw(2) by auto
+            show "\<forall>k < nat E. fq k \<noteq> 0 \<longrightarrow> freq_C (trees_'' u'.[nat tr + k]) = fq k"
+            proof (intro allI impI)
+              fix k
+              assume k: "k < nat E" "fq k \<noteq> 0"
+              have kn: "k \<noteq> nw"
+                using k(2) fq0 by auto
+              have "nat tr + k < 991"
+                using k(1) df(1,2,4) by linarith
+              then have "trees_'' u'.[nat tr + k] = trees_'' u.[nat tr + k]"
+                using a(5) kn by simp
+              then show "freq_C (trees_'' u'.[nat tr + k]) = fq k"
+                using L(18) k by simp
+            qed
           qed
           have dt: "dyn_tree_C D = word_of_int tr"
             unfolding tr_def by simp
@@ -488,12 +577,34 @@ proof -
           qed
           have ix0: "unat (dyn_tree_C D) = nat tr"
             using ix[of 0] df(3) by simp
-          have I2_static: "I2 m (static_len_''_update f X)" if "I2 m X" for m f X
-            using that unfolding I2_def by simp
+          have stf: "0 \<le> st \<and> st + E \<le> 991 \<and> tr + 2 * E \<le> st" if "st \<noteq> - 1"
+            using df(8,13) that unfolding st_def tr_def E_def by auto
+          have ixs: "unat (static_tree_C D + word_of_nat x) = nat st + x" if "st \<noteq> - 1" "x < nat E" for x
+          proof -
+            have "static_tree_C D = word_of_int st"
+              unfolding st_def by simp
+            moreover have "st + int x < 991"
+              using stf[OF that(1)] that(2) by linarith
+            ultimately show ?thesis
+              using idx_tree[of st x] stf[OF that(1)] by simp
+          qed
+          have stn: "st \<noteq> - 1" if "static_tree_C D \<noteq> - 1"
+          proof
+            assume "st = - 1"
+            then have "sint (static_tree_C D) = sint (- 1 :: 32 signed word)"
+              unfolding st_def by simp
+            then have "static_tree_C D = - 1"
+              by (rule word_sint.Rep_inject[THEN iffD1])
+            with that show False
+              by simp
+          qed
+          have ixs0: "unat (static_tree_C D) = nat st" if "st \<noteq> - 1"
+            using ixs[OF that, of 0] df(3) by simp
           have I2_step2: "I2 mc' (opt_len_''_update g (depth_''_update h (trees_''_update (fupdate j (freq_C_update (\<lambda>_. 1)))
               (heap_''_update (\<lambda>a. Arrays.update a (Suc (length L')) w) (heap_len_''_update (\<lambda>a. a + 1) u)))))"
             if j: "j = nat tr + nw" and w: "w = wid nw" and nw: "nw \<notin> set L'" "nw < nat E"
               and m: "- 1 \<le> mc'" "mc' < E" "nat mc' \<in> set (L' @ [nw])" "0 \<le> mc'" "\<forall>x \<in> set (L' @ [nw]). x \<le> nat mc'"
+              and gh: "g (opt_len_'' u) = opt_len_'' u - 1" and st1: "st = - 1"
             for mc' g h j w nw
           proof (rule I2_step[OF _ _ _ _ _ _ nw m])
             have jb: "j < 991"
@@ -509,37 +620,94 @@ proof -
               (heap_''_update (\<lambda>a. Arrays.update a (Suc (length L')) w) (heap_len_''_update (\<lambda>a. a + 1) u))))).[i] = trees_'' u.[i]"
               using jb unfolding j[symmetric] by (simp add: fupdate_index)
             show "len_C (trees_'' (opt_len_''_update g (depth_''_update h (trees_''_update (fupdate j (freq_C_update (\<lambda>_. 1)))
-              (heap_''_update (\<lambda>a. Arrays.update a (Suc (length L')) w) (heap_len_''_update (\<lambda>a. a + 1) u))))).[nat tr + nw]) =
-              len_C (trees_'' u.[nat tr + nw])"
+              (heap_''_update (\<lambda>a. Arrays.update a (Suc (length L')) w) (heap_len_''_update (\<lambda>a. a + 1) u))))).[nat tr + nw]) = len_C (trees_'' u.[nat tr + nw])"
               using jb unfolding j[symmetric] by (simp add: fupdate_index)
+            show "freq_C (trees_'' (opt_len_''_update g (depth_''_update h (trees_''_update (fupdate j (freq_C_update (\<lambda>_. 1)))
+              (heap_''_update (\<lambda>a. Arrays.update a (Suc (length L')) w) (heap_len_''_update (\<lambda>a. a + 1) u))))).[nat tr + nw]) = 1"
+              using jb unfolding j[symmetric] by (simp add: fupdate_index)
+            show "opt_len_'' (opt_len_''_update g (depth_''_update h (trees_''_update (fupdate j (freq_C_update (\<lambda>_. 1)))
+              (heap_''_update (\<lambda>a. Arrays.update a (Suc (length L')) w) (heap_len_''_update (\<lambda>a. a + 1) u))))) = opt_len_'' u - 1"
+              using gh by simp
+            show "static_len_'' (opt_len_''_update g (depth_''_update h (trees_''_update (fupdate j (freq_C_update (\<lambda>_. 1)))
+              (heap_''_update (\<lambda>a. Arrays.update a (Suc (length L')) w) (heap_len_''_update (\<lambda>a. a + 1) u))))) = static_len_'' u - word_of_int (if st = - 1 then 0 else uint (len_C (trees_'' s.[nat st + nw])))"
+              using st1 by simp
           qed (use L(11,12) hl1 w in simp_all)
+          have I2_step2s: "I2 mc' (static_len_''_update f (opt_len_''_update g (depth_''_update h (trees_''_update (fupdate j (freq_C_update (\<lambda>_. 1)))
+              (heap_''_update (\<lambda>a. Arrays.update a (Suc (length L')) w) (heap_len_''_update (\<lambda>a. a + 1) u))))))"
+            if j: "j = nat tr + nw" and w: "w = wid nw" and nw: "nw \<notin> set L'" "nw < nat E"
+              and m: "- 1 \<le> mc'" "mc' < E" "nat mc' \<in> set (L' @ [nw])" "0 \<le> mc'" "\<forall>x \<in> set (L' @ [nw]). x \<le> nat mc'"
+              and gh: "g (opt_len_'' u) = opt_len_'' u - 1" and st2: "st \<noteq> - 1"
+              and fh: "f (static_len_'' u) = static_len_'' u - word_of_int (uint (len_C (trees_'' s.[nat st + nw])))"
+            for mc' f g h j w nw
+          proof (rule I2_step[OF _ _ _ _ _ _ nw m])
+            have jb: "j < 991"
+            proof -
+              have "int nw < E"
+                using nw(2) by (simp add: zless_nat_eq_int_zless)
+              moreover have "int j = tr + int nw"
+                using j df(1) by simp
+              ultimately show ?thesis
+                using df(2,3) by linarith
+            qed
+            show "\<forall>i < 991. i \<noteq> nat tr + nw \<longrightarrow> trees_'' (static_len_''_update f (opt_len_''_update g (depth_''_update h (trees_''_update (fupdate j (freq_C_update (\<lambda>_. 1)))
+              (heap_''_update (\<lambda>a. Arrays.update a (Suc (length L')) w) (heap_len_''_update (\<lambda>a. a + 1) u)))))).[i] = trees_'' u.[i]"
+              using jb unfolding j[symmetric] by (simp add: fupdate_index)
+            show "len_C (trees_'' (static_len_''_update f (opt_len_''_update g (depth_''_update h (trees_''_update (fupdate j (freq_C_update (\<lambda>_. 1)))
+              (heap_''_update (\<lambda>a. Arrays.update a (Suc (length L')) w) (heap_len_''_update (\<lambda>a. a + 1) u)))))).[nat tr + nw]) = len_C (trees_'' u.[nat tr + nw])"
+              using jb unfolding j[symmetric] by (simp add: fupdate_index)
+            show "freq_C (trees_'' (static_len_''_update f (opt_len_''_update g (depth_''_update h (trees_''_update (fupdate j (freq_C_update (\<lambda>_. 1)))
+              (heap_''_update (\<lambda>a. Arrays.update a (Suc (length L')) w) (heap_len_''_update (\<lambda>a. a + 1) u)))))).[nat tr + nw]) = 1"
+              using jb unfolding j[symmetric] by (simp add: fupdate_index)
+            show "opt_len_'' (static_len_''_update f (opt_len_''_update g (depth_''_update h (trees_''_update (fupdate j (freq_C_update (\<lambda>_. 1)))
+              (heap_''_update (\<lambda>a. Arrays.update a (Suc (length L')) w) (heap_len_''_update (\<lambda>a. a + 1) u)))))) = opt_len_'' u - 1"
+              using gh by simp
+            show "static_len_'' (static_len_''_update f (opt_len_''_update g (depth_''_update h (trees_''_update (fupdate j (freq_C_update (\<lambda>_. 1)))
+              (heap_''_update (\<lambda>a. Arrays.update a (Suc (length L')) w) (heap_len_''_update (\<lambda>a. a + 1) u)))))) = static_len_'' u - word_of_int (if st = - 1 then 0 else uint (len_C (trees_'' s.[nat st + nw])))"
+              using st2 fh by simp
+          qed (use L(11,12) hl1 w in simp_all)
+          have sfr: "len_C ((fupdate j (freq_C_update (\<lambda>_. 1)) (trees_'' u)).[nat st + x]) = len_C (trees_'' s.[nat st + x])"
+            if "st \<noteq> - 1" "x < nat E" "j = nat tr + nw" "nw < nat E" for x j nw
+          proof -
+            note sf = stf[OF that(1)]
+            have b1: "nat st + x < 991" "nat tr + nat E \<le> nat st + x"
+              using sf that(2) df(1,3) by linarith+
+            have b2: "j \<noteq> nat st + x" "j < 991"
+              using sf that(3,4) df(1,2,3) by linarith+
+            show ?thesis
+              using L(14) b1 b2 by (simp add: fupdate_index)
+          qed
           show ?thesis
             apply runs_to_vcg
             unfolding D_def[symmetric] tr_def[symmetric] E_def[symmetric]
             using L(5,7,8) l1 hl1 uhl1 df(1-8) sv
                                           apply (simp_all add: word_sless_alt word_sle_eq INT_MAX_def)
             subgoal premises g
-              apply (rule I2_static)
+              apply (rule I2_step2s[where nw = "nat (mc + 1)"])
+              subgoal using ix[of "nat (mc + 1)"] c1[OF g(1)] unfolding wm by simp
+              subgoal by (simp only: wm wid_nat)
+              using c1[OF g(1)] L(7) df(3) g apply (simp_all add: st_def[symmetric])
+              using c1[OF g(1)] L(7) df(3) g stn ixs[of "nat (mc + 1)"] ix[of "nat (mc + 1)"]
+                sfr[of "nat (mc + 1)" "nat tr + nat (mc + 1)" "nat (mc + 1)"]
+              unfolding wm by (simp add: st_def[symmetric])
+            subgoal premises g
               apply (rule I2_step2[where nw = "nat (mc + 1)"])
               subgoal using ix[of "nat (mc + 1)"] c1[OF g(1)] unfolding wm by simp
               subgoal by (simp only: wm wid_nat)
-              using c1[OF g(1)] L(7) df(3) by simp_all
+              using c1[OF g(1)] L(7) df(3) g apply (simp_all add: st_def[symmetric])
+              using g by (simp add: st_def)
             subgoal premises g
-              apply (rule I2_step2[where nw = "nat (mc + 1)"])
-              subgoal using ix[of "nat (mc + 1)"] c1[OF g(1)] unfolding wm by simp
-              subgoal by (simp only: wm wid_nat)
-              using c1[OF g(1)] L(7) df(3) by simp_all
+              apply (rule I2_step2s[where nw = 0])
+              subgoal using ix0 by simp
+              subgoal by (simp add: wid_def)
+              using c2[OF g(1)] g L(7,8) df(3) apply (simp_all add: st_def[symmetric])
+              using c2[OF g(1)] g L(7,8) df(3) stn ixs0 ix0 sfr[of 0 "nat tr" 0]
+              by (simp add: st_def[symmetric])
             subgoal premises g
-              apply (rule I2_static)
               apply (rule I2_step2[where nw = 0])
               subgoal using ix0 by simp
               subgoal by (simp add: wid_def)
-              using c2[OF g(1)] g(1) L(7,8) by simp_all
-            subgoal premises g
-              apply (rule I2_step2[where nw = 0])
-              subgoal using ix0 by simp
-              subgoal by (simp add: wid_def)
-              using c2[OF g(1)] g(1) L(7,8) by simp_all
+              using c2[OF g(1)] g L(7,8) apply (simp_all add: st_def[symmetric])
+              using g by (simp add: st_def)
             done
         qed
         subgoal premises p for mc u
@@ -552,6 +720,11 @@ proof -
               "bt_erase u = bt_erase s" "sint (heap_max_'' u) = 573"
               "\<forall>k < nat E. k \<notin> set L' \<longrightarrow> len_C (trees_'' u.[nat tr + k]) = 0"
               "\<forall>i < 991. (i < nat tr \<or> nat tr + nat E \<le> i) \<longrightarrow> trees_'' u.[i] = trees_'' s.[i]"
+              "\<forall>k \<in> set L'. fq k = 0 \<longrightarrow> freq_C (trees_'' u.[nat tr + k]) = 1"
+              "opt_len_'' u = opt_len_'' s - word_of_nat (length (filter (\<lambda>k. fq k = 0) L'))"
+              "static_len_'' u = static_len_'' s - word_of_int (if st = - 1 then 0 else
+                \<Sum>k\<leftarrow>filter (\<lambda>k. fq k = 0) L'. uint (len_C (trees_'' s.[nat st + k])))"
+              "\<forall>k < nat E. fq k \<noteq> 0 \<longrightarrow> freq_C (trees_'' u.[nat tr + k]) = fq k"
             using p(2) unfolding I2_def by blast
           have l2: "2 \<le> length L'"
             using p(1) L(5) by (simp add: word_sless_alt)
@@ -800,9 +973,60 @@ proof -
                         finally show "len_C (trees_'' w.[nat tr + k]) = 0"
                           unfolding wt .
                       qed
+                      have fqe: "fq k = freq_C (trees_'' s.[nat tr + k])" for k
+                        unfolding fq_def ..
+                      have e1: "set (filter (\<lambda>k. fq k \<noteq> 0) L') = set (Lf (nat E))"
+                        using L(2,3) unfolding Lf_def by auto
+                      have l1': "length (filter (\<lambda>k. fq k \<noteq> 0) L') = length (Lf (nat E))"
+                      proof -
+                        have "distinct (Lf (nat E))"
+                          unfolding Lf_def by simp
+                        then show ?thesis
+                          using distinct_card[OF distinct_filter[OF L(1)], of "\<lambda>k. fq k \<noteq> 0"] distinct_card[of "Lf (nat E)"] e1 by simp
+                      qed
+                      have cL0: "length (filter (\<lambda>k. fq k = 0) L') \<le> 2"
+                        using sum_length_filter_compl[of "\<lambda>k. fq k \<noteq> 0" L'] l1' L(4) by simp
+                      have cf: "card {k \<in> set L'. freq_C (trees_'' s.[nat tr + k]) = 0} = length (filter (\<lambda>k. fq k = 0) L')"
+                        using distinct_card[OF distinct_filter[OF L(1)], of "\<lambda>k. fq k = 0"] unfolding fqe by (simp add: set_filter)
+                      have sf: "(\<Sum>k \<in> {k \<in> set L'. freq_C (trees_'' s.[nat tr + k]) = 0}. uint (len_C (trees_'' s.[nat st + k]))) =
+                          (\<Sum>k\<leftarrow>filter (\<lambda>k. fq k = 0) L'. uint (len_C (trees_'' s.[nat st + k])))"
+                        using sum_list_distinct_conv_sum_set[OF distinct_filter[OF L(1)], of "\<lambda>k. uint (len_C (trees_'' s.[nat st + k]))" "\<lambda>k. fq k = 0"]
+                        unfolding fqe by (simp add: set_filter)
+                      have S4: "\<forall>k \<in> set L'. freq_C (trees_'' s.[nat tr + k]) = 0 \<longrightarrow> freq_C (trees_'' w.[nat tr + k]) = 1"
+                      proof (intro ballI impI)
+                        fix k
+                        assume k: "k \<in> set L'" "freq_C (trees_'' s.[nat tr + k]) = 0"
+                        have kE: "k < nat E"
+                          using L(2) k(1) by blast
+                        have "freq_C (trees_'' t2.[nat tr + k]) = freq_C (trees_'' s0.[nat tr + k])"
+                          using M kE unfolding mfr_def by blast
+                        then show "freq_C (trees_'' w.[nat tr + k]) = 1"
+                          using L(15) k unfolding wt fqe by (simp add: s0_def u1_def)
+                      qed
+                      have ow: "opt_len_'' w = opt_len_'' u" "static_len_'' w = static_len_'' u"
+                        using arg_cong[OF M[unfolded mfr_def, THEN conjunct1], of opt_len_'']
+                          arg_cong[OF M[unfolded mfr_def, THEN conjunct1], of static_len_'']
+                        by (simp_all add: w_def mf_erase_def s0_def u1_def)
+                      have S5: "card {k \<in> set L'. freq_C (trees_'' s.[nat tr + k]) = 0} \<le> 2"
+                        using cL0 cf by simp
+                      have S6: "opt_len_'' w = opt_len_'' s - word_of_nat (card {k \<in> set L'. freq_C (trees_'' s.[nat tr + k]) = 0})"
+                        using ow L(16) cf by simp
+                      have S7: "static_len_'' w = static_len_'' s - word_of_int (if st = - 1 then 0 else
+                          \<Sum>k \<in> {k \<in> set L'. freq_C (trees_'' s.[nat tr + k]) = 0}. uint (len_C (trees_'' s.[nat st + k])))"
+                        using ow L(17) sf by simp
+                      have S8: "\<forall>k < nat E. freq_C (trees_'' s.[nat tr + k]) \<noteq> 0 \<longrightarrow>
+                          freq_C (trees_'' w.[nat tr + k]) = freq_C (trees_'' s.[nat tr + k])"
+                      proof (intro allI impI)
+                        fix k
+                        assume k: "k < nat E" "freq_C (trees_'' s.[nat tr + k]) \<noteq> 0"
+                        have "freq_C (trees_'' t2.[nat tr + k]) = freq_C (trees_'' s0.[nat tr + k])"
+                          using M k(1) unfolding mfr_def by blast
+                        then show "freq_C (trees_'' w.[nat tr + k]) = freq_C (trees_'' s.[nat tr + k])"
+                          using L(18) k unfolding wt fqe by (simp add: s0_def u1_def)
+                      qed
                       have P: "bt_post s d mc w"
-                        unfolding bt_post_def Let_def D_def[symmetric] tr_def[symmetric] E_def[symmetric] hmw
-                        by (intro conjI exI[of _ "set L'"] exI[of _ "nat nd"] exI[of _ T] E1 TR MC HM NN AF HV S1 S2 S3)
+                        unfolding bt_post_def Let_def D_def[symmetric] tr_def[symmetric] E_def[symmetric] st_def[symmetric] hmw
+                        by (intro conjI exI[of _ "set L'"] exI[of _ "nat nd"] exI[of _ T] E1 TR MC HM NN AF HV S1 S2 S3 S4 S5 S6 S7 S8)
                       show ?thesis
                         unfolding W(1)
                         apply simp

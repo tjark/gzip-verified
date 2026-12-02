@@ -288,19 +288,19 @@ lemma dumpbits_frame: "dec_frame s (s\<lparr>bb_'' := x, bk_'' := y\<rparr>)"
 
 subsection \<open>Arithmetic and bit facts\<close>
 
-lemma mask16: "(0xFFFF :: 32 word) = mask 16"
+lemma mask16: "(0xFFFF :: ulg) = mask 16"
   by (simp add: mask_def)
 
-lemma unat_and_FFFF: "unat (b AND 0xFFFF) = unat (b :: 32 word) mod 65536"
+lemma unat_and_FFFF: "unat (b AND 0xFFFF) = unat (b :: ulg) mod 65536"
   using unat_and_mask_mod[of b 16] by (simp add: mask16)
 
-lemma unat_not_and_FFFF: "unat (NOT b AND 0xFFFF) = 65535 - unat ((b :: 32 word) AND 0xFFFF)"
+lemma unat_not_and_FFFF: "unat (NOT b AND 0xFFFF) = 65535 - unat ((b :: ulg) AND 0xFFFF)"
 proof -
   have "(NOT b AND mask 16) + (b AND mask 16) = (NOT b AND mask 16) OR (b AND mask 16)"
     by (rule disjunctive_add) (auto simp: bit_simps)
   also have "\<dots> = mask 16"
     by (rule bit_eqI) (auto simp: bit_simps)
-  finally have e: "(NOT b AND mask 16) + (b AND mask 16) = (mask 16 :: 32 word)" .
+  finally have e: "(NOT b AND mask 16) + (b AND mask 16) = (mask 16 :: ulg)" .
   have l1: "unat (NOT b AND mask 16) < 65536" and l2: "unat (b AND mask 16) < 65536"
     using unat_and_mask_mod[of "NOT b" 16] unat_and_mask_mod[of b 16] by simp_all
   have "unat ((NOT b AND mask 16) + (b AND mask 16)) = unat (NOT b AND mask 16) + unat (b AND mask 16)"
@@ -311,9 +311,19 @@ proof -
     by (simp add: mask16)
 qed
 
-lemma ucast8_of_nat: "UCAST(32 \<rightarrow> 8) w = of_nat (unat w mod 256)"
+text \<open>\<open>inflate_stored\<close> casts the bit buffer to \<open>unsigned\<close> before masking it.\<close>
+
+lemma ucast_ulg_and_FFFF [simp]:
+  "UCAST(addr_bitsize \<rightarrow> 32) b AND 0xFFFF = UCAST(addr_bitsize \<rightarrow> 32) (b AND 0xFFFF)"
+  by (rule word_eqI) (auto simp: bit_simps)
+
+lemma unat_ucast_ulg_and_FFFF [simp]:
+  "unat (UCAST(addr_bitsize \<rightarrow> 32) (b AND 0xFFFF)) = unat (b AND 0xFFFF)"
+  by (simp add: unat_ucast unat_and_FFFF)
+
+lemma ucast8_of_nat: "UCAST(addr_bitsize \<rightarrow> 8) w = of_nat (unat w mod 256)"
 proof -
-  have "unat (UCAST(32 \<rightarrow> 8) w) = unat w mod 256"
+  have "unat (UCAST(addr_bitsize \<rightarrow> 8) w) = unat w mod 256"
     by (simp add: unat_ucast)
   moreover have "unat (of_nat (unat w mod 256) :: 8 word) = unat w mod 256"
     by (simp add: unat_of_nat)
@@ -413,7 +423,7 @@ lemma doe_dump [simp]: "doe (s\<lparr>bb_'' := x, bk_'' := y\<rparr>) = doe s"
   by (simp add: doe_def dec_erase_def out_erase_def)
 
 lemma doe_upd [simp]:
-  "doe (outcnt_''_update f x) = doe x" "doe (bb_''_update f x) = doe x" "doe (bk_''_update f x) = doe x"
+  "doe (outcnt_''_update f x) = doe x" "doe (bb_''_update fb x) = doe x" "doe (bk_''_update f x) = doe x"
   by (simp_all add: doe_def dec_erase_def out_erase_def)
 
 lemma doe_writeback [simp]: "doe (s\<lparr>outcnt_'' := w, bb_'' := x, bk_'' := y\<rparr>) = doe s"
@@ -426,15 +436,15 @@ text \<open>
   window position in the local \<open>w\<close>; the globals \<open>bb\<close>, \<open>bk\<close>, \<open>outcnt\<close> are not meaningful.
 \<close>
 
-definition dec_statel :: "byte list \<Rightarrow> nat \<Rightarrow> byte list \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> lifted_globals \<Rightarrow> bool" where
+definition dec_statel :: "byte list \<Rightarrow> nat \<Rightarrow> byte list \<Rightarrow> ulg \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> lifted_globals \<Rightarrow> bool" where
   "dec_statel cs i os b k w s \<longleftrightarrow> dec_okl cs i b k s \<and> out_ok os (s\<lparr>outcnt_'' := w\<rparr>) \<and> mem_ok s"
 
 lemma out_ok_bbk [simp]:
-  "out_ok os (bb_''_update f x) = out_ok os x" "out_ok os (bk_''_update f x) = out_ok os x"
+  "out_ok os (bb_''_update fb x) = out_ok os x" "out_ok os (bk_''_update f x) = out_ok os x"
   by (simp_all add: out_ok_def out_raw_def out_hist_def)
 
 lemma mem_ok_upd [simp]:
-  "mem_ok (bb_''_update f x) = mem_ok x" "mem_ok (bk_''_update f x) = mem_ok x"
+  "mem_ok (bb_''_update fb x) = mem_ok x" "mem_ok (bk_''_update f x) = mem_ok x"
   "mem_ok (outcnt_''_update f x) = mem_ok x"
   by (simp_all add: mem_ok_def valid_buf_def)
 
@@ -442,7 +452,7 @@ lemma dec_okl_outcnt [simp]: "dec_okl cs i b k (outcnt_''_update f x) = dec_okl 
   by (simp add: dec_okl_def)
 
 lemma dec_okl_bbk [simp]:
-  "dec_okl cs i b k (bb_''_update f x) = dec_okl cs i b k x" "dec_okl cs i b k (bk_''_update f x) = dec_okl cs i b k x"
+  "dec_okl cs i b k (bb_''_update fb x) = dec_okl cs i b k x" "dec_okl cs i b k (bk_''_update f x) = dec_okl cs i b k x"
   by (simp_all add: dec_okl_def)
 
 lemma dec_state_statel: "dec_state cs i os s \<longleftrightarrow> dec_statel cs i os (bb_'' s) (bk_'' s) (outcnt_'' s) s"
@@ -538,14 +548,14 @@ lemma NEEDBITS_full:
               condition (\<lambda>s. inptr_'' s < insize_'' s)
                 (do {
                    guard (\<lambda>s. IS_VALID(8 word) s (inbuf_'' s +\<^sub>p uint (inptr_'' s)));
-                   b \<leftarrow> gets (\<lambda>s. b || (UCAST(8 \<rightarrow> 32) (heap_w8 s (inbuf_'' s +\<^sub>p uint (inptr_'' s))) << unat k));
+                   b \<leftarrow> gets (\<lambda>s. b || (UCAST(8 \<rightarrow> addr_bitsize) (heap_w8 s (inbuf_'' s +\<^sub>p uint (inptr_'' s))) << unat k));
                    modify (inptr_''_update (\<lambda>a. a + 1));
                    return b
                  })
                 (do {
                    modify (outcnt_''_update (\<lambda>old. w));
                    r \<leftarrow> fill_inbuf' 0;
-                   return (b || (UCAST(8 \<rightarrow> 32) (SCAST(32 signed \<rightarrow> 8) (word_of_int r)) << unat k))
+                   return (b || (UCAST(8 \<rightarrow> addr_bitsize) (SCAST(32 signed \<rightarrow> 8) (word_of_int r)) << unat k))
                  });
             return (b, k + 8)
           })
@@ -615,7 +625,7 @@ qed
 
 lemma read_byte:
   assumes "dec_state cs j os t" "8 \<le> bk_'' t" "j + 8 \<le> 8 * length cs"
-  shows "UCAST(32 \<rightarrow> 8) (bb_'' t) = of_nat (bits_nat (take 8 (drop j (bytes_bits cs))))"
+  shows "UCAST(addr_bitsize \<rightarrow> 8) (bb_'' t) = of_nat (bits_nat (take 8 (drop j (bytes_bits cs))))"
 proof -
   have bo: "buf_ok cs j (unat (bk_'' t)) (unat (bb_'' t))"
     using assms(1) by (simp add: dec_state_def dec_ok_def)
@@ -667,14 +677,14 @@ proof -
   have nx: "length xs = n" and xs: "xs = map (\<lambda>k. of_nat (bits_nat (take 8 (drop (?p + 32 + 8 * k) ?bs)))) [0..<n]"
     and inb: "?p + 32 + 8 * n \<le> 8 * length cs"
     using g3 ys len_bs by (auto simp: get_bytes_def split: if_splits)
-  have b7: "bk_'' s AND 7 < 0x20"
+  have b7: "bk_'' s AND 7 < ulg_width"
   proof -
     have "unat (bk_'' s AND 7) < 8"
       using unat_and_mask_mod[of "bk_'' s" 3] by (simp add: mask_def)
     then show ?thesis
       by (simp add: word_less_nat_alt)
   qed
-  define I where "I = (\<lambda>(b :: 32 word, k :: 32 word, m :: 32 word, w :: 32 word) t. \<exists>j \<le> n. unat m = n - j \<and>
+  define I where "I = (\<lambda>(b :: ulg, k :: 32 word, m :: 32 word, w :: 32 word) t. \<exists>j \<le> n. unat m = n - j \<and>
       dec_statel cs (?p + 32 + 8 * j) (os @ take j xs) b k w t \<and> dst_cap_'' t = dst_cap_'' s \<and> doe t = doe s)"
   show ?thesis
     unfolding inflate_stored'_def
@@ -761,9 +771,9 @@ proof -
                     using cj dj by simp_all
                   have pos: "?p + 32 + 8 * j + 8 \<le> 8 * length cs"
                     using inb jn by simp
-                  have byte: "UCAST(32 \<rightarrow> 8) b3 = xs ! j"
+                  have byte: "UCAST(addr_bitsize \<rightarrow> 8) b3 = xs ! j"
                   proof -
-                    have "UCAST(32 \<rightarrow> 8) b3 = of_nat (bits_nat (take 8 (drop (?p + 32 + 8 * j) ?bs)))"
+                    have "UCAST(addr_bitsize \<rightarrow> 8) b3 = of_nat (bits_nat (take 8 (drop (?p + 32 + 8 * j) ?bs)))"
                       using read_byte[OF statel_writeback[OF s5]] k8 pos by simp
                     then show ?thesis
                       using xs jn by simp
@@ -776,10 +786,10 @@ proof -
                     apply clarsimp
                     subgoal premises pw for w4 t4
                     proof -
-                      from pw have s6: "dec_statel cs (?p + 32 + 8 * j) (os @ take j xs @ [UCAST(32 \<rightarrow> 8) b3]) b3 k3 w4 t4"
+                      from pw have s6: "dec_statel cs (?p + 32 + 8 * j) (os @ take j xs @ [UCAST(addr_bitsize \<rightarrow> 8) b3]) b3 k3 w4 t4"
                         and c4: "dst_cap_'' t4 = dst_cap_'' s" and d4: "doe t4 = doe s"
                         using c3 d3 by simp_all
-                      have "dec_statel cs (?p + 32 + 8 * j + unat (8 :: 32 word)) (os @ take j xs @ [UCAST(32 \<rightarrow> 8) b3])
+                      have "dec_statel cs (?p + 32 + 8 * j + unat (8 :: 32 word)) (os @ take j xs @ [UCAST(addr_bitsize \<rightarrow> 8) b3])
                               (b3 >> unat (8 :: 32 word)) (k3 - 8) w4 t4"
                         using DUMPBITS_statel[OF s6 k8] .
                       then have s7: "dec_statel cs (?p + 32 + 8 * Suc j) (os @ take (Suc j) xs) (b3 >> 8) (k3 - 8) w4 t4"

@@ -9,24 +9,24 @@ begin
 
 text \<open>\<open>NEEDBITS(n)\<close> in \<open>inflate_codes\<close>.\<close>
 
-definition NB :: "32 word \<Rightarrow> 32 word \<Rightarrow> 32 word \<times> 32 word \<Rightarrow> (32 word \<times> 32 word, lifted_globals) res_monad" where
+definition NB :: "32 word \<Rightarrow> 32 word \<Rightarrow> ulg \<times> 32 word \<Rightarrow> (ulg \<times> 32 word, lifted_globals) res_monad" where
   "NB n w bk = whileLoop (\<lambda>(b, k) s. k < n)
       (\<lambda>(b, k).
           do {
             b \<leftarrow>
               condition (\<lambda>s. inptr_'' s < insize_'' s)
                 (do {
-                   guard (\<lambda>s. k < 0x20);
+                   guard (\<lambda>s. k < ulg_width);
                    guard (\<lambda>s. IS_VALID(8 word) s (inbuf_'' s +\<^sub>p uint (inptr_'' s)));
-                   b \<leftarrow> gets (\<lambda>s. b || (UCAST(8 \<rightarrow> 32) (heap_w8 s (inbuf_'' s +\<^sub>p uint (inptr_'' s))) << unat k));
+                   b \<leftarrow> gets (\<lambda>s. b || (UCAST(8 \<rightarrow> addr_bitsize) (heap_w8 s (inbuf_'' s +\<^sub>p uint (inptr_'' s))) << unat k));
                    modify (inptr_''_update (\<lambda>a. a + 1));
                    return b
                  })
                 (do {
                    modify (outcnt_''_update (\<lambda>old. w));
                    r \<leftarrow> fill_inbuf' 0;
-                   guard (\<lambda>_. k < 0x20);
-                   return (b || (UCAST(8 \<rightarrow> 32) (SCAST(32 signed \<rightarrow> 8) (word_of_int r)) << unat k))
+                   guard (\<lambda>_. k < ulg_width);
+                   return (b || (UCAST(8 \<rightarrow> addr_bitsize) (SCAST(32 signed \<rightarrow> 8) (word_of_int r)) << unat k))
                  });
             return (b, k + 8)
           })
@@ -37,20 +37,20 @@ abbreviation hp :: "lifted_globals \<Rightarrow> 32 word \<Rightarrow> huft_C" w
 
 text \<open>One step of the \<open>do \<dots> while\<close> loop at a pointer entry.\<close>
 
-definition DW :: "32 word \<Rightarrow> 32 word \<times> 32 word \<times> 32 word \<times> 32 word \<Rightarrow>
-    (int + 'a, 32 word \<times> 32 word \<times> 32 word \<times> 32 word, lifted_globals) exn_monad" where
+definition DW :: "32 word \<Rightarrow> ulg \<times> 32 word \<times> 32 word \<times> 32 word \<Rightarrow>
+    (int + 'a, ulg \<times> 32 word \<times> 32 word \<times> 32 word, lifted_globals) exn_monad" where
   "DW w = (\<lambda>(b, e, k, t). do {
      when (e = 0x63) (throw (Inl 1));
      liftE (do {
        guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint t));
-       guard (\<lambda>s. uint (b_C (hp s t)) < 32);
+       guard (\<lambda>s. uint (b_C (hp s t)) < ulg_width);
        b \<leftarrow> gets (\<lambda>s. shiftr b (unat (b_C (hp s t))));
        k \<leftarrow> gets (\<lambda>s. k - UCAST(8 \<rightarrow> 32) (b_C (hp s t)));
        e \<leftarrow> return (e - 0x10);
        (b, k) \<leftarrow> NB e w (b, k);
        x \<leftarrow> guard (\<lambda>s. e < 0x11);
        guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint t));
-       t \<leftarrow> gets (\<lambda>s. UCAST(16 \<rightarrow> 32) (t_C (hp s t)) + (b && UCAST(16 \<rightarrow> 32) (mask_bits.[unat e])));
+       t \<leftarrow> gets (\<lambda>s. UCAST(16 \<rightarrow> 32) (t_C (hp s t)) + (u32_of_ulg b && UCAST(16 \<rightarrow> 32) (mask_bits.[unat e])));
        guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint t));
        e \<leftarrow> gets (\<lambda>s. UCAST(8 \<rightarrow> 32) (e_C (hp s t)));
        return (b, e, k, t)
@@ -59,17 +59,17 @@ definition DW :: "32 word \<Rightarrow> 32 word \<times> 32 word \<times> 32 wor
 
 text \<open>The whole lookup of one code: from \<open>NEEDBITS(bl)\<close> to the final \<open>DUMPBITS\<close>.\<close>
 
-definition DEC :: "32 word \<Rightarrow> int \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow>
-    (int + 'a, 32 word \<times> 32 word \<times> 32 word \<times> 32 word, lifted_globals) exn_monad" where
+definition DEC :: "32 word \<Rightarrow> int \<Rightarrow> 32 word \<Rightarrow> ulg \<Rightarrow> 32 word \<Rightarrow>
+    (int + 'a, ulg \<times> 32 word \<times> 32 word \<times> 32 word, lifted_globals) exn_monad" where
   "DEC tz0 bl w b k = do {
      (b, k) \<leftarrow> liftE (NB (word_of_int bl) w (b, k));
-     t \<leftarrow> return (tz0 + (b && UCAST(16 \<rightarrow> 32) (mask_bits.[nat bl])));
+     t \<leftarrow> return (tz0 + (u32_of_ulg b && UCAST(16 \<rightarrow> 32) (mask_bits.[nat bl])));
      guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint t));
      e \<leftarrow> gets (\<lambda>s. UCAST(8 \<rightarrow> 32) (e_C (hp s t)));
      (b, e, k, t) \<leftarrow> condition (\<lambda>s. 0x10 < e)
        (do {
           when (e = 0x63) (throw (Inl 1));
-          guard (\<lambda>s. uint (b_C (hp s t)) < 32);
+          guard (\<lambda>s. uint (b_C (hp s t)) < ulg_width);
           b \<leftarrow> gets (\<lambda>s. shiftr b (unat (b_C (hp s t))));
           k \<leftarrow> gets (\<lambda>s. k - UCAST(8 \<rightarrow> 32) (b_C (hp s t)));
           e \<leftarrow> return (e - 0x10);
@@ -78,7 +78,7 @@ definition DEC :: "32 word \<Rightarrow> int \<Rightarrow> 32 word \<Rightarrow>
             guard (\<lambda>s. e < 0x11);
             guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint t))
           });
-          t \<leftarrow> gets (\<lambda>s. UCAST(16 \<rightarrow> 32) (t_C (hp s t)) + (b && UCAST(16 \<rightarrow> 32) (mask_bits.[unat e])));
+          t \<leftarrow> gets (\<lambda>s. UCAST(16 \<rightarrow> 32) (t_C (hp s t)) + (u32_of_ulg b && UCAST(16 \<rightarrow> 32) (mask_bits.[unat e])));
           guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint t));
           e \<leftarrow> gets (\<lambda>s. UCAST(8 \<rightarrow> 32) (e_C (hp s t)));
           whileLoop (\<lambda>(b, e, k, t) s. 0x10 < e) (DW w) (b, e, k, t)
@@ -86,7 +86,7 @@ definition DEC :: "32 word \<Rightarrow> int \<Rightarrow> 32 word \<Rightarrow>
        (return (b, e, k, t));
      liftE (do {
        guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint t));
-       guard (\<lambda>s. uint (b_C (hp s t)) < 32)
+       guard (\<lambda>s. uint (b_C (hp s t)) < ulg_width)
      });
      b \<leftarrow> gets (\<lambda>s. shiftr b (unat (b_C (hp s t))));
      k \<leftarrow> gets (\<lambda>s. k - UCAST(8 \<rightarrow> 32) (b_C (hp s t)));
@@ -96,13 +96,13 @@ definition DEC :: "32 word \<Rightarrow> int \<Rightarrow> 32 word \<Rightarrow>
 lemma DEC_bind:
   "do {
      (b, k) \<leftarrow> liftE (NB (word_of_int bl) w (b, k));
-     t \<leftarrow> return (tz0 + (b && UCAST(16 \<rightarrow> 32) (mask_bits.[nat bl])));
+     t \<leftarrow> return (tz0 + (u32_of_ulg b && UCAST(16 \<rightarrow> 32) (mask_bits.[nat bl])));
      guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint t));
      e \<leftarrow> gets (\<lambda>s. UCAST(8 \<rightarrow> 32) (e_C (hp s t)));
      (b, e, k, t) \<leftarrow> condition (\<lambda>s. 0x10 < e)
        (do {
           when (e = 0x63) (throw (Inl 1));
-          guard (\<lambda>s. uint (b_C (hp s t)) < 32);
+          guard (\<lambda>s. uint (b_C (hp s t)) < ulg_width);
           b \<leftarrow> gets (\<lambda>s. shiftr b (unat (b_C (hp s t))));
           k \<leftarrow> gets (\<lambda>s. k - UCAST(8 \<rightarrow> 32) (b_C (hp s t)));
           e \<leftarrow> return (e - 0x10);
@@ -111,7 +111,7 @@ lemma DEC_bind:
             guard (\<lambda>s. e < 0x11);
             guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint t))
           });
-          t \<leftarrow> gets (\<lambda>s. UCAST(16 \<rightarrow> 32) (t_C (hp s t)) + (b && UCAST(16 \<rightarrow> 32) (mask_bits.[unat e])));
+          t \<leftarrow> gets (\<lambda>s. UCAST(16 \<rightarrow> 32) (t_C (hp s t)) + (u32_of_ulg b && UCAST(16 \<rightarrow> 32) (mask_bits.[unat e])));
           guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint t));
           e \<leftarrow> gets (\<lambda>s. UCAST(8 \<rightarrow> 32) (e_C (hp s t)));
           whileLoop (\<lambda>(b, e, k, t) s. 0x10 < e) (DW w) (b, e, k, t)
@@ -119,7 +119,7 @@ lemma DEC_bind:
        (return (b, e, k, t));
      liftE (do {
        guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint t));
-       guard (\<lambda>s. uint (b_C (hp s t)) < 32)
+       guard (\<lambda>s. uint (b_C (hp s t)) < ulg_width)
      });
      b \<leftarrow> gets (\<lambda>s. shiftr b (unat (b_C (hp s t))));
      k \<leftarrow> gets (\<lambda>s. k - UCAST(8 \<rightarrow> 32) (b_C (hp s t)));
@@ -163,14 +163,15 @@ qed
 
 lemma read_bitsl:
   assumes "dec_okl cs j b k u" "L \<le> unat k" "L \<le> 16"
-  shows "unat (b AND UCAST(16 \<rightarrow> 32) (mask_bits.[L])) = sbits (pbit cs) j L"
+  shows "unat (u32_of_ulg b AND UCAST(16 \<rightarrow> 32) (mask_bits.[L])) = sbits (pbit cs) j L"
 proof -
   have "buf_ok cs j (unat k) (unat b)"
     using assms(1) by (simp add: dec_okl_def)
   then have "unat b mod 2 ^ L = pbits cs j L"
     using pbits_mod[OF assms(2)] by (simp add: buf_ok_def)
   then show ?thesis
-    using unat_and_mask_mod[of b L] by (simp add: mask_bits_mask[OF assms(3)] pbits_sbits)
+    using unat_and_mask_mod[of "u32_of_ulg b :: 32 word" L] unat_u32_of_ulg_mod[of L b] assms(3)
+    by (simp add: mask_bits_mask[OF assms(3)] pbits_sbits)
 qed
 
 text \<open>One table lookup: the index of the entry and what the walk says about it.\<close>
@@ -179,7 +180,7 @@ lemma lookupl:
   assumes ok: "dec_okl cs j b k u" and pu: "pool_of u = P" and Lk: "L \<le> unat k"
     and wk: "walk f P ta L (pbit cs) j = Some (ix, i')" and tw: "unat (tw :: 32 word) = ta"
   obtains f0 I e1 b1 n1 t2 where "f = Suc f0" "L \<le> 16"
-    "tw + (b AND UCAST(16 \<rightarrow> 32) (mask_bits.[L])) = of_nat I"
+    "tw + (u32_of_ulg b AND UCAST(16 \<rightarrow> 32) (mask_bits.[L])) = of_nat I"
     "uint (of_nat I :: 32 word) = int I" "unat (of_nat I :: 32 word) = I"
     "P I = Some (e1, b1, n1, t2)" "b1 \<le> L"
     "e1 \<le> 16 \<Longrightarrow> ix = I \<and> i' = j + b1"
@@ -193,15 +194,15 @@ proof -
   define I where "I = ta + sbits (pbit cs) j L"
   have lt: "I < 0x4000"
     using pool_ofD(1)[of u I] p1 pu by (simp add: I_def)
-  have r: "unat (b AND UCAST(16 \<rightarrow> 32) (mask_bits.[L])) = sbits (pbit cs) j L"
+  have r: "unat (u32_of_ulg b AND UCAST(16 \<rightarrow> 32) (mask_bits.[L])) = sbits (pbit cs) j L"
     by (rule read_bitsl[OF ok Lk L])
-  have u: "unat (tw + (b AND UCAST(16 \<rightarrow> 32) (mask_bits.[L]))) = I"
+  have u: "unat (tw + (u32_of_ulg b AND UCAST(16 \<rightarrow> 32) (mask_bits.[L]))) = I"
     using lt r tw by (simp add: I_def unat_add_lem[THEN iffD1])
   have un: "unat (of_nat I :: 32 word) = I"
     using lt by (simp add: unat_of_nat_eq)
   show ?thesis
   proof (rule that[OF f L _ _ un _ b1])
-    show "tw + (b AND UCAST(16 \<rightarrow> 32) (mask_bits.[L])) = of_nat I"
+    show "tw + (u32_of_ulg b AND UCAST(16 \<rightarrow> 32) (mask_bits.[L])) = of_nat I"
       using u by (metis word_unat.Rep_inverse)
     show "uint (of_nat I :: 32 word) = int I"
       using un by (metis uint_nat)
@@ -217,7 +218,7 @@ qed
 text \<open>The invariant of the \<open>do \<dots> while\<close> loop: the entry at \<open>t\<close> has been looked up.\<close>
 
 definition dec_invl :: "byte list \<Rightarrow> byte list \<Rightarrow> 32 word \<Rightarrow> lifted_globals \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow>
-    32 word \<times> 32 word \<times> 32 word \<times> 32 word \<Rightarrow> lifted_globals \<Rightarrow> bool" where
+    ulg \<times> 32 word \<times> 32 word \<times> 32 word \<Rightarrow> lifted_globals \<Rightarrow> bool" where
   "dec_invl cs os w s ix i' fu v u \<longleftrightarrow> (case v of (b, e, k, t) \<Rightarrow> \<exists>j bb n t1.
      dec_statel cs j os b k w u \<and> dst_cap_'' u = dst_cap_'' s \<and> doe u = doe s \<and>
      pool_of s (unat t) = Some (unat e, bb, n, t1) \<and> bb \<le> unat k \<and>
@@ -225,17 +226,17 @@ definition dec_invl :: "byte list \<Rightarrow> byte list \<Rightarrow> 32 word 
      (16 < unat e \<longrightarrow> unat e \<noteq> 99 \<and> unat e \<le> 32 \<and>
         walk fu (pool_of s) t1 (unat e - 16) (pbit cs) (j + bb) = Some (ix, i')))"
 
-definition DWr :: "32 word \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow>
-    (32 word \<times> 32 word \<times> 32 word \<times> 32 word, lifted_globals) res_monad" where
+definition DWr :: "32 word \<Rightarrow> ulg \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow>
+    (ulg \<times> 32 word \<times> 32 word \<times> 32 word, lifted_globals) res_monad" where
   "DWr w b e k t = do {
-     guard (\<lambda>s. uint (b_C (hp s t)) < 32);
+     guard (\<lambda>s. uint (b_C (hp s t)) < ulg_width);
      b \<leftarrow> gets (\<lambda>s. shiftr b (unat (b_C (hp s t))));
      k \<leftarrow> gets (\<lambda>s. k - UCAST(8 \<rightarrow> 32) (b_C (hp s t)));
      e \<leftarrow> return (e - 0x10);
      (b, k) \<leftarrow> NB e w (b, k);
      guard (\<lambda>s. e < 0x11);
      guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint t));
-     t \<leftarrow> gets (\<lambda>s. UCAST(16 \<rightarrow> 32) (t_C (hp s t)) + (b && UCAST(16 \<rightarrow> 32) (mask_bits.[unat e])));
+     t \<leftarrow> gets (\<lambda>s. UCAST(16 \<rightarrow> 32) (t_C (hp s t)) + (u32_of_ulg b && UCAST(16 \<rightarrow> 32) (mask_bits.[unat e])));
      guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint t));
      e \<leftarrow> gets (\<lambda>s. UCAST(8 \<rightarrow> 32) (e_C (hp s t)));
      return (b, e, k, t)
@@ -252,7 +253,7 @@ lemma DW_eq:
 lemma DEC_alt:
   "DEC tz0 bl w b k = do {
      (b, k) \<leftarrow> liftE (NB (word_of_int bl) w (b, k));
-     t \<leftarrow> return (tz0 + (b && UCAST(16 \<rightarrow> 32) (mask_bits.[nat bl])));
+     t \<leftarrow> return (tz0 + (u32_of_ulg b && UCAST(16 \<rightarrow> 32) (mask_bits.[nat bl])));
      guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint t));
      e \<leftarrow> gets (\<lambda>s. UCAST(8 \<rightarrow> 32) (e_C (hp s t)));
      (b, e, k, t) \<leftarrow> condition (\<lambda>s. 0x10 < e)
@@ -264,7 +265,7 @@ lemma DEC_alt:
        (return (b, e, k, t));
      liftE (do {
        guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint t));
-       guard (\<lambda>s. uint (b_C (hp s t)) < 32)
+       guard (\<lambda>s. uint (b_C (hp s t)) < ulg_width)
      });
      b \<leftarrow> gets (\<lambda>s. shiftr b (unat (b_C (hp s t))));
      k \<leftarrow> gets (\<lambda>s. k - UCAST(8 \<rightarrow> 32) (b_C (hp s t)));
@@ -324,7 +325,7 @@ text \<open>The \<open>DUMPBITS\<close> of an entry's \<open>b\<close>.\<close>
 lemma dump_entry:
   assumes st: "dec_statel cs j os b k w u" and p: "pool_of u (unat t) = Some (e, bb, n, t1)"
     and bk: "bb \<le> unat k"
-  shows "uint (b_C (hp u t)) < 32" "IS_VALID(huft_C) u (huft_pool_'' u +\<^sub>p uint t)"
+  shows "uint (b_C (hp u t)) < ulg_width" "IS_VALID(huft_C) u (huft_pool_'' u +\<^sub>p uint t)"
     "dec_statel cs (j + bb) os (shiftr b (unat (b_C (hp u t)))) (k - UCAST(8 \<rightarrow> 32) (b_C (hp u t))) w u"
 proof -
   have ut: "uint t = int (unat t)"
@@ -333,7 +334,7 @@ proof -
     unfolding ut using pool_ofD(4)[OF p] .
   show "IS_VALID(huft_C) u (huft_pool_'' u +\<^sub>p uint t)"
     unfolding ut by (rule pool_ofD(2)[OF p])
-  show "uint (b_C (hp u t)) < 32"
+  show "uint (b_C (hp u t)) < ulg_width"
     unfolding uint_nat[of "b_C (hp u t)"] using hb bk dec_statel_k24[OF st] by simp
   have le: "UCAST(8 \<rightarrow> 32) (b_C (hp u t)) \<le> k"
     using hb bk by (simp add: word_le_nat_alt unat_ucast8)
@@ -391,7 +392,7 @@ proof -
       have Lk: "unat e - 16 \<le> unat k2"
         using ek eu by (simp add: word_le_nat_alt)
       obtain f0 I e1 b1 n1 t2 where f: "fu = Suc f0"
-        and I: "UCAST(16 \<rightarrow> 32) (t_C (hp u2 t)) + (b2 AND UCAST(16 \<rightarrow> 32) (mask_bits.[unat e - 16])) = of_nat I"
+        and I: "UCAST(16 \<rightarrow> 32) (t_C (hp u2 t)) + (u32_of_ulg b2 AND UCAST(16 \<rightarrow> 32) (mask_bits.[unat e - 16])) = of_nat I"
         and Iu: "uint (of_nat I :: 32 word) = int I" and In: "unat (of_nat I :: 32 word) = I"
         and pI: "pool_of s I = Some (e1, b1, n1, t2)" and b1: "b1 \<le> unat e - 16"
         and lf: "e1 \<le> 16 \<Longrightarrow> ix = I \<and> i' = j + bb + b1"
@@ -422,7 +423,7 @@ qed
 
 lemma leaf_facts:
   assumes inv: "dec_invl cs os w s ix i' fu (b, e, k, t) u" and lf: "\<not> 0x10 < e"
-  shows "IS_VALID(huft_C) u (huft_pool_'' u +\<^sub>p uint t) \<and> uint (b_C (hp u t)) < 32 \<and> unat t = ix \<and>
+  shows "IS_VALID(huft_C) u (huft_pool_'' u +\<^sub>p uint t) \<and> uint (b_C (hp u t)) < ulg_width \<and> unat t = ix \<and>
     (\<exists>bb n tt. pool_of s ix = Some (unat e, bb, n, tt)) \<and>
     dec_statel cs i' os (shiftr b (unat (b_C (hp u t)))) (k - UCAST(8 \<rightarrow> 32) (b_C (hp u t))) w u \<and>
     dst_cap_'' u = dst_cap_'' s \<and> doe u = doe s"
@@ -478,7 +479,7 @@ proof -
   have tail: "do {
        liftE (do {
          guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint t));
-         guard (\<lambda>s. uint (b_C (hp s t)) < 32)
+         guard (\<lambda>s. uint (b_C (hp s t)) < ulg_width)
        });
        b \<leftarrow> gets (\<lambda>s. shiftr b (unat (b_C (hp s t))));
        k \<leftarrow> gets (\<lambda>s. k - UCAST(8 \<rightarrow> 32) (b_C (hp s t)));
@@ -524,7 +525,7 @@ proof -
       have ok1: "dec_okl cs i b1 k1 u1"
         using st1 by (simp add: dec_statel_def)
       obtain f0 I e1 b0 n1 t2 where f: "f = Suc f0"
-        and I: "tz0 + (b1 AND UCAST(16 \<rightarrow> 32) (mask_bits.[nat bl])) = of_nat I"
+        and I: "tz0 + (u32_of_ulg b1 AND UCAST(16 \<rightarrow> 32) (mask_bits.[nat bl])) = of_nat I"
         and Iu: "uint (of_nat I :: 32 word) = int I" and In: "unat (of_nat I :: 32 word) = I"
         and pI: "pool_of s I = Some (e1, b0, n1, t2)" and b0: "b0 \<le> nat bl"
         and lf: "e1 \<le> 16 \<Longrightarrow> ix = I \<and> i' = i + b0"

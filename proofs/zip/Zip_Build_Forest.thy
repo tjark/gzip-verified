@@ -79,7 +79,8 @@ text \<open>Merging changes the heap, the depths and the frequencies and parents
 
 definition mfr :: "int \<Rightarrow> nat \<Rightarrow> lifted_globals \<Rightarrow> lifted_globals \<Rightarrow> bool" where
   "mfr tree elems s t \<longleftrightarrow> mf_erase t = mf_erase s \<and>
-     (\<forall>i < 991. (i < nat tree \<or> nat tree + 2 * elems \<le> i) \<longrightarrow> trees_'' t.[i] = trees_'' s.[i])"
+     (\<forall>i < 991. (i < nat tree \<or> nat tree + 2 * elems \<le> i) \<longrightarrow> trees_'' t.[i] = trees_'' s.[i]) \<and>
+     (\<forall>i < elems. freq_C (trees_'' t.[nat tree + i]) = freq_C (trees_'' s.[nat tree + i]))"
 
 definition merge_blk :: "int \<Rightarrow> int \<Rightarrow> ('a, lifted_globals) res_monad \<Rightarrow> ('a, lifted_globals) res_monad" where
   "merge_blk tree nd Kc = do {
@@ -689,8 +690,27 @@ proof -
               using ix[of x] ix[of xm] ix[of xn] ixn xn xm sx ndb bnd unfolding dad_def H_def n_def[symmetric]
               by (auto simp: comp_def fupdate_index wid_nat unat_scast_nd)
             subgoal
-              using ix[of xm] ix[of xn] ixn xn xm ndb bnd hl2 unfolding mfr_def mf_erase_def
-              by (auto simp: comp_def fupdate_index wid_nat cart_eq)
+            proof -
+              have xb: "nat tree + xn < 991" "nat tree + xm < 991"
+                using xn(2) xm(2) bnd unfolding n_def by linarith+
+              have fi: "nat tree + i < 991" "nat tree + i \<noteq> nat tree + nat nd" if "i < elems" for i
+                using that nd tb by linarith+
+              have xnd: "nat tree + nat nd < 991"
+                using tnd tb(1) nd(1) unfolding n_def by linarith
+              show ?thesis
+                unfolding mfr_def
+                apply (intro conjI)
+                subgoal
+                  using ix[of xm] ix[of xn] ixn xn xm ndb bnd hl2 unfolding mf_erase_def
+                  by (auto simp: comp_def fupdate_index wid_nat cart_eq)
+                subgoal
+                  using ix[of xm] ix[of xn] ixn xn xm ndb bnd hl2
+                  by (auto simp: comp_def fupdate_index wid_nat cart_eq)
+                subgoal
+                  using ix[of xm] ix[of xn] ixn xn xm xb fi xnd unfolding n_def
+                  by (auto simp: comp_def fupdate_index wid_nat)
+                done
+            qed
             done
           done
         subgoal
@@ -712,8 +732,27 @@ proof -
               using ix[of x] ix[of xm] ix[of xn] ixn xn xm sx ndb bnd unfolding dad_def H_def n_def[symmetric]
               by (auto simp: comp_def fupdate_index wid_nat unat_scast_nd)
             subgoal
-              using ix[of xm] ix[of xn] ixn xn xm ndb bnd hl2 unfolding mfr_def mf_erase_def
-              by (auto simp: comp_def fupdate_index wid_nat cart_eq)
+            proof -
+              have xb: "nat tree + xn < 991" "nat tree + xm < 991"
+                using xn(2) xm(2) bnd unfolding n_def by linarith+
+              have fi: "nat tree + i < 991" "nat tree + i \<noteq> nat tree + nat nd" if "i < elems" for i
+                using that nd tb by linarith+
+              have xnd: "nat tree + nat nd < 991"
+                using tnd tb(1) nd(1) unfolding n_def by linarith
+              show ?thesis
+                unfolding mfr_def
+                apply (intro conjI)
+                subgoal
+                  using ix[of xm] ix[of xn] ixn xn xm ndb bnd hl2 unfolding mf_erase_def
+                  by (auto simp: comp_def fupdate_index wid_nat cart_eq)
+                subgoal
+                  using ix[of xm] ix[of xn] ixn xn xm ndb bnd hl2
+                  by (auto simp: comp_def fupdate_index wid_nat cart_eq)
+                subgoal
+                  using ix[of xm] ix[of xn] ixn xn xm xb fi xnd unfolding n_def
+                  by (auto simp: comp_def fupdate_index wid_nat)
+                done
+            qed
             done
           done
         done

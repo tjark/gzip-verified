@@ -44,8 +44,8 @@ sh run_tests.sh WORKDIR
 2. `gzip_core.c` decompresses Gzip's output back to the input, and
 3. the round trip through `gzip_core.c` alone gives back the input.
 
-The harness is built with `-O2`. The script writes scratch files into
-`WORKDIR`.
+The harness is built with `-O2` and `$CFLAGS` (for example
+`CFLAGS=-DUNALIGNED_OK`). The script writes scratch files into `WORKDIR`.
 
 ## gzip_suite.py
 
@@ -70,8 +70,9 @@ test scripts and of `hufts-segv.gz`. The parts of the scripts that test the
 Gzip file format or the command line (exit codes, error messages, `gzip -f` on
 uncompressed data in `mixed`) do not apply to `gzip_core.c` and are skipped.
 
-Each test runs twice: built with `-O2`, and with AddressSanitizer and
-UndefinedBehaviorSanitizer. Gzip's other tests concern the command-line tools,
+Each test runs four times: built with `-O2`, and with AddressSanitizer and
+UndefinedBehaviorSanitizer, each without and with `-DUNALIGNED_OK` (the two
+variants of `longest_match`). Gzip's other tests concern the command-line tools,
 file handling, zgrep/zdiff/znew or the old LZW, LZH and pack formats, none of
 which are part of `gzip_core.c`. `WORKDIR` defaults to a new temporary
 directory.
@@ -111,7 +112,8 @@ failure, since `gzip_error` is unreachable.
 - All scripts compare with the system Gzip, which may be an older release
   than the Gzip code that `gzip_core.c` was extracted from. (Debian's Gzip
   1.13 does not differ from 1.15 in the compressor or decompressor; on amd64
-  it is built with `-DUNALIGNED_OK`, which `gzip_core.c` does not use.)
+  it is built with `-DUNALIGNED_OK`, which selects the other variant of
+  `longest_match`. Both variants give the same output.)
 - On truncated input, `gzip_core.c` supplies zero bytes where Gzip would read
   its trailer (see change T7 in the header of `gzip_core.c`). On some truncated
   streams the decompressor then loops forever, so run such inputs with a

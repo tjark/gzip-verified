@@ -4,12 +4,37 @@
    Copyright (C) Free Software Foundation, Inc. and Jean-loup Gailly. *)
 
 theory Deflate_Spec_Test
-  imports Deflate_Spec
+  imports Deflate_Spec "HOL-Library.Code_Target_Numeral"
 begin
 
 section \<open>Sanity checks of the DEFLATE specification\<close>
 
 text \<open>
+  The tests are run by evaluation (\<open>eval\<close>). \<open>HOL-Library.Code_Target_Numeral\<close> makes the
+  generated code use the target language's integers, and the following code equation computes
+  \<open>code_of\<close> in linear instead of quadratic time. Both only speed up evaluation; the tests still
+  evaluate the definitions of the specification.
+\<close>
+
+lemma length_filter_nth_upt:
+  "s \<le> length ls \<Longrightarrow> length (filter (\<lambda>s'. ls ! s' = x) [0..<s]) = count_list (take s ls) x"
+proof (induction s)
+  case 0
+  then show ?case
+    by simp
+next
+  case (Suc s)
+  then show ?case
+    by (simp add: take_Suc_conv_app_nth)
+qed
+
+lemma code_of_code [code]:
+  "code_of ls s = next_code ls (ls ! s) +
+     (if s \<le> length ls then count_list (take s ls) (ls ! s) else length (filter (\<lambda>s'. ls ! s' = ls ! s) [0..<s]))"
+  by (simp add: code_of_def length_filter_nth_upt)
+
+text \<open>
+
   Each stream's expected result was checked against the system Gzip (\<open>gzip -dc\<close>) and against \<open>gzip_core.c\<close>.
   Most vectors come from, or are modelled on, the tests of Gzip's test suite; the rest
   exercise each case of the specification with hand-made streams.
@@ -338,7 +363,18 @@ definition mixed_vectors :: "(nat \<times> byte list) list" where
       117, 115, 247, 240, 244, 242, 246, 241, 245, 243, 15, 8, 12, 10, 14, 9, 13, 11, 143, 136,
       140, 138, 215, 5, 0])]"
 
-lemma "\<forall>(n, z) \<in> set mixed_vectors. inflate z = Some (take n mixed_pat)"
+text \<open>The 65 streams are checked in four groups, to keep each evaluation short.\<close>
+
+lemma "\<forall>(n, z) \<in> set (take 16 mixed_vectors). inflate z = Some (take n mixed_pat)"
+  by eval
+
+lemma "\<forall>(n, z) \<in> set (take 16 (drop 16 mixed_vectors)). inflate z = Some (take n mixed_pat)"
+  by eval
+
+lemma "\<forall>(n, z) \<in> set (take 16 (drop 32 mixed_vectors)). inflate z = Some (take n mixed_pat)"
+  by eval
+
+lemma "\<forall>(n, z) \<in> set (drop 48 mixed_vectors). inflate z = Some (take n mixed_pat)"
   by eval
 
 subsection \<open>Output of Gzip for all three block types\<close>

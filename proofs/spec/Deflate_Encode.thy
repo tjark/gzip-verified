@@ -69,10 +69,23 @@ lemma len_code_table:
      l - len_base ! len_code l < 2 ^ (len_extra ! len_code l)"
   by eval
 
+text \<open>The distances are checked in four ranges, to keep each evaluation short.\<close>
+
 lemma dist_code_table:
   "\<forall>d\<in>set [1..<32769]. dist_code d < 30 \<and> dist_base ! dist_code d \<le> d \<and>
      d - dist_base ! dist_code d < 2 ^ (dist_extra ! dist_code d)"
-  by eval
+proof -
+  have s: "set [1..<32769] = set [1..<8193] \<union> set [8193..<16385] \<union> set [16385..<24577] \<union> set [24577..<32769]"
+    unfolding set_upt by auto
+  show ?thesis
+    unfolding s ball_Un
+    apply (intro conjI)
+    subgoal by eval
+    subgoal by eval
+    subgoal by eval
+    subgoal by eval
+    done
+qed
 
 lemma len_code_props:
   assumes "3 \<le> l" "l \<le> 258"

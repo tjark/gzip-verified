@@ -49,11 +49,11 @@ lemma pbyte_pbyte8: "pbyte cs q = unat (pbyte8 cs q)"
   by (simp add: pbyte_def pbyte8_def)
 
 lemma unat_or_shift8:
-  fixes x :: "32 word" and c :: "8 word"
+  fixes x :: ulg and c :: "8 word"
   assumes x: "unat x < 2 ^ k" and k: "k \<le> 24"
-  shows "unat (x || (UCAST(8 \<rightarrow> 32) c << k)) = unat x + unat c * 2 ^ k"
+  shows "unat (x || (UCAST(8 \<rightarrow> addr_bitsize) c << k)) = unat x + unat c * 2 ^ k"
 proof -
-  let ?y = "UCAST(8 \<rightarrow> 32) c << k"
+  let ?y = "UCAST(8 \<rightarrow> addr_bitsize) c << k"
   have tb: "take_bit k (unat x) = unat x"
     using x by (simp add: take_bit_nat_eq_self_iff)
   have bx: "\<not> bit x m" if "k \<le> m" for m
@@ -74,17 +74,17 @@ proof -
       using unat_lt2p[of c] by simp
     have p: "(2::nat) ^ k \<le> 2 ^ 24"
       using k by (rule power_increasing) simp
-    have "unat (UCAST(8 \<rightarrow> 32) c) = unat c"
+    have "unat (UCAST(8 \<rightarrow> addr_bitsize) c) = unat c"
       by (simp add: unat_ucast_up_simp)
-    moreover have "unat (2 ^ k :: 32 word) = 2 ^ k"
+    moreover have "unat (2 ^ k :: ulg) = 2 ^ k"
       using k by (simp add: unat_p2)
-    moreover have "2 ^ k * unat c < 2 ^ 32"
+    moreover have "2 ^ k * unat c < 2 ^ LENGTH(addr_bitsize)"
     proof -
       have "2 ^ k * unat c \<le> 2 ^ 24 * unat c"
         using p by (rule mult_le_mono1)
       also have "\<dots> < 2 ^ 24 * 256"
         using c by simp
-      finally show ?thesis by simp
+      finally show ?thesis using ulg_2p32 by simp
     qed
     ultimately show ?thesis
       by (simp add: shiftl_t2n unat_mult_lem[THEN iffD1] mult.commute)
@@ -98,8 +98,8 @@ proof -
     also have "\<dots> = 256 * 2 ^ k" by simp
     also have "\<dots> \<le> 256 * 2 ^ 24"
       using power_increasing[OF k, of "2::nat"] by simp
-    finally show "unat x + unat ?y < 2 ^ LENGTH(32)"
-      using uy by simp
+    finally show "unat x + unat ?y < 2 ^ LENGTH(addr_bitsize)"
+      using uy ulg_2p32 by simp
   qed
   ultimately show ?thesis
     using uy by simp
@@ -113,11 +113,11 @@ text \<open>Adding a byte to the bit buffer.\<close>
 
 lemma buf_ok_or:
   assumes "buf_ok cs i k (unat bb)" "(i + k) mod 8 = 0" "k \<le> 15"
-  shows "buf_ok cs i (k + 8) (unat (bb || (UCAST(8 \<rightarrow> 32) (pbyte8 cs ((i + k) div 8)) << k)))"
+  shows "buf_ok cs i (k + 8) (unat (bb || (UCAST(8 \<rightarrow> addr_bitsize) (pbyte8 cs ((i + k) div 8)) << k)))"
 proof -
   have "unat bb < 2 ^ k"
     using assms(1) pbits_less by (simp add: buf_ok_def)
-  then have "unat (bb || (UCAST(8 \<rightarrow> 32) (pbyte8 cs ((i + k) div 8)) << k)) =
+  then have "unat (bb || (UCAST(8 \<rightarrow> addr_bitsize) (pbyte8 cs ((i + k) div 8)) << k)) =
              unat bb + pbyte cs ((i + k) div 8) * 2 ^ k"
     using assms(3) by (simp add: unat_or_shift8 pbyte_pbyte8)
   then show ?thesis
@@ -216,13 +216,13 @@ qed
 text \<open>The input state does not depend on the bit buffer.\<close>
 
 lemma src_ok_upd [simp]:
-  "src_ok cs (bb_''_update f t) = src_ok cs t"
+  "src_ok cs (bb_''_update fb t) = src_ok cs t"
   "src_ok cs (bk_''_update f t) = src_ok cs t"
   "src_ok cs (inptr_''_update f t) = src_ok cs t"
   by (simp_all add: src_ok_def bytes_at_def valid_buf_def)
 
 lemma inb_ok_upd [simp]:
-  "inb_ok cs q (bb_''_update f t) = inb_ok cs q t"
+  "inb_ok cs q (bb_''_update fb t) = inb_ok cs q t"
   "inb_ok cs q (bk_''_update f t) = inb_ok cs q t"
   by (simp_all add: inb_ok_def)
 
@@ -238,7 +238,7 @@ proof -
 qed
 
 lemma dec_erase_upd [simp]:
-  "dec_erase (bb_''_update f x) = dec_erase x"
+  "dec_erase (bb_''_update fb x) = dec_erase x"
   "dec_erase (bk_''_update f x) = dec_erase x"
   by (simp_all add: dec_erase_def)
 
@@ -258,7 +258,7 @@ text \<open>
   \<open>fill_inbuf\<close>), so the frame ignores it.
 \<close>
 
-definition dec_okl :: "byte list \<Rightarrow> nat \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> lifted_globals \<Rightarrow> bool" where
+definition dec_okl :: "byte list \<Rightarrow> nat \<Rightarrow> ulg \<Rightarrow> 32 word \<Rightarrow> lifted_globals \<Rightarrow> bool" where
   "dec_okl cs i b k s \<longleftrightarrow> src_ok cs s \<and> unat k \<le> 24 \<and> (i + unat k) mod 8 = 0 \<and>
      buf_ok cs i (unat k) (unat b) \<and> inb_ok cs ((i + unat k) div 8) s"
 
@@ -331,14 +331,14 @@ theorem NEEDBITS_loop:
               condition (\<lambda>s. inptr_'' s < insize_'' s)
                 (do {
                    guard (\<lambda>s. IS_VALID(8 word) s (inbuf_'' s +\<^sub>p uint (inptr_'' s)));
-                   b \<leftarrow> gets (\<lambda>s. b || (UCAST(8 \<rightarrow> 32) (heap_w8 s (inbuf_'' s +\<^sub>p uint (inptr_'' s))) << unat k));
+                   b \<leftarrow> gets (\<lambda>s. b || (UCAST(8 \<rightarrow> addr_bitsize) (heap_w8 s (inbuf_'' s +\<^sub>p uint (inptr_'' s))) << unat k));
                    modify (inptr_''_update (\<lambda>a. a + 1));
                    return b
                  })
                 (do {
                    modify (outcnt_''_update (\<lambda>old. w));
                    r \<leftarrow> fill_inbuf' 0;
-                   return (b || (UCAST(8 \<rightarrow> 32) (SCAST(32 signed \<rightarrow> 8) (word_of_int r)) << unat k))
+                   return (b || (UCAST(8 \<rightarrow> addr_bitsize) (SCAST(32 signed \<rightarrow> 8) (word_of_int r)) << unat k))
                  });
             return (b, k + 8)
           })
@@ -370,7 +370,7 @@ theorem NEEDBITS_loop:
     have sok: "src_ok cs t" and md: "(i + kn) mod 8 = 0"
       and bo: "buf_ok cs i kn (unat b)" and ib: "inb_ok cs q t"
       using ok by (simp_all add: dec_okl_def kn_def q_def)
-    have nb: "buf_ok cs i (kn + 8) (unat (b || (UCAST(8 \<rightarrow> 32) (pbyte8 cs q) << kn)))"
+    have nb: "buf_ok cs i (kn + 8) (unat (b || (UCAST(8 \<rightarrow> addr_bitsize) (pbyte8 cs q) << kn)))"
       using buf_ok_or[OF bo md k15] by (simp add: q_def)
     have md': "(i + (kn + 8)) mod 8 = 0" and q': "(i + (kn + 8)) div 8 = Suc q"
       using md by (simp_all add: q_def) presburger+
@@ -430,17 +430,17 @@ theorem NEEDBITS_loopg:
             b \<leftarrow>
               condition (\<lambda>s. inptr_'' s < insize_'' s)
                 (do {
-                   guard (\<lambda>s. k < 0x20);
+                   guard (\<lambda>s. k < ulg_width);
                    guard (\<lambda>s. IS_VALID(8 word) s (inbuf_'' s +\<^sub>p uint (inptr_'' s)));
-                   b \<leftarrow> gets (\<lambda>s. b || (UCAST(8 \<rightarrow> 32) (heap_w8 s (inbuf_'' s +\<^sub>p uint (inptr_'' s))) << unat k));
+                   b \<leftarrow> gets (\<lambda>s. b || (UCAST(8 \<rightarrow> addr_bitsize) (heap_w8 s (inbuf_'' s +\<^sub>p uint (inptr_'' s))) << unat k));
                    modify (inptr_''_update (\<lambda>a. a + 1));
                    return b
                  })
                 (do {
                    modify (outcnt_''_update (\<lambda>old. w));
                    r \<leftarrow> fill_inbuf' 0;
-                   guard (\<lambda>_. k < 0x20);
-                   return (b || (UCAST(8 \<rightarrow> 32) (SCAST(32 signed \<rightarrow> 8) (word_of_int r)) << unat k))
+                   guard (\<lambda>_. k < ulg_width);
+                   return (b || (UCAST(8 \<rightarrow> addr_bitsize) (SCAST(32 signed \<rightarrow> 8) (word_of_int r)) << unat k))
                  });
             return (b, k + 8)
           })
@@ -472,7 +472,7 @@ theorem NEEDBITS_loopg:
     have sok: "src_ok cs t" and md: "(i + kn) mod 8 = 0"
       and bo: "buf_ok cs i kn (unat b)" and ib: "inb_ok cs q t"
       using ok by (simp_all add: dec_okl_def kn_def q_def)
-    have nb: "buf_ok cs i (kn + 8) (unat (b || (UCAST(8 \<rightarrow> 32) (pbyte8 cs q) << kn)))"
+    have nb: "buf_ok cs i (kn + 8) (unat (b || (UCAST(8 \<rightarrow> addr_bitsize) (pbyte8 cs q) << kn)))"
       using buf_ok_or[OF bo md k15] by (simp add: q_def)
     have md': "(i + (kn + 8)) mod 8 = 0" and q': "(i + (kn + 8)) div 8 = Suc q"
       using md by (simp_all add: q_def) presburger+

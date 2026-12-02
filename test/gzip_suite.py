@@ -20,7 +20,8 @@ All test data (strings, sizes, streams) is read from the copies of gzip's
 test scripts in test/gzip-tests. The parts of those scripts that test the
 gzip container or command line (exit codes, error messages, -f on
 uncompressed data in mixed) do not apply to gzip_core.c.
-Each test runs with the harness built with -O2 and with ASan/UBSan.
+Each test runs with the harness built with -O2 and with ASan/UBSan, each
+without and with -DUNALIGNED_OK (the two variants of longest_match).
 """
 import os, re, subprocess, sys, tempfile, zlib
 
@@ -219,9 +220,11 @@ def test_trailing_nul(h):
         check(out == text, 'trailing-nul: inflate %r followed by trailer and %r (rc=%s)'
               % (text, trailing, rc))
 
+SANITIZE = ['-fno-sanitize-recover=undefined', '-fno-omit-frame-pointer']
 BUILDS = [('-O2', []),
-          ('-O1 -g -fsanitize=address,undefined',
-           ['-fno-sanitize-recover=undefined', '-fno-omit-frame-pointer'])]
+          ('-O1 -g -fsanitize=address,undefined', SANITIZE),
+          ('-O2 -DUNALIGNED_OK', []),
+          ('-O1 -g -fsanitize=address,undefined -DUNALIGNED_OK', SANITIZE)]
 
 for label, extra in BUILDS:
     h = path('harness')

@@ -28,10 +28,19 @@
    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
    Configuration: any level (the global level of gzip.c), no --rsyncable,
-   no DEBUG, no ASMV, no UNALIGNED_OK, no FORCE_METHOD, no IBM_Z_DFLTCC,
+   no DEBUG, no ASMV, no FORCE_METHOD, no IBM_Z_DFLTCC,
    no PKZIP_BUG_WORKAROUND, no SMALL_MEM, no MEDIUM_MEM, no MSDOS (so
    near is empty and there is no MAXSEG_64K), INBUFSIZ = OUTBUFSIZ = 0x8000
-   (gzip allows any INBUFSIZ >= LIT_BUFSIZE).
+   (gzip allows any INBUFSIZ >= LIT_BUFSIZE).  UNALIGNED_OK is supported:
+   as in gzip's tailor.h, it is defined on RISC-V when the compiler defines
+   __riscv_misaligned_fast, and it can be defined on the command line.
+
+   Architectures: Gzip 1.15 compiles the same deflate.c, trees.c, bits.c,
+   inflate.c and util.c on 32-bit ARM, ARM64, RISC-V 64 and x86-64.  The
+   only architecture-dependent choices of these files are the width of
+   long (and so of ulg), the assembler longest_match ASMV (i386, m68k and
+   ia64 only, none of which is one of these), IBM_Z_DFLTCC (s390x only),
+   and UNALIGNED_OK (above), which selects a different longest_match.
 
    The code follows gzip's text.  All changes preserve behaviour; they are
    needed because the C parser of AutoCorres2 only accepts a subset of C,
@@ -89,7 +98,13 @@
    (T12) The C parser turns a global variable that the program never
          writes into a constant.  gzip's option parsing (gzip.c), which
          sets level, is represented by set_level, so that level is a
-         variable of the program state like in gzip.  */
+         variable of the program state like in gzip.
+   (T13) With UNALIGNED_OK, longest_match reads two bytes of the window
+         at a time as *(ush*)p.  Such a load became USH_AT(i), which
+         assembles the two bytes window[i], window[i+1] in little-endian
+         order (the byte order of all architectures above).  The code only
+         compares such values for equality, which is the same in any byte
+         order.  */
 
 #include "gzip_core.h"
 
@@ -109,6 +124,10 @@ typedef long long      off_t;
  */
 
 #define near            /* not MSDOS */
+
+#if defined __riscv_misaligned_fast && !defined UNALIGNED_OK
+#  define UNALIGNED_OK
+#endif
 
 /* ===========================================================================
  * gzip.h
@@ -1021,6 +1040,15 @@ static void lm_init (int pack_level)
 #define MATCH_STEP \
   if (window[++scan] != window[++match]) break;
 
+#ifdef UNALIGNED_OK
+/* *(ush*)(window + i) (T13) */
+#define USH_AT(i) ((ush) (window[i] | (window[(i) + 1] << 8)))
+
+/* No side effects in the right operand of && (T1) */
+#define MATCH_STEP2 \
+  scan += 2; match += 2; if (USH_AT(scan) != USH_AT(match)) break;
+#endif
+
 static int longest_match (IPos cur_match)
 {
   unsigned chain_length = max_chain_length;
@@ -1030,9 +1058,15 @@ static int longest_match (IPos cur_match)
   int best_len = prev_length;
   IPos limit = strstart > (IPos)MAX_DIST ? strstart - (IPos)MAX_DIST : NIL;
 
+#ifdef UNALIGNED_OK
+  register unsigned strend = strstart + MAX_MATCH - 1;
+  register ush scan_start = USH_AT(scan);
+  register ush scan_end   = USH_AT(scan + best_len-1);
+#else
   register unsigned strend = strstart + MAX_MATCH;
   register uch scan_end1  = window[scan + best_len-1];
   register uch scan_end   = window[scan + best_len];
+#endif
 
   if (prev_length >= good_match) {
     chain_length >>= 2;
@@ -1041,6 +1075,29 @@ static int longest_match (IPos cur_match)
   do {
     match = cur_match;
 
+#ifdef UNALIGNED_OK
+    if (USH_AT(match + best_len-1) == scan_end &&
+        USH_AT(match)              == scan_start) {
+
+      scan++; match++;
+
+      do {
+        MATCH_STEP2 MATCH_STEP2 MATCH_STEP2 MATCH_STEP2
+      } while (scan < strend);
+
+      if (window[scan] == window[match]) scan++;
+
+      len = (MAX_MATCH - 1) - (int)(strend - scan);
+      scan = strend - (MAX_MATCH-1);
+
+      if (len > best_len) {
+        match_start = cur_match;
+        best_len = len;
+        if (len >= nice_match) break;
+        scan_end = USH_AT(scan + best_len-1);
+      }
+    }
+#else
     if (window[match + best_len]   == scan_end  &&
         window[match + best_len-1] == scan_end1 &&
         window[match]              == window[scan] &&
@@ -1064,6 +1121,7 @@ static int longest_match (IPos cur_match)
         scan_end   = window[scan + best_len];
       }
     }
+#endif
     cur_match = prev[cur_match & WMASK];
     if (cur_match <= limit) break;
   } while (--chain_length != 0);
