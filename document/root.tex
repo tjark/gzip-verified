@@ -36,22 +36,23 @@
 
 \begin{document}
 
-\title{A Verified Implementation of DEFLATE in GNU Gzip}
+\title{A Verified Implementation of GNU Gzip's Compressor and Decompressor}
 \author{Tjark Weber}
 \maketitle
 
 \begin{abstract}
-  We verify the DEFLATE compressor (compression levels 1 to 9) and decompressor of GNU
+  We verify the compressor (compression levels 1 to 9) and decompressor of GNU
   Gzip~\cite{gzip} with Isabelle/HOL and AutoCorres2~\cite{AutoCorres2-AFP}. The C code
   follows Gzip's source text; it was changed only where the C parser requires it, or to
   replace file I/O by memory buffers. We formalize DEFLATE following RFC~1951~\cite{rfc1951}
-  and prove a total-correctness round-trip theorem: at every compression level, compression
-  terminates without undefined behaviour and produces a valid DEFLATE stream that decodes,
-  according to the specification, to the input; the output buffer overflows exactly when this
-  stream does not fit; and decompression of the stream terminates and reproduces the input.
-  The verification covers the raw DEFLATE data only: the Gzip file format of
-  RFC~1952~\cite{rfc1952}, with its header and its trailer of CRC-32 checksum and input size,
-  is out of scope.
+  and the Gzip file format following RFC~1952~\cite{rfc1952}, with its header and its
+  trailer of CRC-32 checksum and input size, and prove a total-correctness round-trip
+  theorem: at every compression level, compression terminates without undefined behaviour
+  and produces a Gzip member that decodes, according to the specification, to the input;
+  the output buffer overflows exactly when this member does not fit; and decompression of
+  the member terminates and reproduces the input. We also prove that the decompressor
+  decodes every member that the specification accepts, including headers with the optional
+  fields FEXTRA, FNAME, FCOMMENT and FHCRC.
 \end{abstract}
 
 \tableofcontents
@@ -61,10 +62,11 @@
 The file \texttt{gzip\_core.c} contains the compressor and decompressor of GNU Gzip,
 extracted from Gzip's \texttt{deflate.c}, \texttt{trees.c}, \texttt{bits.c},
 \texttt{inflate.c} and \texttt{util.c}. Its header comment lists every change made to
-Gzip's code. Theory \texttt{Gzip\_C} translates it with the C parser~\cite{Tuch-POPL07} and
+Gzip's code. The file \texttt{gzip\_all.c} includes it together with gnulib's CRC-32
+(\texttt{crc.c}), which Gzip links with. Theory \texttt{Gzip\_C} translates \texttt{gzip\_all.c} with the C parser~\cite{Tuch-POPL07} and
 AutoCorres2~\cite{Greenaway-ITP12,Greenaway-PLDI14,AutoCorres2-AFP}. The theories in
 \texttt{proofs/spec/} specify DEFLATE (\texttt{Deflate\_Spec}, tested by evaluation in
-\texttt{Deflate\_Spec\_Test}). The theories in \texttt{proofs/unzip/} (\texttt{Unzip\_*})
+\texttt{Deflate\_Spec\_Test}) and the Gzip file format with CRC-32 (\texttt{Gzip\_Spec}). The theories in \texttt{proofs/unzip/} (\texttt{Unzip\_*})
 prove the decompressor \texttt{unzip} correct, those in \texttt{proofs/zip/} (\texttt{Zip\_*})
 the compressor \texttt{zip}. The rest of a theory name
 \texttt{Unzip\_}\ldots{} or \texttt{Zip\_}\ldots{} names the C function or the part of the

@@ -1,4 +1,4 @@
-# Verification of Gzip's DEFLATE code
+# Verification of GNU Gzip's compressor and decompressor
 
 This directory contains a formally verified version of the compressor
 (compression levels 1 to 9) and decompressor of GNU Gzip: DEFLATE compression
