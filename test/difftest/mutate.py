@@ -26,8 +26,11 @@ ARITH = [('+', '-'), ('-', '+'), ('<<', '>>'), ('>>', '<<'), ('&&', '||'), ('||'
 def code_lines(src):
     """Indices of lines inside function bodies, without comments."""
     lines = src.split('\n')
-    res, depth, in_comment = [], 0, False
+    res, depth, in_comment, in_pp = [], 0, False, False
     for i, l in enumerate(lines):
+        if in_pp:                      # continuation line of a preprocessor line
+            in_pp = l.rstrip().endswith('\\')
+            continue
         s = l
         if in_comment:
             if '*/' in s:
@@ -38,6 +41,7 @@ def code_lines(src):
         if '/*' in s:
             in_comment = True; s = s[:s.index('/*')]
         if s.strip().startswith('#'):
+            in_pp = l.rstrip().endswith('\\')
             continue
         if depth > 0 and s.strip() and s.strip() not in ('{', '}'):
             res.append((i, s))
