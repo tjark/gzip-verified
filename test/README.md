@@ -102,18 +102,28 @@ testing to check that the tests would notice a wrong change.
 
   Generators: `sizes`, `periodic`, `text`, `mixed`, `chains`, `literals`,
   `file` (files under `/usr`), `big` (30 to 120 MB) for compression at all
-  levels with a round trip; `mutate` (damaged Gzip output), `truncate`, and
-  `stream`, `stream_bad`, `stream_far` (hand-made DEFLATE streams) for
-  decompression. `save` also stores the requests with their expected results,
-  and `check` reruns such a file against another build without Gzip.
+  levels with a round trip; `name` for compression with a stored file name
+  and time stamp, compared with `gzip` on a file of that name and
+  modification time; `mutate` (Gzip output damaged in the DEFLATE data, the
+  header or the trailer), `truncate`, `header` (random optional header
+  fields: extra field, name, comment, header CRC, time stamp, XFL, OS; now
+  and then a reserved flag, another method, the old magic number, a wrong
+  header CRC or trailer, or a damaged header) and `stream`, `stream_bad`,
+  `stream_far` (hand-made DEFLATE streams) for decompression. `save` also
+  stores the requests with their expected results, and `check` reruns such
+  a file against another build without Gzip.
 - `mutate.py` builds mutants of `gzip_core.c` and reruns a saved file of
   requests against each one.
 
 Rules for decompression: if Gzip succeeds (possibly with a trailing-garbage
 message), `gzip_core.c` must produce the same bytes; if Gzip reports "format
 violated" or a CRC or length error, `gzip_core.c` must return an error; if
-Gzip reports "unexpected end of file", only crashes count (change T7). Any
-hang is a failure, since `gzip_error` is unreachable.
+Gzip rejects the header (wrong header checksum, unsupported method or flag,
+not in gzip format), `gzip_core.c` must return -1, as it must for input
+without a gzip magic number (`1f 8b`, or the old `1f 9e`) even when
+`gzip -d` reads it as a zip, pack, LZW or LZH file; if Gzip reports
+"unexpected end of file", only crashes count (change T7). Any hang is a
+failure, since `gzip_error` is unreachable.
 
 ## Caveats
 

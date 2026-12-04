@@ -3,7 +3,8 @@
    Reads requests from stdin and writes responses to stdout, so that one
    process can serve many test cases.
 
-   Request:  1 byte mode ('c' compress, 'd' decompress), 1 byte level,
+   Request:  1 byte mode ('c' compress, 'n' compress with name and time
+             stamp, 'd' decompress), 1 byte level,
              4 bytes input length n, 4 bytes output capacity cap
              (little endian), then n bytes of input.
    Response: 4 bytes return value, 4 bytes overflow flag, 4 bytes output
@@ -11,7 +12,9 @@
 
    Before each call, all work buffers are cleared, as in a freshly started
    gzip process (gzip's buffers are static and zero-initialised).
-   Compression stores no file name and time stamp 0, as gzip -n.  */
+   Mode 'c' stores no file name and time stamp 0, as gzip -n.  In mode
+   'n' the input starts with the time stamp (4 bytes, little endian) and
+   the 0-terminated file name, followed by the data to compress.  */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -89,6 +92,16 @@ int main (void)
     if (hd[0] == 'c') {
       set_level (hd[1]);
       r = zip (in, n, out, cap, &w, NULL, 0);
+    } else if (hd[0] == 'n') {
+      unsigned long stamp;
+      size_t k;
+      if (n < 5) die ("short 'n' request");
+      stamp = in[0] | in[1] << 8 | in[2] << 16 | (unsigned long) in[3] << 24;
+      in[n] = 0;
+      k = 4 + strlen ((char *) in + 4) + 1;
+      if (k > n) die ("unterminated name");
+      set_level (hd[1]);
+      r = zip (in + k, n - k, out, cap, &w, in + 4, stamp);
     } else {
       r = unzip (in, n, out, cap, &w);
     }

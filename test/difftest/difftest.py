@@ -17,11 +17,14 @@ check  reruns the requests in FILE against BATCH (another build or a
 Each case expands into requests (mode, level, input, capacity, expect):
   expect = ('eq', bytes)  gzip_core.c must return 0 and produce exactly bytes
            ('err',)       gzip_core.c must return an error (gzip: format violated)
+           ('err', 'header')  gzip_core.c must return -1 (unsupported or
+                          damaged header: gzip says not in gzip format, not
+                          supported, or wrong header checksum)
            ('any',)       outcome not compared, only crashes and sanitizer
                           errors count (gzip: unexpected end of file, T7)
 A hang (timeout) is a failure, except for ('any',) requests.
 """
-import os, pickle, random, select, struct, subprocess, sys, time, zlib
+import os, pickle, random, select, struct, subprocess, sys, tempfile, time, zlib
 from multiprocessing import Pool
 
 GZ_HEADER = b'\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03'
@@ -37,11 +40,37 @@ def gz_compress(data, level):
 def gz_member(payload, data):
     return GZ_HEADER + payload + struct.pack('<II', zlib.crc32(data), len(data) & 0xffffffff)
 
+GZ_MAGICS = (b'\x1f\x8b', b'\x1f\x9e')
+
+# gzip's messages for input that gzip_core.c must reject; for those about
+# the header, unzip must return -1
+GZ_REJECT_HEADER = ('not in gzip format', 'not supported', 'header checksum')
+GZ_REJECT = ('format violated', 'crc error', 'length error', 'invalid compressed data')
+
+def gz_compress_file(data, level, name, stamp):
+    """gzip -LEVEL -c on a file with base name name and time stamp stamp."""
+    with tempfile.TemporaryDirectory() as d:
+        fn = os.path.join(os.fsencode(d), name)
+        with open(fn, 'wb') as f:
+            f.write(data)
+        os.utime(fn, (stamp, stamp))
+        p = subprocess.run(['gzip', '-%d' % level, '-c', fn], capture_output=True)
+        # time stamp 0 means "none": gzip stores 0 but warns (exit status 2)
+        if p.returncode != 0 and not (stamp == 0 and p.returncode == 2 and
+                                      b'timestamp out of range' in p.stderr):
+            raise subprocess.CalledProcessError(p.returncode, p.args, p.stdout, p.stderr)
+        return p.stdout
+
 def gz_decompress_expect(member):
     """Expected result for gzip_core.c on member, from gzip -dc."""
+    if len(member) >= 2 and member[:2] not in GZ_MAGICS:
+        # gzip -d also reads zip, pack, LZW and LZH files; gzip_core.c does not
+        return ('err', 'header'), 0
     p = subprocess.run(['gzip', '-dc'], input=member, capture_output=True)
     err = p.stderr.decode(errors='replace')
-    if any(m in err for m in ('format violated', 'crc error', 'length error')):
+    if any(m in err for m in GZ_REJECT_HEADER):
+        return ('err', 'header'), len(p.stdout)
+    if any(m in err for m in GZ_REJECT):
         return ('err',), len(p.stdout)
     if 'unexpected end of file' in err:
         return ('any',), len(p.stdout)
@@ -125,7 +154,11 @@ def judge(res, exp):
     if exp[0] == 'any':
         return None
     if exp[0] == 'err':
-        return None if ret != 0 else 'gzip rejects, gzip_core.c accepts (%d bytes)' % len(out)
+        if ret == 0:
+            return 'gzip rejects, gzip_core.c accepts (%d bytes)' % len(out)
+        if exp[1:] == ('header',) and ret != 0xffffffff:
+            return 'gzip rejects the header, gzip_core.c returned %d, not -1' % ret
+        return None
     if ret != 0:
         return 'gzip_core.c returned %d, gzip succeeds' % ret
     if ovf:
@@ -451,9 +484,15 @@ def compress_requests(data, levels=range(1, 10)):
         reqs.append(('d', 0, member, len(data) + 1024, ('eq', data)))
     return reqs
 
-def mutate(r, member):
+def mutate(r, member, hlen=10, region=None):
+    """Damage member (header length hlen): in the DEFLATE data (as before),
+    the header, the trailer or anywhere."""
     b = bytearray(member)
-    lo, hi = 10, max(11, len(b) - 8)
+    region = region or r.choice(['data', 'data', 'data', 'header', 'trailer', 'any'])
+    lo, hi = {'data': (hlen, max(hlen + 1, len(b) - 8)),
+              'header': (0, hlen),
+              'trailer': (max(0, len(b) - 8), len(b)),
+              'any': (0, len(b))}[region]
     for _ in range(r.choice([1, 1, 1, 2, 3, 8])):
         k = r.randrange(5)
         i = r.randrange(lo, hi) if hi > lo else lo
@@ -466,6 +505,53 @@ def mutate(r, member):
             j = min(len(b), i + r.randint(1, 20)); b[i:j] = r.randbytes(j - i)
     return bytes(b)
 
+def gen_header(r, data):
+    """A gzip member for data with random header fields, a correct or
+    damaged header CRC and trailer, and its header length."""
+    flags = 0
+    for bit, p in ((1, 0.3), (2, 0.3), (4, 0.3), (8, 0.5), (16, 0.3)):
+        if r.random() < p:
+            flags |= bit
+    if r.random() < 0.05:
+        flags |= r.choice([0x20, 0x40, 0x80])
+    magic = b'\x1f\x9e' if r.random() < 0.05 else b'\x1f\x8b'
+    method = 8 if r.random() < 0.95 else r.randrange(256)
+    hd = bytearray(magic + bytes([method, flags]) + r.randbytes(4)
+                   + bytes([r.choice([0, 2, 4, r.randrange(256)]), r.randrange(256)]))
+    def text():
+        n = r.choice([0, 1, r.randint(0, 40), r.randint(0, 1000), r.randint(0, 40000)])
+        return bytes(r.randrange(1, 256) for _ in range(n))
+    if flags & 4:
+        n = r.choice([0, 1, r.randint(0, 50), r.randint(0, 2000), r.randint(0, 65535)])
+        hd += n.to_bytes(2, 'little') + r.randbytes(n)
+    if flags & 8:
+        hd += text() + b'\0'
+    if flags & 16:
+        hd += text() + b'\0'
+    if flags & 2:
+        c = zlib.crc32(bytes(hd)) & 0xffff
+        if r.random() < 0.1:
+            c ^= 1 << r.randrange(16)
+        hd += c.to_bytes(2, 'little')
+    raw = gz_compress(data, r.randint(1, 9))[10:-8]
+    crc, n = zlib.crc32(data), len(data)
+    if r.random() < 0.1:
+        crc ^= 1 << r.randrange(32)
+    elif r.random() < 0.1:
+        n += r.choice([-1, 1, 1 << 16])
+    return bytes(hd) + raw + struct.pack('<II', crc & 0xffffffff, n & 0xffffffff), len(hd)
+
+def name_request(r, data, level):
+    """Compression with a stored file name and time stamp, against gzip FILE."""
+    n = r.choice([1, r.randint(1, 20), r.randint(1, 200)])
+    name = bytes(r.choice([c for c in range(1, 256) if c != ord('/')]) for _ in range(n))
+    if name in (b'.', b'..'):
+        name = b'x' + name
+    stamp = r.choice([0, 1, r.randrange(1 << 31), r.randrange(1 << 32)])
+    member = gz_compress_file(data, level, name, stamp)
+    return ('n', level, struct.pack('<I', stamp) + name + b'\0' + data,
+            len(member) + 1024, ('eq', member))
+
 def case(gen, seed):
     r = random.Random('%s/%d' % (gen, seed))
     if gen in GENERATORS:
@@ -477,6 +563,18 @@ def case(gen, seed):
         member = subprocess.run(['gzip', '-%d' % r.randint(1, 9), '-n', '-c'], input=data,
                                 capture_output=True, check=True).stdout
         return [decompress_request(mutate(r, member)) for _ in range(20)]
+    if gen == 'header':
+        data = r.choice(list(GENERATORS.values())[:6])(r)[:r.randint(0, 20000)]
+        reqs = []
+        for _ in range(10):
+            member, hlen = gen_header(r, data)
+            if r.random() < 0.2:
+                member = mutate(r, member, hlen, 'header')
+            reqs.append(decompress_request(member))
+        return reqs
+    if gen == 'name':
+        data = r.choice(list(GENERATORS.values())[:6])(r)[:r.randint(0, 100000)]
+        return [name_request(r, data, lev) for lev in r.sample(range(1, 10), 3)]
     if gen == 'truncate':
         data = gen_text(r)
         member = subprocess.run(['gzip', '-%d' % r.randint(1, 9), '-n', '-c'], input=data,
@@ -495,7 +593,8 @@ def case(gen, seed):
 GENERATORS = {'sizes': gen_sizes, 'periodic': gen_periodic, 'text': gen_text,
               'mixed': gen_mixed, 'chains': gen_chains, 'literals': gen_literals,
               'file': gen_file, 'big': gen_big}
-ALL_GENS = list(GENERATORS) + ['mutate', 'truncate', 'stream', 'stream_bad', 'stream_far']
+ALL_GENS = list(GENERATORS) + ['mutate', 'truncate', 'header', 'name',
+                               'stream', 'stream_bad', 'stream_far']
 
 # ------------------------------------------------------------ workers
 
@@ -509,7 +608,8 @@ def run_task(task):
     try:
         reqs = case(gen, seed)
     except subprocess.CalledProcessError as e:
-        return gen, seed, [], ['oracle failed: %s' % e], []
+        return gen, seed, [], [(0, '-', 0, 'oracle failed: %s %s'
+                                % (e, e.stderr.decode(errors='replace')[:300] if e.stderr else ''))], []
     fails, outcome = [], []
     for i, (mode, lev, data, cap, exp) in enumerate(reqs):
         res = _batch.call(mode, lev, data, cap, quick=(exp[0] == 'any'))
