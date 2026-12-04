@@ -2,7 +2,7 @@ theory Zip_Build_Tree
   imports Zip_Build_Forest
 begin
 
-context gzip_core_global_addresses
+context zip_pre
 begin
 
 lemma desc_facts:

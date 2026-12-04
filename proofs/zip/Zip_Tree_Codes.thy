@@ -32,7 +32,7 @@ proof -
     using a by (simp add: sum_distrib_left[symmetric])
 qed
 
-context gzip_core_global_addresses
+context zip_pre
 begin
 
 lemma gbl_codes_pre:

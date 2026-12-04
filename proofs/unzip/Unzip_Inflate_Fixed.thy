@@ -38,7 +38,7 @@ next
   qed
 qed
 
-context gzip_core_global_addresses
+context gzip_all_global_addresses
 begin
 
 lemma fill_loop:
@@ -80,16 +80,16 @@ lemma dec_state_upd:
   "dec_state cs i os (ll_''_update f y) = dec_state cs i os y"
   "dec_state cs i os (huft_m_''_update g y) = dec_state cs i os y"
   "dec_state cs i os (huft_used_''_update h y) = dec_state cs i os y"
-  by (simp_all add: dec_state_def dec_ok_def out_ok_def out_raw_def out_hist_def mem_ok_def valid_buf_def
-      src_ok_def bytes_at_def inb_ok_def)
+  by (simp_all add: dec_state_def dec_ok_def la_def out_ok_def out_raw_def out_hist_def mem_ok_def valid_buf_def
+      src_ok_def bytes_at_def inb_ok_def inb_hist_def)
 
 lemma dec_state_hbe:
   assumes "hbe t = hbe y"
   shows "dec_state cs i os t = dec_state cs i os y"
 proof -
   have e: "dec_state cs i os (hbe x) = dec_state cs i os x" for x
-    by (simp add: hbe_def dec_state_def dec_ok_def out_ok_def out_raw_def out_hist_def mem_ok_def
-        valid_buf_def src_ok_def bytes_at_def inb_ok_def)
+    by (simp add: hbe_def dec_state_def dec_ok_def la_def out_ok_def out_raw_def out_hist_def mem_ok_def
+        valid_buf_def src_ok_def bytes_at_def inb_ok_def inb_hist_def)
   show ?thesis
     using e[of t] e[of y] assms by simp
 qed
@@ -222,7 +222,7 @@ proof -
   have n: "1 \<le> unat (0x120 :: 32 word)" "unat (0 :: 32 word) + unat (0x120 :: 32 word) \<le> 316"
     "unat (0x120 :: 32 word) \<le> 288"
     by simp_all
-  have m: "huft_m_'' y = of_nat 7" "1 \<le> (7::nat)" "(7::nat) \<le> 16"
+  have m: "huft_m_'' y = of_nat 7" "1 \<le> (7::nat)" "(7::nat) \<le> 9"
     using hm by simp_all
   have sy: "\<forall>k. unat (0x101 :: 32 word) + k < unat (0x120 :: 32 word) \<longrightarrow>
       IS_VALID(16 word) y (LEp +\<^sub>p int k) \<and> IS_VALID(16 word) y (LBp +\<^sub>p int k)"
@@ -275,7 +275,7 @@ proof -
   have n: "1 \<le> unat (0x1E :: 32 word)" "unat (0 :: 32 word) + unat (0x1E :: 32 word) \<le> 316"
     "unat (0x1E :: 32 word) \<le> 288"
     by simp_all
-  have m: "huft_m_'' y = of_nat 5" "1 \<le> (5::nat)" "(5::nat) \<le> 16"
+  have m: "huft_m_'' y = of_nat 5" "1 \<le> (5::nat)" "(5::nat) \<le> 9"
     using hm by simp_all
   have sy: "\<forall>k. unat (0 :: 32 word) + k < unat (0x1E :: 32 word) \<longrightarrow>
       IS_VALID(16 word) y (DEp +\<^sub>p int k) \<and> IS_VALID(16 word) y (DBp +\<^sub>p int k)"

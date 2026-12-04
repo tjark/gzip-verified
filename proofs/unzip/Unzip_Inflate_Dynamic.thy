@@ -113,7 +113,7 @@ qed
 lemma length_bl_lens [simp]: "length (bl_lens cl) = 19"
   by (simp add: bl_lens_def)
 
-context gzip_core_global_addresses
+context gzip_all_global_addresses
 begin
 
 lemma upt19: "[0..<19] = ([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18] :: nat list)"
@@ -135,15 +135,15 @@ lemma dec_statel_hbe:
   shows "dec_statel cs i os b k w t = dec_statel cs i os b k w y"
 proof -
   have e: "dec_statel cs i os b k w (hbe x) = dec_statel cs i os b k w x" for x
-    by (simp add: hbe_def dec_statel_def dec_okl_def out_ok_def out_raw_def out_hist_def mem_ok_def
-        valid_buf_def src_ok_def bytes_at_def inb_ok_def)
+    by (simp add: hbe_def dec_statel_def dec_okl_def dec_oklr_def la_def out_ok_def out_raw_def out_hist_def mem_ok_def
+        valid_buf_def src_ok_def bytes_at_def inb_ok_def inb_hist_def)
   show ?thesis
     using e[of t] e[of y] assms by simp
 qed
 
 lemma dec_statel_hm [simp]: "dec_statel cs i os b k w (huft_m_''_update g y) = dec_statel cs i os b k w y"
-  by (simp add: dec_statel_def dec_okl_def out_ok_def out_raw_def out_hist_def mem_ok_def
-      valid_buf_def src_ok_def bytes_at_def inb_ok_def)
+  by (simp add: dec_statel_def dec_okl_def dec_oklr_def la_def out_ok_def out_raw_def out_hist_def mem_ok_def
+      valid_buf_def src_ok_def bytes_at_def inb_ok_def inb_hist_def)
 
 lemma hbe_outcnt:
   assumes "hbe t = hbe y"
@@ -162,7 +162,7 @@ lemma ok_build:
   assumes ls: "ls = map (\<lambda>i. aview (ll_'' y) (unat b + i)) [0..<unat n]"
     and n: "1 \<le> unat n" "unat b + unat n \<le> 316" "unat n \<le> 288"
     and hk: "huft_ok ls" and nz: "\<exists>x \<in> set ls. x \<noteq> 0"
-    and m: "huft_m_'' y = of_nat m0" "1 \<le> m0" "m0 \<le> 16" and mm: "8 \<le> m0 \<or> length ls < 2 ^ Suc m0"
+    and m: "huft_m_'' y = of_nat m0" "1 \<le> m0" "m0 \<le> 9" and mm: "8 \<le> m0 \<or> length ls < 2 ^ Suc m0"
     and m15: "m0 \<le> 15" and Nl: "length ls \<le> Nmax" and Nm: "Nmax < 2 ^ Suc m0"
     and sy: "\<forall>k. unat sa + k < unat n \<longrightarrow> IS_VALID(16 word) y (e +\<^sub>p int k) \<and> IS_VALID(16 word) y (d +\<^sub>p int k)"
     and us: "unat (huft_used_'' y) = u" "u + tb Nmax 15 m0 \<le> 0x3FFF" and pv: "pool_valid y"
@@ -297,7 +297,7 @@ lemma zero_build:
   assumes ls: "ls = map (\<lambda>i. aview (ll_'' y) (unat b + i)) [0..<unat n]"
     and n: "1 \<le> unat n" "unat b + unat n \<le> 316" "unat n \<le> 288"
     and z: "\<forall>x \<in> set ls. x = 0"
-    and m: "huft_m_'' y = of_nat m0" "1 \<le> m0" "m0 \<le> 16"
+    and m: "huft_m_'' y = of_nat m0" "1 \<le> m0" "m0 \<le> 9"
     and sy: "\<forall>k. unat sa + k < unat n \<longrightarrow> IS_VALID(16 word) y (e +\<^sub>p int k) \<and> IS_VALID(16 word) y (d +\<^sub>p int k)"
     and us: "unat (huft_used_'' y) = u" "u + 3 \<le> 0x3FFF" and pv: "pool_valid y"
   shows "huft_build' b n sa d e \<bullet> y \<lbrace>\<lambda>r t. (r = Result 0 \<and> huft_m_'' t = 1 \<and> hbe t = hbe y \<and>
@@ -807,7 +807,7 @@ proof -
     using dt by (simp add: y1_def)
   have n: "1 \<le> unat nd" "unat nl + unat nd \<le> 316" "unat nd \<le> 288"
     using nd by simp_all
-  have m: "huft_m_'' y1 = of_nat 6" "1 \<le> (6::nat)" "(6::nat) \<le> 16"
+  have m: "huft_m_'' y1 = of_nat 6" "1 \<le> (6::nat)" "(6::nat) \<le> 9"
     by (simp_all add: y1_def dbits_def)
   have ct1: "ctabs_ok y1"
     using ct by (simp add: y1_def)
@@ -961,7 +961,7 @@ proof -
     using nl by simp_all
   have nz: "\<exists>x \<in> set lt. x \<noteq> 0"
     by (rule inflate_codes_nz[OF sp])
-  have m: "huft_m_'' y1 = of_nat 9" "1 \<le> (9::nat)" "(9::nat) \<le> 16"
+  have m: "huft_m_'' y1 = of_nat 9" "1 \<le> (9::nat)" "(9::nat) \<le> 9"
     by (simp_all add: y1_def lbits_def)
   have mm: "8 \<le> (9::nat) \<or> length lt < 2 ^ Suc 9"
     by simp
@@ -1191,7 +1191,7 @@ proof (cases rule: inflate_dynamic_SomeE)
                         using 1(8) .
                       have nz: "\<exists>x \<in> set (bl_lens cl). x \<noteq> 0"
                         by (rule read_lens_nz[OF rl]) simp
-                      have m: "huft_m_'' y1 = of_nat 7" "1 \<le> (7::nat)" "(7::nat) \<le> 16"
+                      have m: "huft_m_'' y1 = of_nat 7" "1 \<le> (7::nat)" "(7::nat) \<le> 9"
                         by (simp_all add: y1_def)
                       have mm: "8 \<le> (7::nat) \<or> length (bl_lens cl) < 2 ^ Suc 7"
                         by simp

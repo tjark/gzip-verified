@@ -1,6 +1,9 @@
 /* Test harness for gzip_core.c (not part of the verification).
-   harness c IN OUT [LEVEL]  raw-deflate IN into OUT (LEVEL 1..9, default 1)
-   harness d IN OUT          inflate raw-deflate IN into OUT
+   harness c IN OUT [LEVEL [NAME [STAMP]]]
+                             compress IN into the gzip file OUT (LEVEL 1..9,
+                             default 1; file name NAME, "-" or none for no
+                             name; time stamp STAMP, default 0)
+   harness d IN OUT          decompress the gzip file IN into OUT
    harness r IN [LEVEL]      round trip IN, exit status 0 iff identical  */
 
 #include <stdio.h>
@@ -10,11 +13,14 @@
 
 static struct gz_work w;
 
-static void deflate (const char *lev, unsigned char *in, unsigned long n,
-                     unsigned char *out, unsigned long cap)
+static void do_zip (const char *lev, unsigned char *in, unsigned long n,
+                     unsigned char *out, unsigned long cap,
+                     const char *name, const char *stamp)
 {
   level = lev ? atoi (lev) : 1;
-  zip (in, n, out, cap, &w);
+  zip (in, n, out, cap, &w,
+       name && strcmp (name, "-") ? (const unsigned char *) name : NULL,
+       stamp ? strtoul (stamp, NULL, 10) : 0);
 }
 static void alloc_work (void)
 {
@@ -24,6 +30,7 @@ static void alloc_work (void)
   w.window = malloc (2 * WSIZE);
   w.prev = malloc ((1L << BITS) * sizeof (unsigned short));
   w.huft_pool = malloc (HUFT_POOL * sizeof (struct huft));
+  w.hdr = malloc (HDR_SIZE);
 }
 
 static unsigned char *slurp (const char *name, unsigned long *n)
@@ -56,10 +63,11 @@ int main (int argc, char **argv)
   if (argc < 3) return 2;
   alloc_work ();
   in = slurp (argv[2], &n);
-  cap = 2 * n + 1024;
+  cap = 2 * n + 4096;
   out = malloc (cap);
   if (argv[1][0] == 'c') {
-    deflate (argc > 4 ? argv[4] : NULL, in, n, out, cap);
+    do_zip (argc > 4 ? argv[4] : NULL, in, n, out, cap,
+             argc > 5 ? argv[5] : NULL, argc > 6 ? argv[6] : NULL);
     if (gz_dst_overflow) return 3;
     spit (argv[3], out, gz_dst_len);
   } else if (argv[1][0] == 'd') {
@@ -70,7 +78,7 @@ int main (int argc, char **argv)
     spit (argv[3], out, gz_dst_len);
   } else {
     unsigned long m;
-    deflate (argc > 3 ? argv[3] : NULL, in, n, out, cap);
+    do_zip (argc > 3 ? argv[3] : NULL, in, n, out, cap, NULL, NULL);
     if (gz_dst_overflow) return 3;
     m = gz_dst_len;
     back = malloc (n + 1);

@@ -1,8 +1,11 @@
 # Tests of gzip_core.c
 
-These tests run `gzip_core.c` ([`../code/gzip_core.c`](../code/gzip_core.c), the DEFLATE
+These tests run `gzip_core.c` ([`../code/gzip_core.c`](../code/gzip_core.c), the
 compressor and decompressor extracted from GNU Gzip) as ordinary C code. They
 are not part of the Isabelle verification.
+
+`gzip_core.c` is linked with gnulib's slice-by-8 CRC-32
+([`../code/crc.c`](../code/crc.c)), as Gzip is.
 
 Requirements: a C99 compiler (`cc`), the system `gzip`, and Python 3 (for
 `gzip_suite.py`).
@@ -14,18 +17,16 @@ A small command-line driver around the interface in
 
 | Command | Effect |
 |---|---|
-| `harness c IN OUT [LEVEL]` | compress `IN` into raw DEFLATE data `OUT` (`LEVEL` 1..9, default 1) |
-| `harness d IN OUT` | decompress raw DEFLATE data `IN` into `OUT` |
+| `harness c IN OUT [LEVEL [NAME [STAMP]]]` | compress `IN` into the gzip file `OUT` (`LEVEL` 1..9, default 1; stored file name `NAME`, `-` or none for no name; time stamp `STAMP`, default 0) |
+| `harness d IN OUT` | decompress the gzip file `IN` into `OUT` |
 | `harness r IN [LEVEL]` | round trip `IN`; exit status 0 iff the data comes back unchanged |
 
-"Raw" means without the Gzip header and trailer: exactly the bytes that Gzip
-writes between the 10-byte header and the 8-byte trailer. The decompressor
-exits with status 3 on invalid data.
+The decompressor exits with status 3 on invalid input.
 
 The other two tests build the harness themselves; to build it by hand:
 
 ```sh
-cc -std=c99 -O2 -o harness harness.c ../code/gzip_core.c
+cc -std=c99 -O2 -o harness harness.c ../code/gzip_core.c ../code/crc.c
 ```
 
 ## run_tests.sh
@@ -39,8 +40,8 @@ sh run_tests.sh WORKDIR
 `WORKDIR` must contain the inputs, named `in.*` (for example `in.text`,
 `in.random`). For every input and every level 1..9 the script checks that
 
-1. `gzip_core.c`'s compressed output equals the DEFLATE data of
-   `gzip -LEVEL -n`, byte for byte,
+1. `gzip_core.c`'s compressed output equals the output of `gzip -LEVEL -n`,
+   byte for byte,
 2. `gzip_core.c` decompresses Gzip's output back to the input, and
 3. the round trip through `gzip_core.c` alone gives back the input.
 
@@ -61,14 +62,21 @@ python3 -I gzip_suite.py [WORKDIR]
 | `reference` | byte-exact Gzip output for `''`, `a`, `b`, `c`, `yyy` and `zzzzzzzzzzz` at the default level 6, and decompression |
 | `hufts` | a stream that once crashed Gzip and the stream of Gzip bug 33501 are rejected as invalid |
 | `mixed` | the test's 71 input sizes (0..64, 32831..32833, 131071..131073) at levels 1..9: output equals the system Gzip's, and decompression gives back the input |
-| `unzip-valid` | the DEFLATE data inside the test's .zip file decompresses to the expected text |
-| `trailing-nul` | the DEFLATE data of `echo 0 \| gzip` etc. decompresses correctly, also when followed by Gzip's trailer and the test's extra bytes |
+| `unzip-valid` | the DEFLATE data inside the test's .zip file, put into a gzip member, decompresses to the expected text |
+| `trailing-nul` | the output of `echo 0 \| gzip` etc. decompresses correctly, also when followed by the test's extra bytes |
+
+Two tests of the gzip format are not taken from Gzip's suite: `zip` stores a
+file name and time stamp exactly as `gzip` does for a file, and `unzip`
+handles the optional header fields (extra field, name, comment, header CRC)
+and rejects damaged headers and trailers, in agreement with the system
+`gzip -dc`.
 
 All test data (strings, sizes and streams) is read from
 [`gzip-tests/`](gzip-tests/), which holds unchanged copies of these five Gzip
 test scripts and of `hufts-segv.gz`. The parts of the scripts that test the
 Gzip file format or the command line (exit codes, error messages, `gzip -f` on
-uncompressed data in `mixed`) do not apply to `gzip_core.c` and are skipped.
+uncompressed data in `mixed`) and concatenated members do not apply to
+`gzip_core.c` and are skipped.
 
 Each test runs four times: built with `-O2`, and with AddressSanitizer and
 UndefinedBehaviorSanitizer, each without and with `-DUNALIGNED_OK` (the two
@@ -88,7 +96,7 @@ testing to check that the tests would notice a wrong change.
   results and compares them with `gzip_core.c`:
 
   ```sh
-  cc -std=c99 -O2 -o batch difftest/batch.c ../code/gzip_core.c
+  cc -std=c99 -O2 -o batch difftest/batch.c ../code/gzip_core.c ../code/crc.c
   python3 -I difftest/difftest.py run ./batch OUTDIR file:1000 mutate:1000 stream:1000
   ```
 
@@ -101,11 +109,11 @@ testing to check that the tests would notice a wrong change.
 - `mutate.py` builds mutants of `gzip_core.c` and reruns a saved file of
   requests against each one.
 
-Rules for decompression: if Gzip succeeds (possibly with a CRC, length or
-trailing-garbage message), `gzip_core.c` must produce the same bytes; if Gzip
-reports "format violated", `gzip_core.c` must return an error; if Gzip reports
-"unexpected end of file", only crashes count (change T7). Any hang is a
-failure, since `gzip_error` is unreachable.
+Rules for decompression: if Gzip succeeds (possibly with a trailing-garbage
+message), `gzip_core.c` must produce the same bytes; if Gzip reports "format
+violated" or a CRC or length error, `gzip_core.c` must return an error; if
+Gzip reports "unexpected end of file", only crashes count (change T7). Any
+hang is a failure, since `gzip_error` is unreachable.
 
 ## Caveats
 
@@ -114,8 +122,8 @@ failure, since `gzip_error` is unreachable.
   1.13 does not differ from 1.15 in the compressor or decompressor; on amd64
   it is built with `-DUNALIGNED_OK`, which selects the other variant of
   `longest_match`. Both variants give the same output.)
-- On truncated input, `gzip_core.c` supplies zero bytes where Gzip would read
-  its trailer (see change T7 in the header of `gzip_core.c`). On some truncated
+- On truncated input, `gzip_core.c` supplies zero bytes where Gzip reports a
+  read error (see change T7 in the header of `gzip_core.c`). On some truncated
   streams the decompressor then loops forever, so run such inputs with a
   timeout.
 - `harness.c` allocates the decompressor's window without initialising it

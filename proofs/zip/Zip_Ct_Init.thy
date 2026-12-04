@@ -15,7 +15,7 @@ lemma upt30': "[0..<30] = ([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15
 definition bl_extra :: "nat list" where
   "bl_extra = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 3, 7]"
 
-context gzip_core_global_addresses
+context gzip_all_global_addresses
 begin
 
 text \<open>
@@ -176,7 +176,7 @@ qed
 lemma len_code_258: "len_code 258 = 28"
   by eval
 
-context gzip_core_global_addresses
+context gzip_all_global_addresses
 begin
 
 lemma lc_inner:
@@ -552,7 +552,7 @@ proof -
     by simp
 qed
 
-context gzip_core_global_addresses
+context gzip_all_global_addresses
 begin
 
 lemma dc_inner1:
@@ -969,7 +969,7 @@ qed
 lemma sint_256_shr7: "sint (word_of_int 256 >> 7 :: 32 signed word) = 2"
   by eval
 
-context gzip_core_global_addresses
+context gzip_all_global_addresses
 begin
 
 lemma xd7:

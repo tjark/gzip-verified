@@ -102,7 +102,9 @@ def test_mutant(job):
         f.write(desc + '\n')
     exe = os.path.join(d, 'batch')
     b = subprocess.run(['cc', '-std=c99', '-O1', '-w', '-I', os.path.join(HERE, '..', '..', 'code'),
-                        '-o', exe, os.path.join(HERE, 'batch.c'), os.path.join(d, 'gzip_core.c')],
+                        '-o', exe, os.path.join(HERE, 'batch.c'),
+                        os.path.join(d, 'gzip_core.c'),
+                        os.path.join(HERE, '..', '..', 'code', 'crc.c')],
                        capture_output=True)
     if b.returncode != 0:
         return k, 'invalid', desc, ''

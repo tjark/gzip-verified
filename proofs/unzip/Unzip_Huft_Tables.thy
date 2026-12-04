@@ -4,7 +4,7 @@ begin
 
 section \<open>\<open>huft_tables\<close>: creating the tables for a code\<close>
 
-context gzip_core_global_addresses
+context gzip_all_global_addresses
 begin
 
 subsection \<open>The size of a new table\<close>

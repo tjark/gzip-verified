@@ -2,7 +2,7 @@ theory Zip_Deflate_Fast_Body
   imports Zip_Longest_Match
 begin
 
-context gzip_core_global_addresses
+context zip_pre
 begin
 
 section \<open>\<open>deflate_fast\<close>\<close>
@@ -89,7 +89,7 @@ qed
 lemma upd_h_ucast: "upd_h 0 a = UCAST(8 \<rightarrow> 32) a"
   by (rule bit_word_eqI) (auto simp: bit_upd_h bit_simps dest: bit_imp_le_length)
 
-context gzip_core_global_addresses
+context zip_pre
 begin
 
 section \<open>The hash chains\<close>
@@ -233,10 +233,39 @@ definition in_win :: "lifted_globals \<Rightarrow> 8 word ptr \<Rightarrow> bool
 definition in_prev :: "lifted_globals \<Rightarrow> 16 word ptr \<Rightarrow> bool" where
   "in_prev y p \<longleftrightarrow> (\<exists>j < 65536. p = prev_'' y +\<^sub>p int j)"
 
-definition lz_erase :: "lifted_globals \<Rightarrow> lifted_globals" where
-  "lz_erase y = (fr_erase y)\<lparr>heap_w8 := (\<lambda>p. if in_win y p then 0 else heap_w8 y p),
+definition lzx_erase :: "lifted_globals \<Rightarrow> lifted_globals" where
+  "lzx_erase y = (fr_erase y)\<lparr>heap_w8 := (\<lambda>p. if in_win y p then 0 else heap_w8 y p),
      heap_w16 := (\<lambda>p. if in_prev y p then 0 else heap_w16 y p),
      strstart_'' := 0, block_start_'' := 0, match_start_'' := 0, ins_h_'' := 0\<rparr>"
+
+text \<open>Unlike \<^const>\<open>lzx_erase\<close>, \<open>lz_erase\<close> keeps the CRC and \<open>bytes_in\<close>: only \<open>fill_window\<close> changes them.\<close>
+
+definition lz_erase :: "lifted_globals \<Rightarrow> lifted_globals" where
+  "lz_erase y = (lzx_erase y)\<lparr>crc_'' := crc_'' y, bytes_in_'' := bytes_in_'' y\<rparr>"
+
+lemma lz_lzx_iff:
+  "lz_erase t = lz_erase s \<longleftrightarrow> lzx_erase t = lzx_erase s \<and> crc_'' t = crc_'' s \<and> bytes_in_'' t = bytes_in_'' s"
+proof
+  have x: "lzx_erase y = (lz_erase y)\<lparr>crc_'' := 0, bytes_in_'' := 0\<rparr>" for y
+    by (simp add: lz_erase_def lzx_erase_def fr_erase_def)
+  assume e: "lz_erase t = lz_erase s"
+  have c: "crc_'' t = crc_'' s" "bytes_in_'' t = bytes_in_'' s"
+    using arg_cong[OF e, of crc_''] arg_cong[OF e, of bytes_in_''] by (simp_all add: lz_erase_def)
+  have "lzx_erase t = lzx_erase s"
+    by (subst (1 2) x) (simp only: e)
+  then show "lzx_erase t = lzx_erase s \<and> crc_'' t = crc_'' s \<and> bytes_in_'' t = bytes_in_'' s"
+    using c by simp
+next
+  assume "lzx_erase t = lzx_erase s \<and> crc_'' t = crc_'' s \<and> bytes_in_'' t = bytes_in_'' s"
+  then show "lz_erase t = lz_erase s"
+    unfolding lz_erase_def by simp
+qed
+
+lemma lz_lzx: "lz_erase t = lz_erase s \<Longrightarrow> lzx_erase t = lzx_erase s"
+  by (simp add: lz_lzx_iff)
+
+lemma lz_erase_crc: "lz_erase t = lz_erase s \<Longrightarrow> crc_'' t = crc_'' s \<and> bytes_in_'' t = bytes_in_'' s"
+  by (simp add: lz_lzx_iff)
 
 text \<open>Memory layout of the compressor: the buffers are valid and pairwise disjoint.\<close>
 
@@ -255,8 +284,8 @@ definition mem_inv :: "byte list \<Rightarrow> lifted_globals \<Rightarrow> bool
      omem_ok s \<and> buf_mem s \<and> length inp < 2 ^ 59"
 
 
-lemma lz_erase_sel:
-  assumes "lz_erase t = lz_erase s"
+lemma lzx_erase_sel:
+  assumes "lzx_erase t = lzx_erase s"
   shows "window_'' t = window_'' s" "prev_'' t = prev_'' s" "src_'' t = src_'' s" "src_len_'' t = src_len_'' s"
     "inbuf_'' t = inbuf_'' s" "d_buf_'' t = d_buf_'' s" "outbuf_'' t = outbuf_'' s" "dst_'' t = dst_'' s"
     "dst_cap_'' t = dst_cap_'' s" "outcnt_'' t = outcnt_'' s" "gz_dst_len_'' t = gz_dst_len_'' s"
@@ -271,17 +300,17 @@ lemma lz_erase_sel:
     "heap_w32 t = heap_w32 s" "IS_VALID(32 word) t = IS_VALID(32 word) s"
 proof -
   show "heap_w32 t = heap_w32 s"
-    using arg_cong[OF assms, of heap_w32] by (simp add: lz_erase_def fr_erase_def)
+    using arg_cong[OF assms, of heap_w32] by (simp add: lzx_erase_def fr_erase_def)
   show "IS_VALID(32 word) t = IS_VALID(32 word) s"
-    using arg_cong[OF assms, of "\<lambda>y. IS_VALID(32 word) y"] by (simp add: lz_erase_def fr_erase_def)
+    using arg_cong[OF assms, of "\<lambda>y. IS_VALID(32 word) y"] by (simp add: lzx_erase_def fr_erase_def)
   let ?f = "\<lambda>y. (window_'' y, prev_'' y, src_'' y, src_len_'' y, inbuf_'' y, d_buf_'' y, outbuf_'' y, dst_'' y, dst_cap_'' y,
      outcnt_'' y, gz_dst_len_'' y, gz_dst_overflow_'' y, bi_buf_'' y, bi_valid_'' y, compressed_len_'' y, trees_'' y,
      descs_'' y, length_code_'' y, dist_code_'' y, base_length_'' y, base_dist_'' y, last_lit_'' y, last_dist_'' y,
      last_flags_'' y, flags_'' y, flag_bit_'' y, flag_buf_'' y, prev_length_'' y)"
-  have "?f (lz_erase t) = ?f (lz_erase s)"
+  have "?f (lzx_erase t) = ?f (lzx_erase s)"
     using assms by simp
   then have q: "?f t = ?f s"
-    by (simp add: lz_erase_def fr_erase_def)
+    by (simp add: lzx_erase_def fr_erase_def)
   then show "window_'' t = window_'' s" "prev_'' t = prev_'' s" "src_'' t = src_'' s" "src_len_'' t = src_len_'' s"
     "inbuf_'' t = inbuf_'' s" "d_buf_'' t = d_buf_'' s" "outbuf_'' t = outbuf_'' s" "dst_'' t = dst_'' s"
     "dst_cap_'' t = dst_cap_'' s" "outcnt_'' t = outcnt_'' s" "gz_dst_len_'' t = gz_dst_len_'' s"
@@ -292,20 +321,22 @@ proof -
     "last_flags_'' t = last_flags_'' s" "flags_'' t = flags_'' s" "flag_bit_'' t = flag_bit_'' s"
     "flag_buf_'' t = flag_buf_'' s" "prev_length_'' t = prev_length_'' s"
     by simp_all
-  have v: "(\<lambda>p. IS_VALID(8 word) (lz_erase t) p) = (\<lambda>p. IS_VALID(8 word) (lz_erase s) p)"
-    "(\<lambda>p. IS_VALID(16 word) (lz_erase t) p) = (\<lambda>p. IS_VALID(16 word) (lz_erase s) p)"
+  have v: "(\<lambda>p. IS_VALID(8 word) (lzx_erase t) p) = (\<lambda>p. IS_VALID(8 word) (lzx_erase s) p)"
+    "(\<lambda>p. IS_VALID(16 word) (lzx_erase t) p) = (\<lambda>p. IS_VALID(16 word) (lzx_erase s) p)"
     using assms by simp_all
   then show "\<And>p. IS_VALID(8 word) t p = IS_VALID(8 word) s p" "\<And>p. IS_VALID(16 word) t p = IS_VALID(16 word) s p"
-    by (simp_all add: lz_erase_def fr_erase_def fun_eq_iff)
-  have h: "heap_w8 (lz_erase t) = heap_w8 (lz_erase s)" "heap_w16 (lz_erase t) = heap_w16 (lz_erase s)"
+    by (simp_all add: lzx_erase_def fr_erase_def fun_eq_iff)
+  have h: "heap_w8 (lzx_erase t) = heap_w8 (lzx_erase s)" "heap_w16 (lzx_erase t) = heap_w16 (lzx_erase s)"
     using assms by simp_all
   have iw: "in_win t = in_win s" "in_prev t = in_prev s"
     using q by (simp_all add: in_win_def in_prev_def fun_eq_iff)
   show "\<And>p. \<not> in_win s p \<Longrightarrow> heap_w8 t p = heap_w8 s p"
-    using h(1) iw(1) by (simp add: lz_erase_def fr_erase_def fun_eq_iff) metis
+    using h(1) iw(1) by (simp add: lzx_erase_def fr_erase_def fun_eq_iff) metis
   show "\<And>p. \<not> in_prev s p \<Longrightarrow> heap_w16 t p = heap_w16 s p"
-    using h(2) iw(2) by (simp add: lz_erase_def fr_erase_def fun_eq_iff) metis
+    using h(2) iw(2) by (simp add: lzx_erase_def fr_erase_def fun_eq_iff) metis
 qed
+
+lemmas lz_erase_sel = lzx_erase_sel[OF lz_lzx]
 
 
 lemma tok_local:
@@ -415,33 +446,34 @@ lemma bw_ok_local:
     and h2: "\<forall>j < unat (dst_cap_'' s). heap_w8 t (dst_'' s +\<^sub>p int j) = heap_w8 s (dst_'' s +\<^sub>p int j)"
   shows "bw_ok B t"
 proof -
-  obtain ob where ob: "ob_ok ob s" and B: "B = bytes_bits ob @ pend s"
+  obtain ob0 where ob: "ob_ok (pre @ ob0) s" and B: "B = bytes_bits ob0 @ pend s"
     and r: "0 \<le> sint (bi_valid_'' s)" "sint (bi_valid_'' s) \<le> 16" "\<forall>n. nat (sint (bi_valid_'' s)) \<le> n \<longrightarrow> \<not> bit (bi_buf_'' s) n"
     using bw unfolding bw_ok_def by blast
+  define ob where "ob = pre @ ob0"
   have o1: "unat (outcnt_'' s) \<le> 32768" "unat (outcnt_'' s) \<le> length ob" "unat (gz_dst_len_'' s) \<le> unat (dst_cap_'' s)"
     "\<forall>j < unat (outcnt_'' s). heap_w8 s (outbuf_'' s +\<^sub>p int j) = ob ! (length ob - unat (outcnt_'' s) + j)"
     "gz_dst_overflow_'' s = 0 \<longrightarrow> unat (gz_dst_len_'' s) = length ob - unat (outcnt_'' s) \<and>
         (\<forall>j < length ob - unat (outcnt_'' s). heap_w8 s (dst_'' s +\<^sub>p int j) = ob ! j)"
     "unat (outcnt_'' s) < 32768"
     "gz_dst_overflow_'' s \<noteq> 0 \<longrightarrow> unat (dst_cap_'' s) < length ob - unat (outcnt_'' s)"
-    using ob unfolding ob_ok_def obr_def by simp_all
+    using ob unfolding ob_ok_def obr_def ob_def[symmetric] by simp_all
   have obt: "ob_ok ob t"
     unfolding ob_ok_def obr_def q using o1 h1 h2 by (timed 60 \<open>auto\<close>)
   have pe: "pend t = pend s"
     unfolding pend_def q ..
-  have ex: "\<exists>ob'. ob_ok ob' t \<and> B = bytes_bits ob' @ pend t"
-    using obt B unfolding pe by blast
+  have ex: "\<exists>ob'. ob_ok (pre @ ob') t \<and> B = bytes_bits ob' @ pend t"
+    using obt B unfolding pe ob_def by blast
   show ?thesis
     unfolding bw_ok_def q using ex r by simp
 qed
 
-lemma lz_frame:
-  assumes e: "lz_erase t = lz_erase s" and m: "mem_inv inp s"
+lemma lzx_frame:
+  assumes e: "lzx_erase t = lzx_erase s" and m: "mem_inv inp s"
   shows "mem_inv inp t" "blk_st s \<Longrightarrow> blk_st t" "blk_st s \<Longrightarrow> cur_toks t = cur_toks s"
     "bw_ok B s \<Longrightarrow> bw_ok B t" "compressed_len_'' t = compressed_len_'' s"
     "prev_length_'' t = prev_length_'' s"
 proof -
-  note sel = lz_erase_sel[OF e]
+  note sel = lzx_erase_sel[OF e]
   have mi: "\<forall>j < 65536. \<not> in_buf (src_'' s) (length inp) (window_'' s +\<^sub>p int j)"
     "\<forall>j < 65536. \<not> in_buf (outbuf_'' s) 32768 (window_'' s +\<^sub>p int j) \<and>
         \<not> in_buf (dst_'' s) (unat (dst_cap_'' s)) (window_'' s +\<^sub>p int j) \<and>
@@ -469,7 +501,7 @@ proof -
       by (rule sel(32))
   qed
   have ol0: "opt_len_'' t = opt_len_'' s" "static_len_'' t = static_len_'' s"
-    using arg_cong[OF e, of opt_len_''] arg_cong[OF e, of static_len_''] by (simp_all add: lz_erase_def fr_erase_def)
+    using arg_cong[OF e, of opt_len_''] arg_cong[OF e, of static_len_''] by (simp_all add: lzx_erase_def fr_erase_def)
   show "blk_st s \<Longrightarrow> blk_st t" "blk_st s \<Longrightarrow> cur_toks t = cur_toks s"
     using blk_st_local[of s t, OF _ sel(27,5,6,22,23,24,25,26,16,17,18,19,20,21,7,8,9,29,30) h_in h_d sel(33,34) ol0] by simp_all
   show "bw_ok B s \<Longrightarrow> bw_ok B t"
@@ -489,6 +521,8 @@ proof -
   qed
 qed
 
+lemmas lz_frame = lzx_frame[OF lz_lzx]
+
 
 section \<open>The invariant of \<open>deflate_fast\<close>\<close>
 
@@ -500,7 +534,7 @@ definition win_inv :: "byte list \<Rightarrow> nat \<Rightarrow> lifted_globals 
     unat (src_pos_'' s) = off + unat (strstart_'' s) + unat (lookahead_'' s) \<and> unat (src_pos_'' s) \<le> length inp \<and>
     (\<forall>i < unat (strstart_'' s) + unat (lookahead_'' s). wb s i = inp ! (off + i)) \<and>
     (eofile_'' s = 0 \<or> (eofile_'' s = 1 \<and> unat (src_pos_'' s) = length inp \<and>
-       unat (strstart_'' s) + unat (lookahead_'' s) + 2 \<le> 65536))"
+       unat (strstart_'' s) + unat (lookahead_'' s) + 2 \<le> 65536)) \<and> rd_ok inp s"
 
 definition hash_inv :: "nat set \<Rightarrow> lifted_globals \<Rightarrow> bool" where
   "hash_inv I s \<longleftrightarrow> ins_ok s I (unat (strstart_'' s)) (epad s) \<and>
@@ -634,13 +668,13 @@ lemma dfi0_def:
 definition fmeas :: "byte list \<Rightarrow> lifted_globals \<Rightarrow> nat" where
   "fmeas inp s = 2 * (length inp - unat (src_pos_'' s)) + (if eofile_'' s = 0 then 1 else 0)"
 
-lemma lz_erase_eqI:
+lemma lzx_erase_eqI:
   assumes "window_'' t = window_'' s" "prev_'' t = prev_'' s"
     "\<And>p. \<not> in_win s p \<Longrightarrow> heap_w8 t p = heap_w8 s p" "\<And>p. \<not> in_prev s p \<Longrightarrow> heap_w16 t p = heap_w16 s p"
     "(fr_erase t)\<lparr>heap_w8 := heap_w8 s, heap_w16 := heap_w16 s, strstart_'' := 0, block_start_'' := 0,
        match_start_'' := 0, ins_h_'' := 0\<rparr> =
      (fr_erase s)\<lparr>heap_w8 := heap_w8 s, heap_w16 := heap_w16 s, strstart_'' := 0, block_start_'' := 0, match_start_'' := 0, ins_h_'' := 0\<rparr>"
-  shows "lz_erase t = lz_erase s"
+  shows "lzx_erase t = lzx_erase s"
 proof -
   have iw: "in_win t = in_win s" "in_prev t = in_prev s"
     using assms(1,2) by (simp_all add: in_win_def in_prev_def fun_eq_iff)
@@ -648,26 +682,36 @@ proof -
     using assms(3) iw by (auto simp: fun_eq_iff)
   have h16: "(\<lambda>p. if in_prev t p then 0 else heap_w16 t p) = (\<lambda>p. if in_prev s p then 0 else heap_w16 s p)"
     using assms(4) iw by (auto simp: fun_eq_iff)
-  have "lz_erase t = ((fr_erase t)\<lparr>heap_w8 := heap_w8 s, heap_w16 := heap_w16 s, strstart_'' := 0, block_start_'' := 0,
+  have "lzx_erase t = ((fr_erase t)\<lparr>heap_w8 := heap_w8 s, heap_w16 := heap_w16 s, strstart_'' := 0, block_start_'' := 0,
        match_start_'' := 0, ins_h_'' := 0\<rparr>)\<lparr>heap_w8 := (\<lambda>p. if in_win s p then 0 else heap_w8 s p),
      heap_w16 := (\<lambda>p. if in_prev s p then 0 else heap_w16 s p)\<rparr>"
-    unfolding lz_erase_def h8[symmetric] h16[symmetric] by simp
-  also have "\<dots> = lz_erase s"
-    unfolding assms(5) lz_erase_def by simp
+    unfolding lzx_erase_def h8[symmetric] h16[symmetric] by simp
+  also have "\<dots> = lzx_erase s"
+    unfolding assms(5) lzx_erase_def by simp
   finally show ?thesis .
 qed
 
-lemma lz_erase_fr:
+lemma lz_erase_eqI:
+  assumes "window_'' t = window_'' s" "prev_'' t = prev_'' s"
+    "\<And>p. \<not> in_win s p \<Longrightarrow> heap_w8 t p = heap_w8 s p" "\<And>p. \<not> in_prev s p \<Longrightarrow> heap_w16 t p = heap_w16 s p"
+    "(fr_erase t)\<lparr>heap_w8 := heap_w8 s, heap_w16 := heap_w16 s, strstart_'' := 0, block_start_'' := 0,
+       match_start_'' := 0, ins_h_'' := 0\<rparr> =
+     (fr_erase s)\<lparr>heap_w8 := heap_w8 s, heap_w16 := heap_w16 s, strstart_'' := 0, block_start_'' := 0, match_start_'' := 0, ins_h_'' := 0\<rparr>"
+    "crc_'' t = crc_'' s" "bytes_in_'' t = bytes_in_'' s"
+  shows "lz_erase t = lz_erase s"
+  unfolding lz_lzx_iff using lzx_erase_eqI[OF assms(1-5)] assms(6,7) by blast
+
+lemma lzx_erase_fr:
   assumes "fr_erase t = fr_erase u" "window_'' t = window_'' u" "prev_'' t = prev_'' u"
     "\<And>p. \<not> in_win u p \<Longrightarrow> heap_w8 t p = heap_w8 u p" "heap_w16 t = heap_w16 u"
-  shows "lz_erase t = lz_erase u"
+  shows "lzx_erase t = lzx_erase u"
 proof -
   have iw: "in_win t = in_win u" "in_prev t = in_prev u"
     using assms(2,3) by (simp_all add: in_win_def in_prev_def fun_eq_iff)
   have h8: "(\<lambda>p. if in_win u p then 0 else heap_w8 t p) = (\<lambda>p. if in_win u p then 0 else heap_w8 u p)"
     using assms(4) by (auto simp: fun_eq_iff)
   show ?thesis
-    unfolding lz_erase_def assms(1) iw assms(5) h8 ..
+    unfolding lzx_erase_def assms(1) iw assms(5) h8 ..
 qed
 
 lemma sint_sub_32768:
@@ -747,6 +791,8 @@ proof -
        match_start_'' := 0, ins_h_'' := 0\<rparr> =
      (fr_erase s)\<lparr>heap_w8 := heap_w8 s, heap_w16 := heap_w16 s, strstart_'' := 0, block_start_'' := 0, match_start_'' := 0, ins_h_'' := 0\<rparr>"
       unfolding ueq fr_erase_def by simp
+    show "crc_'' u = crc_'' s" "bytes_in_'' u = bytes_in_'' s"
+      unfolding ueq by simp_all
   qed
 qed
 
@@ -760,7 +806,7 @@ lemma fr_facts:
     "eofile_'' t = (if k = 0 then 1 else 0)" "strstart_'' t = strstart_'' u" "block_start_'' t = block_start_'' u"
     "ins_h_'' t = ins_h_'' u" "\<forall>j < k. wb t (B + j) = inp ! (unat (src_pos_'' u) + j)"
     "k = 0 \<Longrightarrow> wb t B = 0 \<and> wb t (B + 1) = 0" "\<forall>i < B. wb t i = wb u i" "\<forall>i. pv t i = pv u i"
-    "lz_erase t = lz_erase u"
+    "lzx_erase t = lzx_erase u"
 proof -
   have fe: "fr_erase t = fr_erase u"
     using fp unfolding fr_post_def by blast
@@ -804,8 +850,8 @@ proof -
   qed
   show "\<forall>i. pv t i = pv u i"
     unfolding pv_def sel by simp
-  show "lz_erase t = lz_erase u"
-  proof (rule lz_erase_fr[OF fe])
+  show "lzx_erase t = lzx_erase u"
+  proof (rule lzx_erase_fr[OF fe])
     show "window_'' t = window_'' u" "prev_'' t = prev_'' u" "heap_w16 t = heap_w16 u"
       using sel by simp_all
     show "\<And>p. \<not> in_win u p \<Longrightarrow> heap_w8 t p = heap_w8 u p"
@@ -900,7 +946,9 @@ proof -
       then show "wb u i = inp ! (off + 32768 + i)"
         using F(7) wi(4) by (simp add: add.commute add.left_commute)
     qed
-    then show ?thesis
+    moreover have "rd_ok inp u"
+      using rd_ok_slid[OF sl, of inp] w unfolding win_inv_def by simp
+    ultimately show ?thesis
       unfolding win_inv_def Su F(2,3,4) using wi e0 S32 unfolding L_def by simp
   qed
   have hu: "ins_ok u ((\<lambda>x. x - 32768) ` {x \<in> I. 32768 < x}) (unat (strstart_'' u)) (epad u)"
@@ -977,7 +1025,7 @@ proof -
   note F = F0[unfolded ke be, folded sp_def]
   have ep: "epad u = S + L"
     unfolding epad_def S_def L_def using e0 by simp
-  note lzf = lz_frame[OF F(11) m]
+  note lzf = lzx_frame[OF F(11) m]
   have St: "unat (strstart_'' t) = S" and Lt: "unat (lookahead_'' t) = L + k"
     using F(2,4) unfolding S_def L_def by simp_all
   show "ins_h_'' t = ins_h_'' u" "strstart_'' t = strstart_'' u" "unat (lookahead_'' u) \<le> unat (lookahead_'' t)"
@@ -1013,7 +1061,9 @@ proof -
       using F(1,3,8) k0 e2 St Lt unfolding S_def[symmetric] L_def[symmetric] sp_def[symmetric] by (cases "k = 0") simp_all
     have "S + L + k \<le> 65536" "sp + k \<le> length inp"
       using kb wi(3) unfolding k_def by simp_all
-    then show ?thesis
+    moreover have "rd_ok inp t"
+      using fp unfolding fr_post_def by blast
+    ultimately show ?thesis
       unfolding win_inv_def St Lt using a b[unfolded St Lt] F(1) wi(2) unfolding sp_def[symmetric] by (simp add: add.assoc)
   qed
   have ht: "ins_ok t I (unat (strstart_'' t)) (epad t)"
@@ -1205,11 +1255,12 @@ proof -
         and v16: "\<forall>j < 65536. IS_VALID(16 word) t (prev_'' t +\<^sub>p int j)"
         and dj: "\<forall>j < 65536. \<not> in_buf (src_'' t) (length inp) (window_'' t +\<^sub>p int j)"
         and sz: "unat (strstart_'' t) + unat (lookahead_'' t) \<le> 65536"
+        and rd: "rd_ok inp t" and il: "length inp < 2 ^ 59"
         using m w unfolding mem_inv_def win_inv_def by simp_all
       have bs: "- 2147450880 \<le> sint (block_start_'' t)" "sint (block_start_'' t) \<le> 2147516415"
         using tok_inv_bs[OF tk] sz by linarith+
       show ?thesis
-        apply (rule runs_to_weaken[OF fill_window'_correct[OF src v8 v16 dj sz la bs]])
+        apply (rule runs_to_weaken[OF fill_window'_correct[OF src v8 v16 dj sz la bs rd il]])
         subgoal premises q for r t2
         proof -
           have fp: "fw_post inp t t2" and r: "r = Result ()"
@@ -1247,7 +1298,7 @@ proof -
   have ep: "epad (ins_h_''_update f s) = epad s"
     by (simp add: epad_def)
   have "win_inv inp off (ins_h_''_update f s) = win_inv inp off s"
-    unfolding win_inv_def p by simp
+    unfolding win_inv_def p by (simp add: rd_ok_def)
   then have w2: "win_inv inp off (ins_h_''_update f s)"
     using w by simp
   have h2: "ins_ok (ins_h_''_update f s) I (unat (strstart_'' (ins_h_''_update f s))) (epad (ins_h_''_update f s))"
@@ -1328,7 +1379,7 @@ qed
 theorem lm_init'_correct:
   fixes s :: lifted_globals and pl :: int
   assumes m: "mem_inv inp s" and sp0: "src_pos_'' s = 0" and b: "blk_st s" and ct: "cur_toks s = []"
-    and o: "out_inv [] s" and pl: "1 \<le> pl" "pl \<le> 9"
+    and o: "out_inv [] s" and pl: "1 \<le> pl" "pl \<le> 9" and rd: "rd_ok inp s"
   shows "lm_init' pl \<bullet> s \<lbrace>\<lambda>r t. r = Result () \<and> (\<exists>off I. dfi0 inp off [] I t) \<and> ih t \<and>
     (262 \<le> unat (lookahead_'' t) \<or> eofile_'' t \<noteq> 0) \<and> last_lit_'' t = last_lit_'' s \<and> dstc t = dstc s\<rbrace>"
 proof -
@@ -1359,16 +1410,18 @@ proof -
         and wsz: "unat (0::32 word) + unat (0x10000 :: 32 word) \<le> 65536"
         and dj: "\<forall>j < 65536. \<not> in_buf (src_'' u1) (length inp) (window_'' u1 +\<^sub>p int j)"
         using m sp0 unfolding mem_inv_def u1_def bytes_at_def by simp_all
+      have rd1: "rd_ok inp u1" and il: "length inp < 2 ^ 59"
+        using rd m unfolding u1_def rd_ok_def mem_inv_def by simp_all
       define k where "k = min (unat (0x10000 :: 32 word)) (length inp - unat (src_pos_'' u1))"
       have kv: "k = min 65536 (length inp)"
         unfolding k_def u1_def using sp0 by simp
-      note RB = read_buf'_correct[OF src win wsz dj, folded k_def]
+      note RB = read_buf'_correct[OF src win wsz dj rd1 il, folded k_def]
       show ?thesis
         apply runs_to_vcg
         apply (fold u1_def)
         apply (rule runs_to_weaken[OF RB])
         apply (timed 20 \<open>clarsimp\<close>)
-        subgoal premises r for h8
+        subgoal premises r for h8 cv bv
         proof -
           have w8: "\<forall>j < k. h8 (window_'' s +\<^sub>p int j) = inp ! j"
             and f8: "\<forall>p. (\<forall>j < k. p \<noteq> window_'' s +\<^sub>p int j) \<longrightarrow> h8 p = heap_w8 s p"
@@ -1380,9 +1433,11 @@ proof -
           have ukl: "unat (word_of_nat k :: ulg) = k"
             using kN by (simp add: unat_of_nat_eq)
           define X where "X = (\<lambda>e lw. eofile_''_update (\<lambda>old. e) (lookahead_''_update (\<lambda>old. lw)
-            (u1\<lparr>heap_w8 := h8, src_pos_'' := src_pos_'' u1 + word_of_nat k\<rparr>)))"
-          have lzX: "lz_erase (X e lw) = lz_erase s" for e lw
-          proof (rule lz_erase_eqI)
+            (u1\<lparr>heap_w8 := h8, src_pos_'' := src_pos_'' u1 + word_of_nat k, crc_'' := cv, bytes_in_'' := bv\<rparr>)))"
+          have rdX: "rd_ok inp (X e lw)" for e lw
+            using r unfolding X_def rd_ok_def by simp
+          have lzX: "lzx_erase (X e lw) = lzx_erase s" for e lw
+          proof (rule lzx_erase_eqI)
             show "window_'' (X e lw) = window_'' s" "prev_'' (X e lw) = prev_'' s"
               unfolding X_def u1_def by simp_all
             show "heap_w8 (X e lw) p = heap_w8 s p" if a: "\<not> in_win s p" for p
@@ -1421,7 +1476,7 @@ proof -
           qed
           have dX: "dfi0 inp 0 [] {} (X e (word_of_nat k))" if e: "e = 0" for e
           proof -
-            note lzf = lz_frame[OF lzX m]
+            note lzf = lzx_frame[OF lzX m]
             have sel: "unat (strstart_'' (X e (word_of_nat k))) = 0" "unat (lookahead_'' (X e (word_of_nat k))) = k"
               "unat (src_pos_'' (X e (word_of_nat k))) = k" "eofile_'' (X e (word_of_nat k)) = e"
               "sint (block_start_'' (X e (word_of_nat k))) = 0"
@@ -1431,7 +1486,7 @@ proof -
             have pvX: "\<forall>i < 32768. pv (X e (word_of_nat k)) (32768 + i) = 0"
               unfolding X_def u1_def pv_def using hz by simp
             have wi: "win_inv inp 0 (X e (word_of_nat k))"
-              unfolding win_inv_def sel using wbX kN e by auto
+              unfolding win_inv_def sel using wbX kN e rdX by auto
             have io: "ins_ok (X e (word_of_nat k)) {} (unat (strstart_'' (X e (word_of_nat k)))) (epad (X e (word_of_nat k)))"
               unfolding ins_ok_def using pvX by simp
             have ti: "tok_inv inp 0 [] (X e (word_of_nat k))"
@@ -1444,17 +1499,19 @@ proof -
           define Y where "Y = lookahead_''_update (\<lambda>old. 0) (X 1 (word_of_nat k))"
           have dY: "dfi0 inp 0 [] {} Y" if k0: "k = 0"
           proof -
-            have "lz_erase Y = lz_erase (X 1 (word_of_nat k))"
-              by (rule lz_erase_fr) (simp_all add: Y_def fr_erase_def)
-            then have lzY: "lz_erase Y = lz_erase s"
+            have "lzx_erase Y = lzx_erase (X 1 (word_of_nat k))"
+              by (rule lzx_erase_fr) (simp_all add: Y_def fr_erase_def)
+            then have lzY: "lzx_erase Y = lzx_erase s"
               using lzX[of 1 "word_of_nat k"] by simp
-            note lzf = lz_frame[OF lzY m]
+            note lzf = lzx_frame[OF lzY m]
             have sel: "unat (strstart_'' Y) = 0" "unat (lookahead_'' Y) = 0"
               "unat (src_pos_'' Y) = 0" "eofile_'' Y = 1" "sint (block_start_'' Y) = 0"
               unfolding Y_def X_def u1_def using uk ukl sp0 k0 by simp_all
             have N0: "length inp = 0"
               using kN(3) k0 by simp
-            have wi: "win_inv inp 0 Y"
+            have "rd_ok inp Y"
+              using rdX[of 1 "word_of_nat k"] unfolding Y_def rd_ok_def by simp
+            then have wi: "win_inv inp 0 Y"
               unfolding win_inv_def sel using N0 by simp
             have io: "ins_ok Y {} (unat (strstart_'' Y)) (epad Y)"
             proof -
@@ -1491,10 +1548,11 @@ proof -
             ultimately show ?thesis
               by simp
           qed
-          have Ye: "u1\<lparr>heap_w8 := h8, src_pos_'' := src_pos_'' u1 + word_of_nat k, eofile_'' := 1, lookahead_'' := 0\<rparr> = Y"
+          have Ye: "u1\<lparr>heap_w8 := h8, src_pos_'' := src_pos_'' u1 + word_of_nat k, crc_'' := cv, bytes_in_'' := bv,
+              eofile_'' := 1, lookahead_'' := 0\<rparr> = Y"
             unfolding Y_def X_def by simp
-          have Ze: "u1\<lparr>heap_w8 := h8, src_pos_'' := src_pos_'' u1 + word_of_nat k, lookahead_'' := word_of_nat k, eofile_'' := 0\<rparr> =
-              X 0 (word_of_nat k)"
+          have Ze: "u1\<lparr>heap_w8 := h8, src_pos_'' := src_pos_'' u1 + word_of_nat k, crc_'' := cv, bytes_in_'' := bv,
+              lookahead_'' := word_of_nat k, eofile_'' := 0\<rparr> = X 0 (word_of_nat k)"
             unfolding X_def by simp
           have Yl: "lookahead_'' Y = 0"
             unfolding Y_def by simp
@@ -1737,6 +1795,8 @@ proof -
            (fr_erase s)\<lparr>heap_w8 := heap_w8 s, heap_w16 := heap_w16 s, strstart_'' := 0, block_start_'' := 0,
            match_start_'' := 0, ins_h_'' := 0\<rparr>"
           unfolding T_def fr_erase_def by simp
+        show "crc_'' T = crc_'' s" "bytes_in_'' T = bytes_in_'' s"
+          unfolding T_def by simp_all
       qed
       have "ins_post s (UCAST(16 \<rightarrow> 32) (heap_w16 s (prev_'' s +\<^sub>p int (32768 + unat H)))) T"
         unfolding ins_post_def Let_def S_def[symmetric] H_def[symmetric]

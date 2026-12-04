@@ -335,7 +335,7 @@ proof -
 qed
 
 
-context gzip_core_global_addresses
+context zip_pre
 begin
 
 definition gb_leaf :: "int \<Rightarrow> int \<Rightarrow> 32 signed word ptr \<Rightarrow> int \<Rightarrow> int \<Rightarrow> int \<Rightarrow> (unit, lifted_globals) res_monad" where

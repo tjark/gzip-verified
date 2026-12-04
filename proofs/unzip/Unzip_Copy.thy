@@ -4,7 +4,7 @@ begin
 
 section \<open>Copying from the window\<close>
 
-context gzip_core_global_addresses
+context gzip_all_global_addresses
 begin
 
 definition putw :: "8 word \<Rightarrow> lifted_globals \<Rightarrow> lifted_globals" where
@@ -22,6 +22,7 @@ proof -
   have Wl: "?W \<le> length os" and h: "out_hist os s" and ovf: "gz_dst_overflow_'' s = 0"
     and dl: "unat (gz_dst_len_'' s) = length os - ?W"
     and dv: "\<forall>j<length os - ?W. heap_w8 s (dst_'' s +\<^sub>p int j) = os ! j"
+    and bo: "sint (bytes_out_'' s) = int (length os - ?W)" and cr: "crc_of (crc_'' s) (take (length os - ?W) os)"
     using raw by (simp_all add: out_raw_def Let_def)
   have vw: "valid_buf s (window_'' s) 32768"
     using mem by (simp add: mem_ok_def)
@@ -78,6 +79,8 @@ proof -
       then have "j < length os" by simp
       then show ?thesis using dv1 j by (simp add: nth_append)
     qed
+    subgoal using bo by (simp add: putw_def)
+    subgoal using cr by (simp add: putw_def)
     done
   have er1: "out_erase ?s1 = out_erase s"
     by (simp add: putw_def out_erase_def)
@@ -144,6 +147,7 @@ proof -
         and ft: "fresh_'' t = fresh_'' s2" and dlt: "unat (gz_dst_len_'' t) = length os"
         and dvt: "\<forall>j<length os. heap_w8 t (dst_'' s2 +\<^sub>p int j) = os ! j"
         and ht: "\<forall>p. \<not> in_buf (dst_'' s2) (unat (dst_cap_'' s2)) p \<longrightarrow> heap_w8 t p = heap_w8 s2 p"
+        and bot: "sint (bytes_out_'' t) = int (length os)" and crt: "crc_of (crc_'' t) os"
         using p by simp_all
       note sel = out_erase_sel[OF er]
       have sel2: "window_'' s2 = window_'' s" "dst_'' s2 = dst_'' s" "dst_cap_'' s2 = dst_cap_'' s"
@@ -177,7 +181,7 @@ proof -
       qed
       have ok: "out_ok os t"
         unfolding out_ok_def out_raw_def Let_def
-        using t0 sel sel2 ovf cap hist dlt dvt ft full Wl by simp
+        using t0 sel sel2 ovf cap hist dlt dvt ft full Wl bot crt by simp
       have fr: "out_frame s t"
         unfolding out_frame_def
       proof (intro conjI allI impI)

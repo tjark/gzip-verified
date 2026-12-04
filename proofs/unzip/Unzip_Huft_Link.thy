@@ -37,7 +37,7 @@ proof -
     using tab cong unfolding tab_ok_def by blast
 qed
 
-context gzip_core_global_addresses
+context gzip_all_global_addresses
 begin
 
 text \<open>The value of the table entry of symbol \<open>v\<close>.\<close>
@@ -295,7 +295,7 @@ theorem huft_build_tab:
   assumes ls: "ls = map (\<lambda>i. aview (ll_'' s) (unat b + i)) [0..<unat n]"
     and n: "1 \<le> unat n" "unat b + unat n \<le> 316" "unat n \<le> 288"
     and l15: "\<forall>x \<in> set ls. x \<le> 15"
-    and m: "huft_m_'' s = of_nat m0" "1 \<le> m0" "m0 \<le> 16"
+    and m: "huft_m_'' s = of_nat m0" "1 \<le> m0" "m0 \<le> 9"
     and sy: "\<forall>k. unat sa + k < unat n \<longrightarrow> IS_VALID(16 word) s (e +\<^sub>p int k) \<and> IS_VALID(16 word) s (d +\<^sub>p int k)"
     and us: "unat (huft_used_'' s) = used" "used \<le> 0x3FFF" and pv: "pool_valid s"
   defines "G \<equiv> fold max ls 0"

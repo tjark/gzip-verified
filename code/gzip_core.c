@@ -1,18 +1,21 @@
-/* gzip_core.c -- the DEFLATE compressor (compression levels 1 to 9) and
-   the decompressor (inflate) of GNU Gzip, extracted from deflate.c, trees.c,
-   bits.c, inflate.c and util.c for verification with Isabelle/AutoCorres2.
+/* gzip_core.c -- the compressor (compression levels 1 to 9) and the
+   decompressor of GNU Gzip for the gzip file format (RFC 1952), extracted
+   from zip.c, unzip.c, gzip.c, deflate.c, trees.c, bits.c, inflate.c and
+   util.c for verification with Isabelle/AutoCorres2.
 
    Basis: GNU Gzip release 1.15 (2026-09-20), tag v1.15 of
    git://git.savannah.gnu.org/gzip.git, commit
-   e6263160768c73f6117f3c1de78291a60f2cb796.
+   e6263160768c73f6117f3c1de78291a60f2cb796.  The CRC-32 is gnulib's
+   crc.c (crc.c and crc.h in this directory, see T14), at commit
+   331c8d065a8a753de71f084f068473ccd5e4c34a, Gzip 1.15's gnulib submodule.
 
    Copyright (C) 1997-1999, 2001, 2006-2007, 2009-2026 Free Software
    Foundation, Inc.
    Copyright (C) 1992-1993 Jean-loup Gailly.
    Copyright (C) 2026 Tjark Weber.
 
-   Modified by Tjark Weber in November 2026: extracted from Gzip 1.15 and
-   changed as described in (T1) to (T12) below.
+   Modified by Tjark Weber in November and December 2026: extracted from
+   Gzip 1.15 and changed as described in (T1) to (T16) below.
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -41,6 +44,9 @@
    long (and so of ulg), the assembler longest_match ASMV (i386, m68k and
    ia64 only, none of which is one of these), IBM_Z_DFLTCC (s390x only),
    and UNALIGNED_OK (above), which selects a different longest_match.
+   Gzip uses gnulib's slice-by-8 CRC-32 on all of them, except that on
+   x86-64 processors with the pclmul and avx instructions gnulib computes
+   the CRC of at least 16 bytes with these instructions instead (crc.c).
 
    The code follows gzip's text.  All changes preserve behaviour; they are
    needed because the C parser of AutoCorres2 only accepts a subset of C,
@@ -75,17 +81,23 @@
    (T6)  memcpy/memzero became loops.  In inflate_codes, the memcpy fast
          path is replaced by the byte-wise loop that gzip uses with DEBUG.
    (T7)  File I/O: zip and unzip take the input and the output as buffers
-         instead of file descriptors and do not read or write the gzip
-         header and trailer; unzip returns the error code of gzip_inflate
-         where gzip exits.  read_buf reads from the buffer src[0..src_len),
-         flush_outbuf and flush_window append to dst[0..dst_cap).
-         fill_inbuf supplies zero bytes after the end of the compressed
-         input, where gzip would read its 8-byte trailer; inflate's
-         lookahead may read (and later "undoes") such bytes.
-   (T8)  Code that only matters for rsync, the gzip header (file_type,
-         set_file_type, file_method), statistics (input_len, hufts),
-         CRCs, tracing and assertions is omitted.  gzip_error, which
-         exits in gzip, loops.
+         instead of file descriptors.  read_buf (file_read of zip.c) reads
+         from the buffer src[0..src_len), flush_outbuf and flush_window
+         append to dst[0..dst_cap).  fill_inbuf supplies zero bytes after
+         the end of the input, where gzip reports a read error and exits.
+         unzip returns an error code where gzip exits or reports an error
+         (see unzip).  The caller supplies zip's time stamp, which gzip's
+         zip computes from time_stamp (0 if out of range), and the file
+         name to store, which gzip's zip computes with gzip_base_name
+         (NULL for no name, as for gzip -n or standard input).
+   (T8)  Code that only matters for rsync, set_file_type, statistics
+         (input_len, hufts), tracing and assertions is omitted.
+         gzip_error, which exits in gzip, loops.  Of gzip's input formats,
+         unzip handles the gzip format with a single member (get_method's
+         first branch); gzip -d also accepts concatenated members, zip,
+         pack, compress and lzh files.  unzip behaves like gzip -dc: it
+         discards the stored file name and time stamp, which gzip uses to
+         name the output file and to set its time.
    (T9)  The large buffers are not static arrays but supplied by the caller
          in struct gz_work, like gzip's DYN_ALLOC configuration.
          (The C parser is very slow on arrays with 64K elements.)
@@ -104,14 +116,41 @@
          assembles the two bytes window[i], window[i+1] in little-endian
          order (the byte order of all architectures above).  The code only
          compares such values for equality, which is the same in any byte
-         order.  */
+         order.
+   (T14) The CRC-32 is computed by gnulib's crc32_update (crc.c, adapted
+         as described there).  get_method's local arrays magic and lenbuf
+         and discard_input_bytes's local c, whose addresses are passed to
+         updcrc, live in the caller-supplied buffer hdr (struct gz_work).
+   (T15) The C parser does not support compound literals: SH and LG of
+         gzip.h use casts, and take the array and an index.  memcmp became
+         comparisons.
+   (T16) This file includes crc.h, as util.c does; crc.h also provides
+         uint32_t and size_t.  It is linked with crc.c, as Gzip is.  The
+         C parser translates a single file, so for the verification
+         gzip_all.c includes this file and crc.c.  */
 
 #include "gzip_core.h"
+#include "crc.h"
 
 typedef unsigned char  uch;
 typedef unsigned short ush;
 typedef unsigned long  ulg;
 typedef long long      off_t;
+
+#define NULL ((void *) 0)
+
+/* gzip.h */
+#define ERROR   1
+#define DEFLATED    8
+#define HEADER_CRC   0x02 /* bit 1 set: CRC16 for the gzip header */
+#define EXTRA_FIELD  0x04 /* bit 2 set: extra field present */
+#define ORIG_NAME    0x08 /* bit 3 set: original file name present */
+#define COMMENT      0x10 /* bit 4 set: file comment present */
+#define ENCRYPTED    0x20 /* bit 5 set: file is encrypted */
+#define RESERVED     0xC0 /* bit 6,7:   reserved */
+
+/* tailor.h: Unix */
+#define OS_CODE  0x03
 
 #define bool  _Bool     /* stdbool.h */
 #define true  1
@@ -181,6 +220,16 @@ void set_level (int n)
   } \
 }
 
+/* Output a 32 bit value to the bit stream, lsb first */
+#define put_long(n) { \
+    put_short((n) & 0xffff); \
+    put_short ((ulg) (n) >> 16); \
+}
+
+/* Macros for getting two-byte and four-byte header values (T15) */
+#define SH(p, i) ((ush) (p)[i] | ((ush) (p)[(i) + 1] << 8))
+#define LG(p, i) ((ulg) (SH (p, i)) | ((ulg) (SH (p, (i) + 2)) << 16))
+
 static void gzip_error (void)
 {
   for (;;)
@@ -209,7 +258,33 @@ static void write_dst (uch c)
   }
 }
 
-/* read_buf = file_read: read at most size bytes into window[w..] */
+/* ===========================================================================
+ * CRC (util.c) and byte counts (gzip.c)
+ */
+
+/* crc32_update of gnulib's crc.h (T14) */
+
+static ulg crc = 0L;         /* crc on uncompressed file data */
+static off_t bytes_in;       /* number of input bytes */
+static off_t bytes_out;      /* number of output bytes */
+
+/* Run a set of bytes through the crc shift register.  If s is a NULL
+   pointer, then initialize the crc shift register contents instead.
+   Return the current crc in either case.  */
+static ulg updcrc (uch const *s, unsigned n)
+{
+    crc = (s == NULL ? 0 : crc32_update (crc, (const char *) s, n));
+    return crc;
+}
+
+/* Return a current CRC value.  */
+static ulg getcrc (void)
+{
+  return crc;
+}
+
+/* read_buf = file_read: read at most size bytes into window[w..] and
+   update the crc and the input size */
 static unsigned read_buf (unsigned w, unsigned size)
 {
   unsigned len = 0;
@@ -218,6 +293,9 @@ static unsigned read_buf (unsigned w, unsigned size)
     len++;
     src_pos++;
   }
+  if (len == 0) return len;
+  updcrc (window + w, len);
+  bytes_in += (off_t)len;
   return len;
 }
 
@@ -254,8 +332,10 @@ static void flush_window (void)
   unsigned i;
   if (outcnt == 0)
     return;
+  updcrc (window, outcnt);
   for (i = 0; i < outcnt; i++)
     write_dst (window[i]);
+  bytes_out += (off_t)outcnt;
   outcnt = 0;
 }
 
@@ -1276,9 +1356,17 @@ static off_t gzip_deflate (int pack_level)
   return FLUSH_BLOCK(1);
 }
 
-/* zip.c without the gzip header and trailer (T7) */
-int zip (const uch *in, ulg n, uch *out, ulg cap, struct gz_work *work)
+/* Speed options for the general purpose bit flag (zip.c).  */
+#define SLOW 2
+#define FAST 4
+
+/* zip.c */
+int zip (const uch *in, ulg n, uch *out, ulg cap, struct gz_work *work,
+         const uch *name, ulg stamp)
 {
+  uch  flags = 0;         /* general purpose bit flags */
+  ush  deflate_flags = 0; /* pkzip -es, -en or -ex equivalent */
+
   inbuf = work->inbuf;
   outbuf = work->outbuf;
   d_buf = work->d_buf;
@@ -1293,10 +1381,52 @@ int zip (const uch *in, ulg n, uch *out, ulg cap, struct gz_work *work)
   gz_dst_len = 0;
   gz_dst_overflow = 0;
   outcnt = 0;
+  bytes_in = 0;
+
+  /* Write the header to the gzip file. See algorithm.doc for the format */
+
+  put_byte(0x1f);          /* magic header */
+  put_byte(0x8b);
+  put_byte(DEFLATED);      /* compression method */
+
+  if (name != NULL) {
+      flags |= ORIG_NAME;
+  }
+  put_byte(flags);         /* general flags */
+  put_long (stamp);
+
+  /* Write deflated file to zip file */
+  updcrc (NULL, 0);
 
   bi_init();
   ct_init();
+  if (level == 1)
+    deflate_flags |= FAST;
+  else if (level == 9)
+    deflate_flags |= SLOW;
+
+  put_byte((uch)deflate_flags); /* extra flags */
+  put_byte(OS_CODE);            /* OS identifier */
+
+  if (name != NULL) {
+      const uch *p = name;
+      uch c;
+      do {
+          c = *p;
+          put_byte (c);
+          p++;
+      } while (c);
+  }
+
   gzip_deflate (level);
+
+  /* Write the crc and uncompressed size */
+  {
+    ulg crc_val = getcrc ();   /* gzip: put_long (getcrc ()) (T1) */
+    put_long (crc_val);
+  }
+  put_long ((ulg)bytes_in);
+
   flush_outbuf();
   return OK;
 }
@@ -1996,12 +2126,165 @@ static int gzip_inflate (void)
   return 0;
 }
 
-/* unzip.c without the gzip header and trailer (T7) */
+/* ===========================================================================
+ * gzip.c and unzip.c
+ */
+
+static uch *hdr;   /* magic[0..9], lenbuf[0..1] = hdr[10..11], c = hdr[12] (T14) */
+
+/* get_byte() of gzip.h as a function (T1) */
+static uch get_byte (void)
+{
+  uch c;
+  if (inptr < insize) {
+    c = inbuf[inptr];
+    inptr++;
+  } else {
+    c = (uch) fill_inbuf (0);
+  }
+  return c;
+}
+
+/* Discard NBYTES input bytes from the input, or up through the next
+   zero byte if NBYTES == (size_t) -1.  If FLAGS say that the header CRC
+   should be computed, update the CRC accordingly.  */
+static void discard_input_bytes (size_t nbytes, unsigned int flags)
+{
+  uch c;
+  while (nbytes != 0)
+    {
+      c = get_byte ();
+      hdr[12] = c;
+      if (flags & HEADER_CRC)
+        updcrc (hdr + 12, 1);
+      if (nbytes != (size_t) -1)
+        nbytes--;
+      else if (! hdr[12])
+        break;
+    }
+}
+
+/* get_method of gzip.c for the gzip format, without --force and --list,
+   and as for gzip -dc (T8): check the magic header of the input and read
+   the rest of the header.  Return the compression method, or -1 for an
+   error.  */
+static int get_method (void)
+{
+    uch flags;     /* compression flags */
+    ulg stamp;     /* timestamp */
+    int method;
+    uch c;
+
+    c = get_byte ();
+    hdr[0] = c;
+    c = get_byte ();
+    hdr[1] = c;
+    method = -1;                 /* unknown yet */
+
+    if ((hdr[0] == 0x1f && hdr[1] == 0x8b)      /* GZIP_MAGIC (T15) */
+        || (hdr[0] == 0x1f && hdr[1] == 0x9e)) { /* OLD_GZIP_MAGIC */
+
+        method = get_byte();
+        if (method != DEFLATED) {
+            return -1;
+        }
+        flags  = get_byte();
+
+        if ((flags & ENCRYPTED) != 0) {
+            return -1;
+        }
+        if ((flags & RESERVED) != 0) {
+            return -1;
+        }
+        c = get_byte();
+        stamp  = (ulg)c;
+        c = get_byte();
+        stamp |= ((ulg)c) << 8;
+        c = get_byte();
+        stamp |= ((ulg)c) << 16;
+        c = get_byte();
+        stamp |= ((ulg)c) << 24;
+
+        c = get_byte ();
+        hdr[8] = c;            /* Ignore extra flags.  */
+        c = get_byte ();
+        hdr[9] = c;            /* Ignore OS type.  */
+
+        if (flags & HEADER_CRC)
+          {
+            hdr[2] = DEFLATED;
+            hdr[3] = flags;
+            hdr[4] = stamp & 0xff;
+            hdr[5] = (stamp >> 8) & 0xff;
+            hdr[6] = (stamp >> 16) & 0xff;
+            hdr[7] = stamp >> 24;
+            updcrc (NULL, 0);
+            updcrc (hdr, 10);
+          }
+
+        if ((flags & EXTRA_FIELD) != 0) {
+            unsigned int len;
+            c = get_byte ();
+            hdr[10] = c;
+            len = hdr[10];
+            c = get_byte ();
+            hdr[11] = c;
+            len |= hdr[11] << 8;
+            if (flags & HEADER_CRC)
+              updcrc (hdr + 10, 2);
+            discard_input_bytes (len, flags);
+        }
+
+        if ((flags & ORIG_NAME) != 0) {
+            /* Discard the old name (gzip -dc) */
+            discard_input_bytes (-1, flags);
+        }
+
+        /* Discard file comment if any */
+        if ((flags & COMMENT) != 0) {
+            discard_input_bytes (-1, flags);
+        }
+
+        if (flags & HEADER_CRC)
+          {
+            ulg r;
+            unsigned int crc16;
+            unsigned int header16;
+            r = updcrc (hdr, 0);
+            crc16 = r & 0xffff;
+            c = get_byte ();
+            header16 = c;
+            c = get_byte ();
+            header16 |= ((unsigned int) c) << 8;
+            if (header16 != crc16)
+              {
+                return -1;
+              }
+          }
+    }
+    return method;
+}
+
+/* unzip.c for the gzip format: read the header (get_method), inflate, and
+   check the trailer.  Returns OK (0); -1 if the header is not supported
+   (gzip: "not in gzip format" and others); the error code of gzip_inflate
+   (1, 2: invalid data; 3: out of table memory), where gzip exits; or ERROR
+   (1) for a crc or length error.  */
 int unzip (const uch *in, ulg n, uch *out, ulg cap, struct gz_work *work)
 {
+  off_t orig_bytes_out;
+  int i;
+  uch buf[8];             /* gzip trailer */
+  int err = OK;
+  ulg orig_crc;
+  ulg orig_len;
+  ulg crc_val;            /* gzip: crc (T15) */
+  off_t len;
+
   inbuf = work->inbuf;
   window = work->window;
   huft_pool = work->huft_pool;
+  hdr = work->hdr;
 
   src = in;
   src_len = n;
@@ -2013,10 +2296,45 @@ int unzip (const uch *in, ulg n, uch *out, ulg cap, struct gz_work *work)
   inptr = 0;
   insize = 0;
   outcnt = 0;
+  bytes_out = 0;
 
+  {
+    int method = get_method ();   /* gzip.c (T1) */
+    if (method < 0)
+      return -1;
+  }
+
+  orig_bytes_out = bytes_out;
+
+  updcrc(NULL, 0);           /* initialize crc */
+
+  /* Decompress */
   {
     int res = gzip_inflate ();
     /* gzip exits here if res != 0: xalloc_die for 3, gzip_error otherwise */
-    return res;
+    if (res != 0)
+      return res;
   }
+
+  /* Uncompressed data CRC and length.  */
+  crc_val = getcrc ();
+  len = bytes_out - orig_bytes_out;
+
+  /* Check crc and length in the gzip trailer.  */
+  for (i = 0; i < 8; i++) {
+    uch c = get_byte ();   /* May cause an error if EOF.  */
+    buf[i] = c;
+  }
+  orig_crc = LG (buf, 0);
+  orig_len = LG (buf, 4);
+  len &= 0xffffffff;          /* compare modulo 2^32 */
+
+  /* Validate decompression */
+  if (orig_crc != crc_val)
+    err = ERROR;
+  if ((off_t) orig_len != len)
+    err = ERROR;
+
+  return err;
 }
+

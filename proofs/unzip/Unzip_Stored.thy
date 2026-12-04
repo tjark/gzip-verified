@@ -25,6 +25,7 @@ lemma dec_erase_sel:
     "outcnt_'' t = outcnt_'' s" "gz_dst_len_'' t = gz_dst_len_'' s"
     "gz_dst_overflow_'' t = gz_dst_overflow_'' s" "fresh_'' t = fresh_'' s"
     "src_'' t = src_'' s" "src_len_'' t = src_len_'' s" "inbuf_'' t = inbuf_'' s"
+    "crc_'' t = crc_'' s" "bytes_out_'' t = bytes_out_'' s"
 proof -
   have "window_'' (dec_erase t) = window_'' (dec_erase s)" "dst_'' (dec_erase t) = dst_'' (dec_erase s)"
     "dst_cap_'' (dec_erase t) = dst_cap_'' (dec_erase s)" "outcnt_'' (dec_erase t) = outcnt_'' (dec_erase s)"
@@ -32,11 +33,13 @@ proof -
     "gz_dst_overflow_'' (dec_erase t) = gz_dst_overflow_'' (dec_erase s)"
     "fresh_'' (dec_erase t) = fresh_'' (dec_erase s)" "src_'' (dec_erase t) = src_'' (dec_erase s)"
     "src_len_'' (dec_erase t) = src_len_'' (dec_erase s)" "inbuf_'' (dec_erase t) = inbuf_'' (dec_erase s)"
+    "crc_'' (dec_erase t) = crc_'' (dec_erase s)" "bytes_out_'' (dec_erase t) = bytes_out_'' (dec_erase s)"
     using assms by simp_all
   then show "window_'' t = window_'' s" "dst_'' t = dst_'' s" "dst_cap_'' t = dst_cap_'' s"
     "outcnt_'' t = outcnt_'' s" "gz_dst_len_'' t = gz_dst_len_'' s"
     "gz_dst_overflow_'' t = gz_dst_overflow_'' s" "fresh_'' t = fresh_'' s"
     "src_'' t = src_'' s" "src_len_'' t = src_len_'' s" "inbuf_'' t = inbuf_'' s"
+    "crc_'' t = crc_'' s" "bytes_out_'' t = bytes_out_'' s"
     by (simp_all add: dec_erase_def)
 qed
 
@@ -76,7 +79,7 @@ proof -
   note sel = out_erase_sel[OF er] out_erase_sel2[OF er]
   note val = out_erase_valid[OF er]
   have sok: "src_ok cs s"
-    using dec by (simp add: dec_ok_def)
+    using dec by (simp add: dec_ok_def la_def)
   have slen: "unat (src_len_'' s) = length cs"
     using sok by (simp add: src_ok_def)
   have wsrc: "\<forall>j<32768. \<not> in_buf (src_'' s) (unat (src_len_'' s)) (window_'' s +\<^sub>p int j)"
@@ -105,31 +108,11 @@ proof -
   have sok': "src_ok cs t"
     using sok hsrc unfolding src_ok_def bytes_at_def valid_buf_def by (simp add: sel val)
   have ib: "inb_ok cs ((i + unat (bk_'' s)) div 8) s"
-    using dec by (simp add: dec_ok_def)
+    using dec by (simp add: dec_ok_def la_def)
   have ib': "inb_ok cs ((i + unat (bk_'' s)) div 8) t"
-    unfolding inb_ok_def Let_def sel
-  proof (intro conjI allI impI)
-    show "unat (inptr_'' s) \<le> unat (insize_'' s)" "unat (insize_'' s) \<le> 32768"
-      using ib by (simp_all add: inb_ok_def)
-  next
-    fix j assume j: "j < unat (insize_'' s) - unat (inptr_'' s)"
-    have "unat (insize_'' s) \<le> 32768"
-      using ib by (simp add: inb_ok_def)
-    then have "unat (inptr_'' s) + j < 32768"
-      using j by simp
-    then show "heap_w8 t (inbuf_'' s +\<^sub>p int (unat (inptr_'' s) + j)) =
-        pbyte8 cs ((i + unat (bk_'' s)) div 8 + j)"
-      using hin[of "unat (inptr_'' s) + j"] ib j by (simp add: inb_ok_def Let_def)
-  next
-    show "unat (src_pos_'' s) = min (length cs) ((i + unat (bk_'' s)) div 8 + (unat (insize_'' s) - unat (inptr_'' s)))"
-      using ib by (simp add: inb_ok_def Let_def)
-  next
-    assume "length cs < (i + unat (bk_'' s)) div 8 + (unat (insize_'' s) - unat (inptr_'' s))"
-    then show "unat (insize_'' s) - unat (inptr_'' s) = 0"
-      using ib by (simp add: inb_ok_def Let_def)
-  qed
+    by (rule inb_ok_cong[OF ib]) (use hin in \<open>simp_all add: sel\<close>)
   show ?thesis
-    using dec sok' ib' sel by (simp add: dec_ok_def)
+    using dec sok' ib' sel by (simp add: dec_ok_def la_def)
 qed
 
 lemma dec_okl_out_frame:
@@ -142,7 +125,7 @@ proof -
   note sel = out_erase_sel[OF er] out_erase_sel2[OF er]
   note val = out_erase_valid[OF er]
   have sok: "src_ok cs s"
-    using dec by (simp add: dec_okl_def)
+    using dec by (simp add: dec_okl_def dec_oklr_def la_def)
   have slen: "unat (src_len_'' s) = length cs"
     using sok by (simp add: src_ok_def)
   have wsrc: "\<forall>j<32768. \<not> in_buf (src_'' s) (unat (src_len_'' s)) (window_'' s +\<^sub>p int j)"
@@ -171,31 +154,11 @@ proof -
   have sok': "src_ok cs t"
     using sok hsrc unfolding src_ok_def bytes_at_def valid_buf_def by (simp add: sel val)
   have ib: "inb_ok cs ((i + unat (k)) div 8) s"
-    using dec by (simp add: dec_okl_def)
+    using dec by (simp add: dec_okl_def dec_oklr_def la_def)
   have ib': "inb_ok cs ((i + unat (k)) div 8) t"
-    unfolding inb_ok_def Let_def sel
-  proof (intro conjI allI impI)
-    show "unat (inptr_'' s) \<le> unat (insize_'' s)" "unat (insize_'' s) \<le> 32768"
-      using ib by (simp_all add: inb_ok_def)
-  next
-    fix j assume j: "j < unat (insize_'' s) - unat (inptr_'' s)"
-    have "unat (insize_'' s) \<le> 32768"
-      using ib by (simp add: inb_ok_def)
-    then have "unat (inptr_'' s) + j < 32768"
-      using j by simp
-    then show "heap_w8 t (inbuf_'' s +\<^sub>p int (unat (inptr_'' s) + j)) =
-        pbyte8 cs ((i + unat (k)) div 8 + j)"
-      using hin[of "unat (inptr_'' s) + j"] ib j by (simp add: inb_ok_def Let_def)
-  next
-    show "unat (src_pos_'' s) = min (length cs) ((i + unat (k)) div 8 + (unat (insize_'' s) - unat (inptr_'' s)))"
-      using ib by (simp add: inb_ok_def Let_def)
-  next
-    assume "length cs < (i + unat (k)) div 8 + (unat (insize_'' s) - unat (inptr_'' s))"
-    then show "unat (insize_'' s) - unat (inptr_'' s) = 0"
-      using ib by (simp add: inb_ok_def Let_def)
-  qed
+    by (rule inb_ok_cong[OF ib]) (use hin in \<open>simp_all add: sel\<close>)
   show ?thesis
-    using dec sok' ib' sel by (simp add: dec_okl_def)
+    using dec sok' ib' sel by (simp add: dec_okl_def dec_oklr_def la_def)
 qed
 
 text \<open>Reading input keeps the output state and the memory layout.\<close>
@@ -402,7 +365,7 @@ proof -
     using that g1 g2 g3 y1 y2 y3 j j' j'' n' n by simp
 qed
 
-context gzip_core_global_addresses
+context gzip_all_global_addresses
 begin
 
 text \<open>Everything but the decoder and output state.\<close>
@@ -439,6 +402,14 @@ text \<open>
 definition dec_statel :: "byte list \<Rightarrow> nat \<Rightarrow> byte list \<Rightarrow> ulg \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> lifted_globals \<Rightarrow> bool" where
   "dec_statel cs i os b k w s \<longleftrightarrow> dec_okl cs i b k s \<and> out_ok os (s\<lparr>outcnt_'' := w\<rparr>) \<and> mem_ok s"
 
+text \<open>Inside a code (after \<open>NEEDBITS\<close>, before \<open>DUMPBITS\<close>), the lookahead is tracked separately.\<close>
+
+definition dec_statelr :: "byte list \<Rightarrow> nat \<Rightarrow> byte list \<Rightarrow> ulg \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> lifted_globals \<Rightarrow> bool" where
+  "dec_statelr cs i os b k w s \<longleftrightarrow> dec_oklr cs i b k s \<and> out_ok os (s\<lparr>outcnt_'' := w\<rparr>) \<and> mem_ok s"
+
+lemma dec_statel_r: "dec_statel cs i os b k w s \<longleftrightarrow> dec_statelr cs i os b k w s \<and> la 7 k s"
+  by (auto simp: dec_statel_def dec_statelr_def dec_okl_def)
+
 lemma out_ok_bbk [simp]:
   "out_ok os (bb_''_update fb x) = out_ok os x" "out_ok os (bk_''_update f x) = out_ok os x"
   by (simp_all add: out_ok_def out_raw_def out_hist_def)
@@ -449,11 +420,11 @@ lemma mem_ok_upd [simp]:
   by (simp_all add: mem_ok_def valid_buf_def)
 
 lemma dec_okl_outcnt [simp]: "dec_okl cs i b k (outcnt_''_update f x) = dec_okl cs i b k x"
-  by (simp add: dec_okl_def)
+  by (simp add: dec_okl_def dec_oklr_def la_def)
 
 lemma dec_okl_bbk [simp]:
   "dec_okl cs i b k (bb_''_update fb x) = dec_okl cs i b k x" "dec_okl cs i b k (bk_''_update f x) = dec_okl cs i b k x"
-  by (simp_all add: dec_okl_def)
+  by (simp_all add: dec_okl_def dec_oklr_def la_def)
 
 lemma dec_state_statel: "dec_state cs i os s \<longleftrightarrow> dec_statel cs i os (bb_'' s) (bk_'' s) (outcnt_'' s) s"
   by (simp add: dec_state_def dec_statel_def dec_ok_dec_okl out_ok_outcnt_same)
@@ -468,25 +439,44 @@ proof -
     unfolding dec_state_def dec_ok_dec_okl by simp
 qed
 
-lemma DUMPBITS_statel:
-  assumes "dec_statel cs i os b k w s" "n \<le> k"
-  shows "dec_statel cs (i + unat n) os (b >> unat n) (k - n) w s"
+lemma DUMPBITS_statelr:
+  assumes "dec_statelr cs i os b k w s" "n \<le> k"
+  shows "dec_statelr cs (i + unat n) os (b >> unat n) (k - n) w s"
 proof -
-  have d: "dec_okl cs i b k s"
-    using assms(1) by (simp add: dec_statel_def)
+  have d: "dec_oklr cs i b k s"
+    using assms(1) by (simp add: dec_statelr_def)
   have kk: "unat (k - n) = unat k - unat n" "unat n \<le> unat k"
     using assms(2) by (simp_all add: unat_sub word_le_nat_alt)
   have bo: "buf_ok cs i (unat k) (unat b)"
-    using d by (simp add: dec_okl_def)
+    using d by (simp add: dec_oklr_def)
   have "buf_ok cs (i + unat n) (unat k - unat n) (unat b div 2 ^ unat n)"
     using buf_ok_dump[OF bo kk(2)] .
   moreover have "i + unat n + (unat k - unat n) = i + unat k"
     using kk by simp
   moreover have "unat k \<le> 24"
-    using d by (simp add: dec_okl_def)
+    using d by (simp add: dec_oklr_def)
   ultimately show ?thesis
-    using assms(1) kk by (simp add: dec_statel_def dec_okl_def shiftr_div_2n')
+    using assms(1) kk by (simp add: dec_statelr_def dec_oklr_def shiftr_div_2n')
 qed
+
+lemma DUMPBITS_statel:
+  assumes "dec_statel cs i os b k w s" "n \<le> k"
+  shows "dec_statel cs (i + unat n) os (b >> unat n) (k - n) w s"
+proof -
+  have r: "dec_statelr cs i os b k w s" and l: "la 7 k s"
+    using assms(1) by (simp_all add: dec_statel_r)
+  have "la 7 (k - n) s"
+    using la_mono[OF la_dump[OF l assms(2)]] by simp
+  then show ?thesis
+    using DUMPBITS_statelr[OF r assms(2)] by (simp add: dec_statel_r)
+qed
+
+text \<open>\<open>NEEDBITS(n)\<close> followed by \<open>DUMPBITS(d)\<close> with \<open>n \<le> d + 8\<close> keeps the lookahead at most 7.\<close>
+
+lemma la_need_dump:
+  assumes "la (max 7 (unat n - 1)) k s" "d \<le> k" "unat n \<le> unat d + 8"
+  shows "la 7 (k - d) s"
+  using la_mono[OF la_dump[OF assms(1,2)]] assms(3) by simp
 
 lemma dec_framel_out_ok:
   assumes ok: "out_ok os (s\<lparr>outcnt_'' := w\<rparr>)" and mem: "mem_ok s" and fr: "dec_framel s t"
@@ -540,7 +530,7 @@ proof -
 qed
 
 lemma NEEDBITS_full:
-  assumes "dec_statel cs i os b k w s" "n \<le> 16"
+  assumes "dec_statelr cs i os b k w s" "la L k s" "n \<le> 16"
   shows "whileLoop (\<lambda>(b, k) s. k < n)
       (\<lambda>(b, k).
           do {
@@ -560,22 +550,22 @@ lemma NEEDBITS_full:
             return (b, k + 8)
           })
       (b, k) \<bullet> s
-    \<lbrace>\<lambda>r t. \<exists>b' k'. r = Result (b', k') \<and> dec_statel cs i os b' k' w t \<and> n \<le> k' \<and>
+    \<lbrace>\<lambda>r t. \<exists>b' k'. r = Result (b', k') \<and> dec_statelr cs i os b' k' w t \<and> la (max L (unat n - 1)) k' t \<and> n \<le> k' \<and>
        dst_cap_'' t = dst_cap_'' s \<and> doe t = doe s \<and> (outcnt_'' s = w \<longrightarrow> outcnt_'' t = w)\<rbrace>"
 proof -
-  have d: "dec_okl cs i b k s" and o: "out_ok os (s\<lparr>outcnt_'' := w\<rparr>)" and m: "mem_ok s"
-    using assms(1) by (simp_all add: dec_statel_def)
+  have d: "dec_oklr cs i b k s" and o: "out_ok os (s\<lparr>outcnt_'' := w\<rparr>)" and m: "mem_ok s"
+    using assms(1) by (simp_all add: dec_statelr_def)
   show ?thesis
-    apply (rule runs_to_weaken[OF NEEDBITS_loop[OF d assms(2)]])
+    apply (rule runs_to_weaken[OF NEEDBITS_loop[OF d assms(2,3)]])
     subgoal premises p for r t
     proof -
-      obtain b' k' where q: "r = Result (b', k')" "dec_okl cs i b' k' t" "n \<le> k'" "dec_framel s t"
-        "outcnt_'' s = w \<longrightarrow> outcnt_'' t = w"
+      obtain b' k' where q: "r = Result (b', k')" "dec_oklr cs i b' k' t" "n \<le> k'" "dec_framel s t"
+        "outcnt_'' s = w \<longrightarrow> outcnt_'' t = w" "la (max L (unat n - 1)) k' t"
         using p by blast
       have "out_ok os (t\<lparr>outcnt_'' := w\<rparr>)" "mem_ok t" "doe t = doe s" "dst_cap_'' t = dst_cap_'' s"
         using dec_framel_out_ok[OF o m q(4)] dec_framel_mem_ok[OF m q(4)] dec_framel_doe[OF q(4)] by simp_all
       then show ?thesis
-        using q unfolding dec_statel_def by blast
+        using q unfolding dec_statelr_def by blast
     qed
     done
 qed
@@ -608,32 +598,32 @@ qed
 subsection \<open>Reading values from the bit buffer\<close>
 
 lemma read16:
-  assumes "dec_state cs j os t" "16 \<le> bk_'' t" "get_bits (bytes_bits cs) j 16 = Some (v, j + 16)"
-  shows "unat (bb_'' t AND 0xFFFF) = v"
+  assumes "dec_statelr cs j os b k w t" "16 \<le> k" "get_bits (bytes_bits cs) j 16 = Some (v, j + 16)"
+  shows "unat (b AND 0xFFFF) = v"
 proof -
-  have bo: "buf_ok cs j (unat (bk_'' t)) (unat (bb_'' t))"
-    using assms(1) by (simp add: dec_state_def dec_ok_def)
-  have le: "16 \<le> unat (bk_'' t)"
+  have bo: "buf_ok cs j (unat k) (unat b)"
+    using assms(1) by (simp add: dec_statelr_def dec_oklr_def)
+  have le: "16 \<le> unat k"
     using assms(2) by (simp add: word_le_nat_alt)
   have "j + 16 \<le> 8 * length cs"
     using assms(3) by (simp add: get_bits_def split: if_splits)
-  then have "get_bits (bytes_bits cs) j 16 = Some (unat (bb_'' t) mod 2 ^ 16, j + 16)"
+  then have "get_bits (bytes_bits cs) j 16 = Some (unat b mod 2 ^ 16, j + 16)"
     using buf_ok_get_bits[OF bo le] by simp
   then show ?thesis
     using assms(3) by (simp add: unat_and_FFFF)
 qed
 
 lemma read_byte:
-  assumes "dec_state cs j os t" "8 \<le> bk_'' t" "j + 8 \<le> 8 * length cs"
-  shows "UCAST(addr_bitsize \<rightarrow> 8) (bb_'' t) = of_nat (bits_nat (take 8 (drop j (bytes_bits cs))))"
+  assumes "dec_statelr cs j os b k w t" "8 \<le> k" "j + 8 \<le> 8 * length cs"
+  shows "UCAST(addr_bitsize \<rightarrow> 8) b = of_nat (bits_nat (take 8 (drop j (bytes_bits cs))))"
 proof -
-  have bo: "buf_ok cs j (unat (bk_'' t)) (unat (bb_'' t))"
-    using assms(1) by (simp add: dec_state_def dec_ok_def)
-  have le: "8 \<le> unat (bk_'' t)"
+  have bo: "buf_ok cs j (unat k) (unat b)"
+    using assms(1) by (simp add: dec_statelr_def dec_oklr_def)
+  have le: "8 \<le> unat k"
     using assms(2) by (simp add: word_le_nat_alt)
-  have "get_bits (bytes_bits cs) j 8 = Some (unat (bb_'' t) mod 2 ^ 8, j + 8)"
+  have "get_bits (bytes_bits cs) j 8 = Some (unat b mod 2 ^ 8, j + 8)"
     using buf_ok_get_bits[OF bo le assms(3)] .
-  then have "bits_nat (take 8 (drop j (bytes_bits cs))) = unat (bb_'' t) mod 256"
+  then have "bits_nat (take 8 (drop j (bytes_bits cs))) = unat b mod 256"
     by (simp add: get_bits_def split: if_splits)
   then show ?thesis
     by (simp add: ucast8_of_nat)
@@ -664,7 +654,7 @@ proof -
     have "unat (bk_'' s AND 7) = unat (bk_'' s) mod 8"
       using unat_and_mask_mod[of "bk_'' s" 3] by (simp add: mask_def)
     moreover have "(i + unat (bk_'' s)) mod 8 = 0"
-      using d by (simp add: dec_ok_def)
+      using d by (simp add: dec_ok_def la_def)
     ultimately show ?thesis
       using round_up_byte by simp
   qed
@@ -672,6 +662,7 @@ proof -
     by (rule word_and_le2)
   have st0: "dec_statel cs ?p os (bb_'' s >> unat (bk_'' s AND 7)) (bk_'' s - (bk_'' s AND 7)) (outcnt_'' s) s"
     using DUMPBITS_statel[OF stl le7] p by simp
+  note st0' = st0[unfolded dec_statel_r]
   have len_bs: "length ?bs = 8 * length cs"
     by (rule length_bytes_bits)
   have nx: "length xs = n" and xs: "xs = map (\<lambda>k. of_nat (bits_nat (take 8 (drop (?p + 32 + 8 * k) ?bs)))) [0..<n]"
@@ -691,32 +682,48 @@ proof -
     apply (simp only: put_slide_bind)
     apply runs_to_vcg
     subgoal by (rule b7)
-    apply (rule runs_to_weaken[OF NEEDBITS_full[OF st0]], simp)
+    apply (rule runs_to_weaken[OF NEEDBITS_full[OF st0'[THEN conjunct1] st0'[THEN conjunct2]]], simp)
     apply clarsimp
     subgoal premises p0 for t b' k'
     proof -
-      from p0 have s1: "dec_statel cs ?p os b' k' (outcnt_'' s) t" and s1k: "0x10 \<le> k'"
+      from p0 have s1: "dec_statelr cs ?p os b' k' (outcnt_'' s) t" and s1l: "la 15 k' t" and s1k: "0x10 \<le> k'"
         and c1: "dst_cap_'' t = dst_cap_'' s" and d1: "doe t = doe s"
         by simp_all
       have v1: "unat (b' AND 0xFFFF) = n"
-        using read16[OF statel_writeback[OF s1]] s1k g1 by simp
+        using read16[OF s1 s1k] g1 by simp
       have st2: "dec_statel cs (?p + 16) os (b' >> 16) (k' - 0x10) (outcnt_'' s) t"
-        using DUMPBITS_statel[OF s1 s1k] by simp
+      proof -
+        have "la (max 7 (unat (0x10 :: 32 word) - 1)) k' t"
+          using s1l by simp
+        then have "la 7 (k' - 0x10) t"
+          by (rule la_need_dump[OF _ s1k]) simp
+        then show ?thesis
+          using DUMPBITS_statelr[OF s1 s1k] by (simp add: dec_statel_r)
+      qed
+      note st2' = st2[unfolded dec_statel_r]
       show ?thesis
         apply runs_to_vcg
-        apply (rule runs_to_weaken[OF NEEDBITS_full[OF st2]], simp)
+        apply (rule runs_to_weaken[OF NEEDBITS_full[OF st2'[THEN conjunct1] st2'[THEN conjunct2]]], simp)
         apply clarsimp
         subgoal premises p1 for t2 b2 k2
         proof -
-          from p1 have s3: "dec_statel cs (?p + 16) os b2 k2 (outcnt_'' s) t2" and s3k: "0x10 \<le> k2"
+          from p1 have s3: "dec_statelr cs (?p + 16) os b2 k2 (outcnt_'' s) t2" and s3l: "la 15 k2 t2"
+            and s3k: "0x10 \<le> k2"
             and c2: "dst_cap_'' t2 = dst_cap_'' s" and d2: "doe t2 = doe s"
             using c1 d1 by simp_all
           have v3: "unat (b2 AND 0xFFFF) = 65535 - n"
-            using read16[OF statel_writeback[OF s3]] s3k g2 by simp
+            using read16[OF s3 s3k] g2 by simp
           have eq: "b' AND 0xFFFF = NOT b2 AND 0xFFFF"
             using v1 v3 unat_not_and_FFFF[of b2] n by (simp add: word_unat_eq_iff)
           have st4: "dec_statel cs (?p + 32) os (b2 >> 16) (k2 - 0x10) (outcnt_'' s) t2"
-            using DUMPBITS_statel[OF s3 s3k] by (simp add: add.assoc)
+          proof -
+            have "la (max 7 (unat (0x10 :: 32 word) - 1)) k2 t2"
+              using s3l by simp
+            then have "la 7 (k2 - 0x10) t2"
+              by (rule la_need_dump[OF _ s3k]) simp
+            then show ?thesis
+              using DUMPBITS_statelr[OF s3 s3k] by (simp add: dec_statel_r add.assoc)
+          qed
           have m0: "unat (NOT b2 AND 0xFFFF) = n"
             using v1 eq by simp
           show ?thesis
@@ -762,19 +769,20 @@ proof -
               qed
               show ?thesis
                 apply runs_to_vcg
-                apply (rule runs_to_weaken[OF NEEDBITS_full[OF sj]], simp)
+                apply (rule runs_to_weaken[OF NEEDBITS_full[OF sj[unfolded dec_statel_r, THEN conjunct1]
+                    sj[unfolded dec_statel_r, THEN conjunct2]]], simp)
                 apply clarsimp
                 subgoal premises pn for t3 b3 k3
                 proof -
                   from pn have s5: "dec_statel cs (?p + 32 + 8 * j) (os @ take j xs) b3 k3 w t3"
                     and k8: "8 \<le> k3" and c3: "dst_cap_'' t3 = dst_cap_'' s" and d3: "doe t3 = doe s"
-                    using cj dj by simp_all
+                    using cj dj by (simp_all add: dec_statel_r)
                   have pos: "?p + 32 + 8 * j + 8 \<le> 8 * length cs"
                     using inb jn by simp
                   have byte: "UCAST(addr_bitsize \<rightarrow> 8) b3 = xs ! j"
                   proof -
                     have "UCAST(addr_bitsize \<rightarrow> 8) b3 = of_nat (bits_nat (take 8 (drop (?p + 32 + 8 * j) ?bs)))"
-                      using read_byte[OF statel_writeback[OF s5]] k8 pos by simp
+                      using read_byte[OF s5[unfolded dec_statel_r, THEN conjunct1] k8 pos] by simp
                     then show ?thesis
                       using xs jn by simp
                   qed

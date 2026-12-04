@@ -4,7 +4,7 @@ begin
 
 section \<open>The inlined table lookup of \<open>inflate_codes\<close>\<close>
 
-context gzip_core_global_addresses
+context gzip_all_global_addresses
 begin
 
 text \<open>\<open>NEEDBITS(n)\<close> in \<open>inflate_codes\<close>.\<close>
@@ -128,25 +128,25 @@ lemma DEC_bind:
   by (simp add: DEC_def bind_assoc case_prod_unfold)
 
 lemma NB_full:
-  assumes "dec_statel cs i os b k w s" "n \<le> 16"
+  assumes "dec_statelr cs i os b k w s" "la L k s" "n \<le> 16"
   shows "NB n w (b, k) \<bullet> s
-    \<lbrace>\<lambda>r t. \<exists>b' k'. r = Result (b', k') \<and> dec_statel cs i os b' k' w t \<and> n \<le> k' \<and>
+    \<lbrace>\<lambda>r t. \<exists>b' k'. r = Result (b', k') \<and> dec_statelr cs i os b' k' w t \<and> la (max L (unat n - 1)) k' t \<and> n \<le> k' \<and>
        dst_cap_'' t = dst_cap_'' s \<and> doe t = doe s \<and> (outcnt_'' s = w \<longrightarrow> outcnt_'' t = w)\<rbrace>"
 proof -
-  have d: "dec_okl cs i b k s" and o: "out_ok os (s\<lparr>outcnt_'' := w\<rparr>)" and m: "mem_ok s"
-    using assms(1) by (simp_all add: dec_statel_def)
+  have d: "dec_oklr cs i b k s" and o: "out_ok os (s\<lparr>outcnt_'' := w\<rparr>)" and m: "mem_ok s"
+    using assms(1) by (simp_all add: dec_statelr_def)
   show ?thesis
     unfolding NB_def
-    apply (rule runs_to_weaken[OF NEEDBITS_loopg[OF d assms(2)]])
+    apply (rule runs_to_weaken[OF NEEDBITS_loopg[OF d assms(2,3)]])
     subgoal premises p for r t
     proof -
-      obtain b' k' where q: "r = Result (b', k')" "dec_okl cs i b' k' t" "n \<le> k'" "dec_framel s t"
-        "outcnt_'' s = w \<longrightarrow> outcnt_'' t = w"
+      obtain b' k' where q: "r = Result (b', k')" "dec_oklr cs i b' k' t" "n \<le> k'" "dec_framel s t"
+        "outcnt_'' s = w \<longrightarrow> outcnt_'' t = w" "la (max L (unat n - 1)) k' t"
         using p by blast
       have "out_ok os (t\<lparr>outcnt_'' := w\<rparr>)" "mem_ok t" "doe t = doe s" "dst_cap_'' t = dst_cap_'' s"
         using dec_framel_out_ok[OF o m q(4)] dec_framel_mem_ok[OF m q(4)] dec_framel_doe[OF q(4)] by simp_all
       then show ?thesis
-        using q unfolding dec_statel_def by blast
+        using q unfolding dec_statelr_def by blast
     qed
     done
 qed
@@ -162,11 +162,11 @@ proof -
 qed
 
 lemma read_bitsl:
-  assumes "dec_okl cs j b k u" "L \<le> unat k" "L \<le> 16"
+  assumes "dec_oklr cs j b k u" "L \<le> unat k" "L \<le> 16"
   shows "unat (u32_of_ulg b AND UCAST(16 \<rightarrow> 32) (mask_bits.[L])) = sbits (pbit cs) j L"
 proof -
   have "buf_ok cs j (unat k) (unat b)"
-    using assms(1) by (simp add: dec_okl_def)
+    using assms(1) by (simp add: dec_oklr_def)
   then have "unat b mod 2 ^ L = pbits cs j L"
     using pbits_mod[OF assms(2)] by (simp add: buf_ok_def)
   then show ?thesis
@@ -177,17 +177,17 @@ qed
 text \<open>One table lookup: the index of the entry and what the walk says about it.\<close>
 
 lemma lookupl:
-  assumes ok: "dec_okl cs j b k u" and pu: "pool_of u = P" and Lk: "L \<le> unat k"
+  assumes ok: "dec_oklr cs j b k u" and pu: "pool_of u = P" and Lk: "L \<le> unat k"
     and wk: "walk f P ta L (pbit cs) j = Some (ix, i')" and tw: "unat (tw :: 32 word) = ta"
   obtains f0 I e1 b1 n1 t2 where "f = Suc f0" "L \<le> 16"
     "tw + (u32_of_ulg b AND UCAST(16 \<rightarrow> 32) (mask_bits.[L])) = of_nat I"
     "uint (of_nat I :: 32 word) = int I" "unat (of_nat I :: 32 word) = I"
-    "P I = Some (e1, b1, n1, t2)" "b1 \<le> L"
+    "P I = Some (e1, b1, n1, t2)" "b1 \<le> L" "L \<le> b1 + 8"
     "e1 \<le> 16 \<Longrightarrow> ix = I \<and> i' = j + b1"
     "16 < e1 \<Longrightarrow> e1 \<noteq> 99 \<and> e1 \<le> 32 \<and> walk f0 P t2 (e1 - 16) (pbit cs) (j + b1) = Some (ix, i')"
 proof -
   obtain f0 e1 b1 n1 t2 where f: "f = Suc f0" and L: "L \<le> 16"
-    and p1: "P (ta + sbits (pbit cs) j L) = Some (e1, b1, n1, t2)" and b1: "b1 \<le> L"
+    and p1: "P (ta + sbits (pbit cs) j L) = Some (e1, b1, n1, t2)" and b1: "b1 \<le> L" and b8: "L \<le> b1 + 8"
     and lf: "e1 \<le> 16 \<Longrightarrow> ix = ta + sbits (pbit cs) j L \<and> i' = j + b1"
     and nd: "16 < e1 \<Longrightarrow> e1 \<noteq> 99 \<and> e1 \<le> 32 \<and> walk f0 P t2 (e1 - 16) (pbit cs) (j + b1) = Some (ix, i')"
     by (rule walk_SomeE[OF wk]) blast
@@ -201,7 +201,7 @@ proof -
   have un: "unat (of_nat I :: 32 word) = I"
     using lt by (simp add: unat_of_nat_eq)
   show ?thesis
-  proof (rule that[OF f L _ _ un _ b1])
+  proof (rule that[OF f L _ _ un _ b1 b8])
     show "tw + (u32_of_ulg b AND UCAST(16 \<rightarrow> 32) (mask_bits.[L])) = of_nat I"
       using u by (metis word_unat.Rep_inverse)
     show "uint (of_nat I :: 32 word) = int I"
@@ -220,7 +220,7 @@ text \<open>The invariant of the \<open>do \<dots> while\<close> loop: the entry
 definition dec_invl :: "byte list \<Rightarrow> byte list \<Rightarrow> 32 word \<Rightarrow> lifted_globals \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow>
     ulg \<times> 32 word \<times> 32 word \<times> 32 word \<Rightarrow> lifted_globals \<Rightarrow> bool" where
   "dec_invl cs os w s ix i' fu v u \<longleftrightarrow> (case v of (b, e, k, t) \<Rightarrow> \<exists>j bb n t1.
-     dec_statel cs j os b k w u \<and> dst_cap_'' u = dst_cap_'' s \<and> doe u = doe s \<and>
+     dec_statelr cs j os b k w u \<and> la (7 + bb) k u \<and> dst_cap_'' u = dst_cap_'' s \<and> doe u = doe s \<and>
      pool_of s (unat t) = Some (unat e, bb, n, t1) \<and> bb \<le> unat k \<and>
      (unat e \<le> 16 \<longrightarrow> ix = unat t \<and> i' = j + bb) \<and>
      (16 < unat e \<longrightarrow> unat e \<noteq> 99 \<and> unat e \<le> 32 \<and>
@@ -275,21 +275,21 @@ lemma DEC_alt:
 
 lemma dec_invlE:
   assumes "dec_invl cs os w s ix i' fu (b, e, k, t) u"
-  obtains j bb n t1 where "dec_statel cs j os b k w u" "dst_cap_'' u = dst_cap_'' s" "doe u = doe s"
+  obtains j bb n t1 where "dec_statelr cs j os b k w u" "la (7 + bb) k u" "dst_cap_'' u = dst_cap_'' s" "doe u = doe s"
     "pool_of s (unat t) = Some (unat e, bb, n, t1)" "bb \<le> unat k"
     "unat e \<le> 16 \<longrightarrow> ix = unat t \<and> i' = j + bb"
     "16 < unat e \<longrightarrow> unat e \<noteq> 99 \<and> unat e \<le> 32 \<and>
         walk fu (pool_of s) t1 (unat e - 16) (pbit cs) (j + bb) = Some (ix, i')"
   using assms unfolding dec_invl_def by auto
 
-lemma dec_statel_k24: "dec_statel cs j os b k w u \<Longrightarrow> unat k \<le> 24"
-  by (simp add: dec_statel_def dec_okl_def)
+lemma dec_statel_k24: "dec_statelr cs j os b k w u \<Longrightarrow> unat k \<le> 24"
+  by (simp add: dec_statelr_def dec_oklr_def)
 
 lemma dec_invl_valid:
   assumes inv: "dec_invl cs os w s ix i' fu (b, e, k, t) u"
   shows "IS_VALID(huft_C) u (huft_pool_'' u +\<^sub>p uint t)"
 proof -
-  obtain j bb n t1 where st: "dec_statel cs j os b k w u" and cap: "dst_cap_'' u = dst_cap_'' s"
+  obtain j bb n t1 where st: "dec_statelr cs j os b k w u" and lst: "la (7 + bb) k u" and cap: "dst_cap_'' u = dst_cap_'' s"
     and de: "doe u = doe s" and ps: "pool_of s (unat t) = Some (unat e, bb, n, t1)" and bk: "bb \<le> unat k"
     and lf': "unat e \<le> 16 \<longrightarrow> ix = unat t \<and> i' = j + bb"
     and nd: "16 < unat e \<longrightarrow> unat e \<noteq> 99 \<and> unat e \<le> 32 \<and>
@@ -306,7 +306,7 @@ lemma dec_invl_99:
   shows "e \<noteq> 0x63"
 proof
   assume e: "e = 0x63"
-  obtain j bb n t1 where st: "dec_statel cs j os b k w u" and cap: "dst_cap_'' u = dst_cap_'' s"
+  obtain j bb n t1 where st: "dec_statelr cs j os b k w u" and lst: "la (7 + bb) k u" and cap: "dst_cap_'' u = dst_cap_'' s"
     and de: "doe u = doe s" and ps: "pool_of s (unat t) = Some (unat e, bb, n, t1)" and bk: "bb \<le> unat k"
     and lf': "unat e \<le> 16 \<longrightarrow> ix = unat t \<and> i' = j + bb"
     and nd: "16 < unat e \<longrightarrow> unat e \<noteq> 99 \<and> unat e \<le> 32 \<and>
@@ -323,8 +323,8 @@ qed
 text \<open>The \<open>DUMPBITS\<close> of an entry's \<open>b\<close>.\<close>
 
 lemma dump_entry:
-  assumes st: "dec_statel cs j os b k w u" and p: "pool_of u (unat t) = Some (e, bb, n, t1)"
-    and bk: "bb \<le> unat k"
+  assumes st: "dec_statelr cs j os b k w u" and lst: "la (7 + bb) k u"
+    and p: "pool_of u (unat t) = Some (e, bb, n, t1)" and bk: "bb \<le> unat k"
   shows "uint (b_C (hp u t)) < ulg_width" "IS_VALID(huft_C) u (huft_pool_'' u +\<^sub>p uint t)"
     "dec_statel cs (j + bb) os (shiftr b (unat (b_C (hp u t)))) (k - UCAST(8 \<rightarrow> 32) (b_C (hp u t))) w u"
 proof -
@@ -340,7 +340,7 @@ proof -
     using hb bk by (simp add: word_le_nat_alt unat_ucast8)
   have "dec_statel cs (j + unat (UCAST(8 \<rightarrow> 32) (b_C (hp u t)))) os
       (b >> unat (UCAST(8 \<rightarrow> 32) (b_C (hp u t)))) (k - UCAST(8 \<rightarrow> 32) (b_C (hp u t))) w u"
-    by (rule DUMPBITS_statel[OF st le])
+    using DUMPBITS_statelr[OF st le] la_dump[OF lst le] hb by (simp add: dec_statel_r unat_ucast8)
   then show "dec_statel cs (j + bb) os (shiftr b (unat (b_C (hp u t)))) (k - UCAST(8 \<rightarrow> 32) (b_C (hp u t))) w u"
     by (simp only: unat_ucast8 hb)
 qed
@@ -349,7 +349,7 @@ lemma DWr_step:
   assumes inv: "dec_invl cs os w s ix i' fu (b, e, k, t) u" and c: "0x10 < e"
   shows "DWr w b e k t \<bullet> u \<lbrace>\<lambda>r u'. \<exists>v fu'. r = Result v \<and> fu = Suc fu' \<and> dec_invl cs os w s ix i' fu' v u'\<rbrace>"
 proof -
-  obtain j bb n t1 where st: "dec_statel cs j os b k w u" and cap: "dst_cap_'' u = dst_cap_'' s"
+  obtain j bb n t1 where st: "dec_statelr cs j os b k w u" and lst: "la (7 + bb) k u" and cap: "dst_cap_'' u = dst_cap_'' s"
     and de: "doe u = doe s" and ps: "pool_of s (unat t) = Some (unat e, bb, n, t1)" and bk: "bb \<le> unat k"
     and lf': "unat e \<le> 16 \<longrightarrow> ix = unat t \<and> i' = j + bb"
     and nd: "16 < unat e \<longrightarrow> unat e \<noteq> 99 \<and> unat e \<le> 32 \<and>
@@ -363,7 +363,7 @@ proof -
     by (rule pool_of_doe[OF de])
   have pu0: "pool_of u (unat t) = Some (unat e, bb, n, t1)"
     using ps pu by simp
-  note D = dump_entry[OF st pu0 bk]
+  note D = dump_entry[OF st lst pu0 bk]
   have eu: "unat (e - 0x10) = unat e - 16"
     by (rule unat_sub16[OF c'])
   have el: "e - 0x10 \<le> 16"
@@ -372,14 +372,16 @@ proof -
     unfolding DWr_def
     apply runs_to_vcg
     subgoal by (rule D(1))
-    apply (rule runs_to_weaken[OF NB_full[OF D(3) el]])
+    apply (rule runs_to_weaken[OF NB_full[OF D(3)[unfolded dec_statel_r, THEN conjunct1]
+          D(3)[unfolded dec_statel_r, THEN conjunct2] el]])
     apply (elim exE conjE)
     apply hypsubst
     apply (simp only: case_exception_or_result_Result prod.case)
     subgoal premises p for r u2 b2 k2
     proof -
-      have st2: "dec_statel cs (j + bb) os b2 k2 w u2" and ek: "e - 0x10 \<le> k2"
+      have st2: "dec_statelr cs (j + bb) os b2 k2 w u2" and ek: "e - 0x10 \<le> k2"
         and cap2: "dst_cap_'' u2 = dst_cap_'' u" and de2: "doe u2 = doe u"
+        and la2: "la (max 7 (unat (e - 0x10) - 1)) k2 u2"
         using p by simp_all
       have pu2: "pool_of u2 = pool_of s"
         using pool_of_doe[OF de2] pu by simp
@@ -387,14 +389,14 @@ proof -
         using ps pu2 by simp
       have ht2: "unat (UCAST(16 \<rightarrow> 32) (t_C (hp u2 t))) = t1"
         unfolding uint_nat[of t] unat_ucast16 by (rule pool_ofD(6)[OF pu20])
-      have ok2: "dec_okl cs (j + bb) b2 k2 u2"
-        using st2 by (simp add: dec_statel_def)
+      have ok2: "dec_oklr cs (j + bb) b2 k2 u2"
+        using st2 by (simp add: dec_statelr_def)
       have Lk: "unat e - 16 \<le> unat k2"
         using ek eu by (simp add: word_le_nat_alt)
       obtain f0 I e1 b1 n1 t2 where f: "fu = Suc f0"
         and I: "UCAST(16 \<rightarrow> 32) (t_C (hp u2 t)) + (u32_of_ulg b2 AND UCAST(16 \<rightarrow> 32) (mask_bits.[unat e - 16])) = of_nat I"
         and Iu: "uint (of_nat I :: 32 word) = int I" and In: "unat (of_nat I :: 32 word) = I"
-        and pI: "pool_of s I = Some (e1, b1, n1, t2)" and b1: "b1 \<le> unat e - 16"
+        and pI: "pool_of s I = Some (e1, b1, n1, t2)" and b1: "b1 \<le> unat e - 16" and b18: "unat e - 16 \<le> b1 + 8"
         and lf: "e1 \<le> 16 \<Longrightarrow> ix = I \<and> i' = j + bb + b1"
         and nd1: "16 < e1 \<Longrightarrow> e1 \<noteq> 99 \<and> e1 \<le> 32 \<and> walk f0 (pool_of s) t2 (e1 - 16) (pbit cs) (j + bb + b1) = Some (ix, i')"
         by (rule lookupl[OF ok2 pu2 Lk wk ht2]) blast
@@ -406,9 +408,11 @@ proof -
         using pool_ofD(3)[OF pI2] Iu by (simp add: unat_ucast8)
       have vt: "IS_VALID(huft_C) u2 (huft_pool_'' u2 +\<^sub>p uint t)"
         unfolding uint_nat[of t] by (rule pool_ofD(2)[OF pu20])
+      have laI: "la (7 + b1) k2 u2"
+        using la_mono[OF la2] eu b18 by simp
       have inv2: "dec_invl cs os w s ix i' f0 (b2, UCAST(8 \<rightarrow> 32) (e_C (hp u2 (of_nat I))), k2, of_nat I) u2"
         unfolding dec_invl_def
-        using st2 cap2 cap de2 de pI In eI b1 Lk lf nd1 by auto
+        using st2 laI cap2 cap de2 de pI In eI b1 Lk lf nd1 by auto
       show ?thesis
         apply runs_to_vcg
         subgoal using el by (simp add: word_less_nat_alt word_le_nat_alt)
@@ -428,7 +432,7 @@ lemma leaf_facts:
     dec_statel cs i' os (shiftr b (unat (b_C (hp u t)))) (k - UCAST(8 \<rightarrow> 32) (b_C (hp u t))) w u \<and>
     dst_cap_'' u = dst_cap_'' s \<and> doe u = doe s"
 proof -
-  obtain j bb n t1 where st: "dec_statel cs j os b k w u" and cap: "dst_cap_'' u = dst_cap_'' s"
+  obtain j bb n t1 where st: "dec_statelr cs j os b k w u" and lst: "la (7 + bb) k u" and cap: "dst_cap_'' u = dst_cap_'' s"
     and de: "doe u = doe s" and ps: "pool_of s (unat t) = Some (unat e, bb, n, t1)" and bk: "bb \<le> unat k"
     and lf': "unat e \<le> 16 \<longrightarrow> ix = unat t \<and> i' = j + bb"
     and nd: "16 < unat e \<longrightarrow> unat e \<noteq> 99 \<and> unat e \<le> 32 \<and>
@@ -438,7 +442,7 @@ proof -
     using lf by (simp add: word_less_nat_alt)
   have pu0: "pool_of u (unat t) = Some (unat e, bb, n, t1)"
     using ps pool_of_doe[OF de] by simp
-  note D = dump_entry[OF st pu0 bk]
+  note D = dump_entry[OF st lst pu0 bk]
   show ?thesis
     using D lf'[rule_format, OF e16] ps cap de by auto
 qed
@@ -489,7 +493,7 @@ proof -
        dst_cap_'' u = dst_cap_'' s \<and> doe u = doe s\<rbrace>"
     if inv: "dec_invl cs os w s ix i' fu (b, e, k, t) u" and lf: "\<not> 0x10 < e" for fu b e k t u
   proof -
-    obtain j bb n t1 where st: "dec_statel cs j os b k w u" and cap: "dst_cap_'' u = dst_cap_'' s"
+    obtain j bb n t1 where st: "dec_statelr cs j os b k w u" and lst: "la (7 + bb) k u" and cap: "dst_cap_'' u = dst_cap_'' s"
       and de: "doe u = doe s" and ps: "pool_of s (unat t) = Some (unat e, bb, n, t1)" and bk: "bb \<le> unat k"
       and lf': "unat e \<le> 16 \<longrightarrow> ix = unat t \<and> i' = j + bb"
       and nd: "16 < unat e \<longrightarrow> unat e \<noteq> 99 \<and> unat e \<le> 32 \<and>
@@ -499,7 +503,7 @@ proof -
       using lf by (simp add: word_less_nat_alt)
     have pu0: "pool_of u (unat t) = Some (unat e, bb, n, t1)"
       using ps pool_of_doe[OF de] by simp
-    note D = dump_entry[OF st pu0 bk]
+    note D = dump_entry[OF st lst pu0 bk]
     show ?thesis
       apply runs_to_vcg
       subgoal by (rule D(2))
@@ -511,23 +515,25 @@ proof -
   show ?thesis
     unfolding DEC_alt
     apply runs_to_vcg
-    apply (rule runs_to_weaken[OF NB_full[OF st wl]])
+    apply (rule runs_to_weaken[OF NB_full[OF st[unfolded dec_statel_r, THEN conjunct1]
+          st[unfolded dec_statel_r, THEN conjunct2] wl]])
     apply (elim exE conjE)
     apply hypsubst
     apply (simp only: Result_eq_Result Result_neq_Exn simp_thms prod.case case_exception_or_result_Result)
     subgoal premises p for r u1 b1 k1
     proof -
-      have st1: "dec_statel cs i os b1 k1 w u1" and bk1: "nat bl \<le> unat k1"
+      have st1: "dec_statelr cs i os b1 k1 w u1" and bk1: "nat bl \<le> unat k1"
         and cap1: "dst_cap_'' u1 = dst_cap_'' s" and de1: "doe u1 = doe s"
+        and la1: "la (max 7 (nat bl - 1)) k1 u1"
         using p lw by (simp_all add: word_le_nat_alt)
       have pu1: "pool_of u1 = pool_of s"
         by (rule pool_of_doe[OF de1])
-      have ok1: "dec_okl cs i b1 k1 u1"
-        using st1 by (simp add: dec_statel_def)
+      have ok1: "dec_oklr cs i b1 k1 u1"
+        using st1 by (simp add: dec_statelr_def)
       obtain f0 I e1 b0 n1 t2 where f: "f = Suc f0"
         and I: "tz0 + (u32_of_ulg b1 AND UCAST(16 \<rightarrow> 32) (mask_bits.[nat bl])) = of_nat I"
         and Iu: "uint (of_nat I :: 32 word) = int I" and In: "unat (of_nat I :: 32 word) = I"
-        and pI: "pool_of s I = Some (e1, b0, n1, t2)" and b0: "b0 \<le> nat bl"
+        and pI: "pool_of s I = Some (e1, b0, n1, t2)" and b0: "b0 \<le> nat bl" and b08: "nat bl \<le> b0 + 8"
         and lf: "e1 \<le> 16 \<Longrightarrow> ix = I \<and> i' = i + b0"
         and nd1: "16 < e1 \<Longrightarrow> e1 \<noteq> 99 \<and> e1 \<le> 32 \<and> walk f0 (pool_of s) t2 (e1 - 16) (pbit cs) (i + b0) = Some (ix, i')"
         by (rule lookupl[OF ok1 pu1 bk1 wk refl]) blast
@@ -537,9 +543,11 @@ proof -
         by (rule pool_ofD(2)[OF pI1])
       have eI: "unat (UCAST(8 \<rightarrow> 32) (e_C (hp u1 (of_nat I)))) = e1"
         using pool_ofD(3)[OF pI1] Iu by (simp add: unat_ucast8)
+      have laI: "la (7 + b0) k1 u1"
+        using la_mono[OF la1] b08 by simp
       have inv1: "dec_invl cs os w s ix i' f0 (b1, UCAST(8 \<rightarrow> 32) (e_C (hp u1 (of_nat I))), k1, of_nat I) u1"
         unfolding dec_invl_def
-        using st1 cap1 de1 pI In eI b0 bk1 lf nd1 by auto
+        using st1 laI cap1 de1 pI In eI b0 bk1 lf nd1 by auto
       show ?thesis
         apply (simp only: I Iu)
         apply runs_to_vcg

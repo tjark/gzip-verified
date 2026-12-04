@@ -4,7 +4,7 @@ begin
 
 section \<open>The main loop of \<open>huft_build\<close>\<close>
 
-context gzip_core_global_addresses
+context gzip_all_global_addresses
 begin
 
 subsection \<open>The invariant of the main loop\<close>
@@ -141,7 +141,7 @@ definition bsetup :: "nat list \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow>
         IS_VALID(16 word) s0 (hb_d_'' s0 +\<^sub>p uint (hb_v_'' s0.[j] - hb_s_'' s0))) \<and>
      (\<forall>m. V m = hval (s0\<lparr>hb_p_'' := of_nat (min m N)\<rparr>)) \<and>
      ((code_seq.complete ks G \<and> length ks < 2 ^ Suc L) \<or> G \<le> 2 * L) \<and>
-     0 < length ks \<and> ks ! 0 \<le> L \<and> L \<le> G \<and> (\<exists>m < length ks. ks ! m = G) \<and>
+     0 < length ks \<and> ks ! 0 \<le> L \<and> L \<le> ks ! 0 + 8 \<and> L \<le> G \<and> (\<exists>m < length ks. ks ! m = G) \<and>
      code_seq.complete ks G \<and> unat (huft_used_'' s0) + tb (length ks) G L \<le> 0x3FFF"
 
 subsection \<open>\<open>huft_entry\<close>\<close>
@@ -880,7 +880,7 @@ proof -
             ultimately show ?thesis
               using n1(11) that(3) by simp
           qed
-          note no' = no[OF a1 pl1 n10]
+          note no' = no[OF a1 pl1 n10 G16]
           have cover: "hb.hb_k m \<le> d' + zb"
             using no'(10) .
           have lp': "length (pth @ [Tn]) = Suc (Suc H)"
@@ -1013,6 +1013,7 @@ proof -
     and cb: "\<forall>k' < 17. unat (hb_c_'' s0.[k']) \<le> 2 ^ 16"
     and cnt: "\<forall>k'. 1 \<le> k' \<longrightarrow> k' < 17 \<longrightarrow> unat (hb_c_'' s0.[k']) = code_seq.hb_c ks k'"
     and M0: "0 < length ks" and k0: "ks ! 0 \<le> L" and LG: "L \<le> G" and Gk: "\<exists>m < length ks. ks ! m = G"
+    and k8: "L \<le> ks ! 0 + 8"
     using su unfolding bsetup_def by blast+
   interpret hb: huft_tables ks G L V
     by (rule ht)
@@ -1101,7 +1102,7 @@ proof -
       have frt: "bframe t = bframe s0"
         using bframe_tab_erase[OF n1(11) te] fr by simp
       define T0 where "T0 = (used + 2, 0::nat, 0::nat, L)"
-      note ro = hb.root_ok[OF M0, of "used + 2", folded T0_def]
+      note ro = hb.root_ok[OF M0 _ k8, of "used + 2", folded T0_def]
       have pft: "pfr s0 t {T0} (used + 1 + 2 ^ L)"
       proof -
         have u0: "unat (huft_used_'' s0) \<le> used"

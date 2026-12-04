@@ -10,17 +10,82 @@ text \<open>
   bytes of the stream, and \<open>src_pos\<close> counts the bytes taken from \<open>src\<close>.
 \<close>
 
-text \<open>\<open>inb_ok cs q s\<close>: the unread input buffer holds the stream bytes from \<open>q\<close> on.\<close>
+text \<open>
+  \<open>inb_ok cs q s\<close>: the unread input buffer holds the stream bytes from \<open>q\<close> on, and the bytes
+  already read from it, \<open>inbuf[0..inptr)\<close>, are the stream bytes just before \<open>q\<close> (\<open>inb_hist\<close>).
+  The history is what makes Gzip's rewind \<open>while (bk >= 8) inptr--\<close> after the last block
+  correct.
+\<close>
+
+definition inb_hist :: "byte list \<Rightarrow> nat \<Rightarrow> lifted_globals \<Rightarrow> bool" where
+  "inb_hist cs q s \<longleftrightarrow> unat (inptr_'' s) \<le> q \<and>
+     (\<forall>j<unat (inptr_'' s). heap_w8 s (inbuf_'' s +\<^sub>p int j) = pbyte8 cs (q - unat (inptr_'' s) + j))"
 
 definition inb_ok :: "byte list \<Rightarrow> nat \<Rightarrow> lifted_globals \<Rightarrow> bool" where
   "inb_ok cs q s \<longleftrightarrow> unat (inptr_'' s) \<le> unat (insize_'' s) \<and> unat (insize_'' s) \<le> 32768 \<and>
      (let m = unat (insize_'' s) - unat (inptr_'' s) in
        (\<forall>j<m. heap_w8 s (inbuf_'' s +\<^sub>p int (unat (inptr_'' s) + j)) = pbyte8 cs (q + j)) \<and>
-       unat (src_pos_'' s) = min (length cs) (q + m) \<and> (length cs < q + m \<longrightarrow> m = 0))"
+       unat (src_pos_'' s) = min (length cs) (q + m) \<and> (length cs < q + m \<longrightarrow> m = 0)) \<and>
+     inb_hist cs q s"
+
+text \<open>\<open>inb_ok\<close> only depends on the input counters and the input buffer.\<close>
+
+lemma inb_ok_cong:
+  assumes ok: "inb_ok cs q s" and e: "inbuf_'' t = inbuf_'' s" "inptr_'' t = inptr_'' s"
+    "insize_'' t = insize_'' s" "src_pos_'' t = src_pos_'' s"
+    and h: "\<forall>j<32768. heap_w8 t (inbuf_'' s +\<^sub>p int j) = heap_w8 s (inbuf_'' s +\<^sub>p int j)"
+  shows "inb_ok cs q t"
+proof -
+  have le: "unat (inptr_'' s) \<le> unat (insize_'' s)" "unat (insize_'' s) \<le> 32768"
+    using ok by (simp_all add: inb_ok_def)
+  have h1: "heap_w8 t (inbuf_'' s +\<^sub>p int (unat (inptr_'' s) + j)) = heap_w8 s (inbuf_'' s +\<^sub>p int (unat (inptr_'' s) + j))"
+    if "j < unat (insize_'' s) - unat (inptr_'' s)" for j
+    using h[rule_format, of "unat (inptr_'' s) + j"] that le by simp
+  have h2: "heap_w8 t (inbuf_'' s +\<^sub>p int j) = heap_w8 s (inbuf_'' s +\<^sub>p int j)"
+    if "j < unat (inptr_'' s)" for j
+    using h[rule_format, of j] that le by simp
+  show ?thesis
+    using ok le h1 h2 unfolding inb_ok_def inb_hist_def Let_def e by simp
+qed
+
+text \<open>
+  \<open>la L k s\<close>: the bit buffer of \<open>k\<close> bits holds at most \<open>L\<close> bits beyond the bytes that are
+  still in the input buffer before \<open>inptr\<close> (the lookahead). Between codes it is at most 7,
+  so that the whole bytes in the bit buffer can be given back by \<open>inptr--\<close>. \<open>NEEDBITS(n)\<close>
+  raises it to at most \<open>n - 1\<close> (a refill happens with fewer than \<open>n\<close> bits and sets
+  \<open>inptr\<close> to 1), and \<open>DUMPBITS(d)\<close> lowers it by \<open>d\<close>.
+\<close>
+
+definition la :: "nat \<Rightarrow> 32 word \<Rightarrow> lifted_globals \<Rightarrow> bool" where
+  "la L k s \<longleftrightarrow> unat k \<le> 8 * unat (inptr_'' s) + L"
+
+lemma la_mono: "la L k s \<Longrightarrow> L \<le> L' \<Longrightarrow> la L' k s"
+  by (simp add: la_def)
+
+lemma la_dump:
+  assumes "la L k s" "n \<le> k"
+  shows "la (L - unat n) (k - n) s"
+proof -
+  have "unat (k - n) = unat k - unat n"
+    using assms(2) by (simp add: unat_sub)
+  then show ?thesis
+    using assms(1) by (simp add: la_def)
+qed
+
+lemma la_read:
+  assumes "la L k s" "unat (k + 8) = unat k + 8" "unat (inptr_'' s) < 32768"
+  shows "la L (k + 8) (inptr_''_update (\<lambda>a. a + 1) s)"
+proof -
+  have "unat (inptr_'' s + 1) = unat (inptr_'' s) + unat (1 :: 32 word)"
+    using assms(3) by (intro unat_add_lem[THEN iffD1]) simp
+  then show ?thesis
+    using assms(1,2) by (simp add: la_def)
+qed
 
 definition dec_ok :: "byte list \<Rightarrow> nat \<Rightarrow> lifted_globals \<Rightarrow> bool" where
   "dec_ok cs i s \<longleftrightarrow> src_ok cs s \<and> unat (bk_'' s) \<le> 24 \<and> (i + unat (bk_'' s)) mod 8 = 0 \<and>
-     buf_ok cs i (unat (bk_'' s)) (unat (bb_'' s)) \<and> inb_ok cs ((i + unat (bk_'' s)) div 8) s"
+     buf_ok cs i (unat (bk_'' s)) (unat (bb_'' s)) \<and> inb_ok cs ((i + unat (bk_'' s)) div 8) s \<and>
+     la 7 (bk_'' s) s"
 
 text \<open>Reading input changes only the bit buffer, the input buffer and its counters.\<close>
 
@@ -150,6 +215,31 @@ proof -
       using lt le by (intro unat_add_lem[THEN iffD1]) simp
     then show ?thesis by simp
   qed
+  have hi: "inb_hist cs q t"
+    using assms(1) by (simp add: inb_ok_def)
+  have hist: "inb_hist cs (Suc q) (inptr_''_update (\<lambda>a. a + 1) t)"
+    unfolding inb_hist_def
+  proof (intro conjI allI impI)
+    show "unat (inptr_'' (inptr_''_update (\<lambda>a. a + 1) t)) \<le> Suc q"
+      using hi i1 by (simp add: inb_hist_def)
+  next
+    fix j assume j: "j < unat (inptr_'' (inptr_''_update (\<lambda>a. a + 1) t))"
+    have iq: "unat (inptr_'' t) \<le> q"
+      using hi by (simp add: inb_hist_def)
+    show "heap_w8 (inptr_''_update (\<lambda>a. a + 1) t) (inbuf_'' (inptr_''_update (\<lambda>a. a + 1) t) +\<^sub>p int j) =
+        pbyte8 cs (Suc q - unat (inptr_'' (inptr_''_update (\<lambda>a. a + 1) t)) + j)"
+    proof (cases "j < unat (inptr_'' t)")
+      case True
+      then show ?thesis
+        using hi i1 iq by (simp add: inb_hist_def)
+    next
+      case False
+      then have "j = unat (inptr_'' t)"
+        using j i1 by simp
+      then show ?thesis
+        using hv[rule_format, OF m0] i1 iq by simp
+    qed
+  qed
   show "inb_ok cs (Suc q) (inptr_''_update (\<lambda>a. a + 1) t)"
     unfolding inb_ok_def Let_def
   proof (intro conjI allI impI)
@@ -176,7 +266,7 @@ proof -
     assume "length cs < Suc q + (unat (insize_'' (inptr_''_update (\<lambda>a. a + 1) t)) - unat (inptr_'' (inptr_''_update (\<lambda>a. a + 1) t)))"
     then show "unat (insize_'' (inptr_''_update (\<lambda>a. a + 1) t)) - unat (inptr_'' (inptr_''_update (\<lambda>a. a + 1) t)) = 0"
       using pad lt i1 by simp
-  qed
+  qed (rule hist)
 qed
 
 text \<open>An empty input buffer is refilled by \<open>fill_inbuf\<close>.\<close>
@@ -210,6 +300,9 @@ proof -
          int (unat (inptr_'' (t\<lparr>heap_w8 := h, insize_'' := n, inptr_'' := 1, src_pos_'' := sp\<rparr>)) + j)) =
         pbyte8 cs (Suc q + j)"
       by simp
+  next
+    show "inb_hist cs (Suc q) (t\<lparr>heap_w8 := h, insize_'' := n, inptr_'' := 1, src_pos_'' := sp\<rparr>)"
+      using hv[rule_format, of 0] n by (simp add: inb_hist_def)
   qed (use n sp pad in auto)
 qed
 
@@ -224,7 +317,7 @@ lemma src_ok_upd [simp]:
 lemma inb_ok_upd [simp]:
   "inb_ok cs q (bb_''_update fb t) = inb_ok cs q t"
   "inb_ok cs q (bk_''_update f t) = inb_ok cs q t"
-  by (simp_all add: inb_ok_def)
+  by (simp_all add: inb_ok_def inb_hist_def)
 
 lemma src_ok_filled:
   assumes "src_ok cs t" "filled cs q t t1"
@@ -258,12 +351,22 @@ text \<open>
   \<open>fill_inbuf\<close>), so the frame ignores it.
 \<close>
 
-definition dec_okl :: "byte list \<Rightarrow> nat \<Rightarrow> ulg \<Rightarrow> 32 word \<Rightarrow> lifted_globals \<Rightarrow> bool" where
-  "dec_okl cs i b k s \<longleftrightarrow> src_ok cs s \<and> unat k \<le> 24 \<and> (i + unat k) mod 8 = 0 \<and>
+definition dec_oklr :: "byte list \<Rightarrow> nat \<Rightarrow> ulg \<Rightarrow> 32 word \<Rightarrow> lifted_globals \<Rightarrow> bool" where
+  "dec_oklr cs i b k s \<longleftrightarrow> src_ok cs s \<and> unat k \<le> 24 \<and> (i + unat k) mod 8 = 0 \<and>
      buf_ok cs i (unat k) (unat b) \<and> inb_ok cs ((i + unat k) div 8) s"
 
+text \<open>Between codes, the lookahead is at most 7.\<close>
+
+definition dec_okl :: "byte list \<Rightarrow> nat \<Rightarrow> ulg \<Rightarrow> 32 word \<Rightarrow> lifted_globals \<Rightarrow> bool" where
+  "dec_okl cs i b k s \<longleftrightarrow> dec_oklr cs i b k s \<and> la 7 k s"
+
+lemma la_filled:
+  assumes "filled cs q s t" "unat k \<le> 8 + L"
+  shows "la L k t"
+  using assms by (auto simp: filled_def la_def)
+
 lemma dec_ok_dec_okl: "dec_ok cs i s \<longleftrightarrow> dec_okl cs i (bb_'' s) (bk_'' s) s"
-  by (simp add: dec_ok_def dec_okl_def)
+  by (simp add: dec_ok_def dec_okl_def dec_oklr_def)
 
 definition dec_framel :: "lifted_globals \<Rightarrow> lifted_globals \<Rightarrow> bool" where
   "dec_framel s t \<longleftrightarrow> dec_erase (t\<lparr>outcnt_'' := 0\<rparr>) = dec_erase (s\<lparr>outcnt_'' := 0\<rparr>) \<and>
@@ -315,15 +418,15 @@ lemma filled_outcnt: "filled cs q s t \<Longrightarrow> outcnt_'' t = outcnt_'' 
   by (auto simp: filled_def)
 
 lemma inb_ok_outcnt [simp]: "inb_ok cs q (outcnt_''_update f t) = inb_ok cs q t"
-  by (simp add: inb_ok_def)
+  by (simp add: inb_ok_def inb_hist_def)
 
-context gzip_core_global_addresses
+context gzip_all_global_addresses
 begin
 
 text \<open>The loop of \<open>NEEDBITS(n)\<close>, as AutoCorres2 produces it at every use.\<close>
 
 theorem NEEDBITS_loop:
-  assumes ok: "dec_okl cs i b k s" and n: "n \<le> 16"
+  assumes ok: "dec_oklr cs i b k s" and la0: "la L k s" and n: "n \<le> 16"
   shows "whileLoop (\<lambda>(b, k) s. k < n)
       (\<lambda>(b, k).
           do {
@@ -343,19 +446,21 @@ theorem NEEDBITS_loop:
             return (b, k + 8)
           })
       (b, k) \<bullet> s
-    \<lbrace>\<lambda>r t. \<exists>b' k'. r = Result (b', k') \<and> dec_okl cs i b' k' t \<and> n \<le> k' \<and> dec_framel s t \<and>
+    \<lbrace>\<lambda>r t. \<exists>b' k'. r = Result (b', k') \<and> dec_oklr cs i b' k' t \<and> la (max L (unat n - 1)) k' t \<and> n \<le> k' \<and> dec_framel s t \<and>
        (outcnt_'' s = w \<longrightarrow> outcnt_'' t = w)\<rbrace>"
-  apply (rule runs_to_whileLoop_res'[where I = "\<lambda>(b, k) t. dec_okl cs i b k t \<and> dec_framel s t \<and>
+  apply (rule runs_to_whileLoop_res'[where I = "\<lambda>(b, k) t. dec_oklr cs i b k t \<and> la (max L (unat n - 1)) k t \<and> dec_framel s t \<and>
        (outcnt_'' s = w \<longrightarrow> outcnt_'' t = w)"
         and R = "measure (\<lambda>((b, k), t). 32 - unat k)"])
   subgoal by simp
-  subgoal using ok by simp
+  subgoal using ok la_mono[OF la0, of "max L (unat n - 1)"] by simp
   subgoal by (auto simp: not_less)
   apply (simp only: split_paired_all prod.case)
   subgoal for b k t
   proof -
-    assume lt: "k < n" and okfr: "dec_okl cs i b k t \<and> dec_framel s t \<and> (outcnt_'' s = w \<longrightarrow> outcnt_'' t = w)"
-    then have ok: "dec_okl cs i b k t" and fr: "dec_framel s t" and oc: "outcnt_'' s = w \<longrightarrow> outcnt_'' t = w"
+    assume lt: "k < n" and okfr: "dec_oklr cs i b k t \<and> la (max L (unat n - 1)) k t \<and> dec_framel s t \<and>
+      (outcnt_'' s = w \<longrightarrow> outcnt_'' t = w)"
+    then have ok: "dec_oklr cs i b k t" and lk: "la (max L (unat n - 1)) k t" and fr: "dec_framel s t"
+      and oc: "outcnt_'' s = w \<longrightarrow> outcnt_'' t = w"
       by simp_all
     define kn where "kn = unat k"
     define q where "q = (i + kn) div 8"
@@ -369,7 +474,11 @@ theorem NEEDBITS_loop:
     qed
     have sok: "src_ok cs t" and md: "(i + kn) mod 8 = 0"
       and bo: "buf_ok cs i kn (unat b)" and ib: "inb_ok cs q t"
-      using ok by (simp_all add: dec_okl_def kn_def q_def)
+      using ok by (simp_all add: dec_oklr_def kn_def q_def)
+    have kM: "kn + 8 \<le> 8 + max L (unat n - 1)"
+      using lt by (simp add: kn_def word_less_nat_alt)
+    have laF: "la (max L (unat n - 1)) (k + 8) ta" if "filled cs q0 t0 ta" for q0 t0 ta
+      using la_filled[OF that, of "k + 8"] bk8 kM by (simp add: kn_def)
     have nb: "buf_ok cs i (kn + 8) (unat (b || (UCAST(8 \<rightarrow> addr_bitsize) (pbyte8 cs q) << kn)))"
       using buf_ok_or[OF bo md k15] by (simp add: q_def)
     have md': "(i + (kn + 8)) mod 8 = 0" and q': "(i + (kn + 8)) div 8 = Suc q"
@@ -392,8 +501,17 @@ theorem NEEDBITS_loop:
       apply runs_to_vcg
       subgoal by (rule v)
       subgoal premises p
-        unfolding dec_okl_def
+        unfolding dec_oklr_def
         using sok k15 bk8 nb md' q' inb_ok_take[OF ib p] by (simp add: kn_def)
+      subgoal premises p
+      proof -
+        have "unat (inptr_'' t) < 32768"
+          using ib p by (simp add: inb_ok_def word_less_nat_alt)
+        moreover have "unat (k + 8) = unat k + 8"
+          using bk8 by (simp add: kn_def)
+        ultimately show ?thesis
+          using la_read[OF lk] by simp
+      qed
       subgoal
         using fr by (simp add: dec_framel_def dec_erase_def)
       subgoal using oc by simp
@@ -407,12 +525,13 @@ theorem NEEDBITS_loop:
           apply clarsimp
           apply runs_to_vcg
           subgoal for ta
+            apply (frule laF)
             apply (frule dec_erase_filled(1))
             apply (frule dec_erase_filled(2))
             apply (frule inb_ok_filled)
             apply (frule src_ok_filled[OF sok'])
             apply (frule filled_outcnt)
-            using k15 bk8 nb md' q' dec_framel_filled[OF fr] by (auto simp: dec_okl_def kn_def)
+            using k15 bk8 kM nb md' q' dec_framel_filled[OF fr] by (auto simp: dec_oklr_def kn_def)
           done
       qed
       done
@@ -423,7 +542,7 @@ theorem NEEDBITS_loop:
 text \<open>The variant in \<open>inflate_codes\<close>, with a guard on the shift distance.\<close>
 
 theorem NEEDBITS_loopg:
-  assumes ok: "dec_okl cs i b k s" and n: "n \<le> 16"
+  assumes ok: "dec_oklr cs i b k s" and la0: "la L k s" and n: "n \<le> 16"
   shows "whileLoop (\<lambda>(b, k) s. k < n)
       (\<lambda>(b, k).
           do {
@@ -445,19 +564,21 @@ theorem NEEDBITS_loopg:
             return (b, k + 8)
           })
       (b, k) \<bullet> s
-    \<lbrace>\<lambda>r t. \<exists>b' k'. r = Result (b', k') \<and> dec_okl cs i b' k' t \<and> n \<le> k' \<and> dec_framel s t \<and>
+    \<lbrace>\<lambda>r t. \<exists>b' k'. r = Result (b', k') \<and> dec_oklr cs i b' k' t \<and> la (max L (unat n - 1)) k' t \<and> n \<le> k' \<and> dec_framel s t \<and>
        (outcnt_'' s = w \<longrightarrow> outcnt_'' t = w)\<rbrace>"
-  apply (rule runs_to_whileLoop_res'[where I = "\<lambda>(b, k) t. dec_okl cs i b k t \<and> dec_framel s t \<and>
+  apply (rule runs_to_whileLoop_res'[where I = "\<lambda>(b, k) t. dec_oklr cs i b k t \<and> la (max L (unat n - 1)) k t \<and> dec_framel s t \<and>
        (outcnt_'' s = w \<longrightarrow> outcnt_'' t = w)"
         and R = "measure (\<lambda>((b, k), t). 32 - unat k)"])
   subgoal by simp
-  subgoal using ok by simp
+  subgoal using ok la_mono[OF la0, of "max L (unat n - 1)"] by simp
   subgoal by (auto simp: not_less)
   apply (simp only: split_paired_all prod.case)
   subgoal for b k t
   proof -
-    assume lt: "k < n" and okfr: "dec_okl cs i b k t \<and> dec_framel s t \<and> (outcnt_'' s = w \<longrightarrow> outcnt_'' t = w)"
-    then have ok: "dec_okl cs i b k t" and fr: "dec_framel s t" and oc: "outcnt_'' s = w \<longrightarrow> outcnt_'' t = w"
+    assume lt: "k < n" and okfr: "dec_oklr cs i b k t \<and> la (max L (unat n - 1)) k t \<and> dec_framel s t \<and>
+      (outcnt_'' s = w \<longrightarrow> outcnt_'' t = w)"
+    then have ok: "dec_oklr cs i b k t" and lk: "la (max L (unat n - 1)) k t" and fr: "dec_framel s t"
+      and oc: "outcnt_'' s = w \<longrightarrow> outcnt_'' t = w"
       by simp_all
     define kn where "kn = unat k"
     define q where "q = (i + kn) div 8"
@@ -471,7 +592,11 @@ theorem NEEDBITS_loopg:
     qed
     have sok: "src_ok cs t" and md: "(i + kn) mod 8 = 0"
       and bo: "buf_ok cs i kn (unat b)" and ib: "inb_ok cs q t"
-      using ok by (simp_all add: dec_okl_def kn_def q_def)
+      using ok by (simp_all add: dec_oklr_def kn_def q_def)
+    have kM: "kn + 8 \<le> 8 + max L (unat n - 1)"
+      using lt by (simp add: kn_def word_less_nat_alt)
+    have laF: "la (max L (unat n - 1)) (k + 8) ta" if "filled cs q0 t0 ta" for q0 t0 ta
+      using la_filled[OF that, of "k + 8"] bk8 kM by (simp add: kn_def)
     have nb: "buf_ok cs i (kn + 8) (unat (b || (UCAST(8 \<rightarrow> addr_bitsize) (pbyte8 cs q) << kn)))"
       using buf_ok_or[OF bo md k15] by (simp add: q_def)
     have md': "(i + (kn + 8)) mod 8 = 0" and q': "(i + (kn + 8)) div 8 = Suc q"
@@ -495,8 +620,17 @@ theorem NEEDBITS_loopg:
       subgoal using k15 by (simp add: kn_def word_less_nat_alt)
       subgoal by (rule v)
       subgoal premises p
-        unfolding dec_okl_def
+        unfolding dec_oklr_def
         using sok k15 bk8 nb md' q' inb_ok_take[OF ib p] by (simp add: kn_def)
+      subgoal premises p
+      proof -
+        have "unat (inptr_'' t) < 32768"
+          using ib p by (simp add: inb_ok_def word_less_nat_alt)
+        moreover have "unat (k + 8) = unat k + 8"
+          using bk8 by (simp add: kn_def)
+        ultimately show ?thesis
+          using la_read[OF lk] by simp
+      qed
       subgoal
         using fr by (simp add: dec_framel_def dec_erase_def)
       subgoal using oc by simp
@@ -511,12 +645,14 @@ theorem NEEDBITS_loopg:
           apply runs_to_vcg
           subgoal using k15 by (simp add: kn_def word_less_nat_alt)
           subgoal for ta
+            apply (frule laF)
             apply (frule dec_erase_filled(1))
             apply (frule dec_erase_filled(2))
             apply (frule inb_ok_filled)
             apply (frule src_ok_filled[OF sok'])
             apply (frule filled_outcnt)
-            using k15 bk8 nb md' q' dec_framel_filled[OF fr] by (auto simp: dec_okl_def kn_def)
+            using k15 bk8 kM nb md' q' dec_framel_filled[OF fr] by (auto simp: dec_oklr_def kn_def)
+          subgoal for ta using laF by simp
           subgoal for ta
             apply (frule dec_erase_filled(1), frule dec_erase_filled(2))
             using dec_framel_filled[OF fr] by (auto simp: dec_erase_def)

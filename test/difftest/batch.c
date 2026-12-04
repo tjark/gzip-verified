@@ -10,7 +10,8 @@
              length m, then m bytes of output.
 
    Before each call, all work buffers are cleared, as in a freshly started
-   gzip process (gzip's buffers are static and zero-initialised).  */
+   gzip process (gzip's buffers are static and zero-initialised).
+   Compression stores no file name and time stamp 0, as gzip -n.  */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -58,6 +59,7 @@ static void clear (void)
   memset (w.window, 0, SZ_WIN);
   memset (w.prev, 0, SZ_PREV);
   memset (w.huft_pool, 0, SZ_HUFT);
+  memset (w.hdr, 0, HDR_SIZE);
 }
 
 int main (void)
@@ -71,6 +73,7 @@ int main (void)
   w.window = malloc (SZ_WIN);
   w.prev = malloc (SZ_PREV);
   w.huft_pool = malloc (SZ_HUFT);
+  w.hdr = malloc (HDR_SIZE);
   for (;;) {
     unsigned char hd[2];
     unsigned n, cap;
@@ -85,7 +88,7 @@ int main (void)
     clear ();
     if (hd[0] == 'c') {
       set_level (hd[1]);
-      r = zip (in, n, out, cap, &w);
+      r = zip (in, n, out, cap, &w, NULL, 0);
     } else {
       r = unzip (in, n, out, cap, &w);
     }
