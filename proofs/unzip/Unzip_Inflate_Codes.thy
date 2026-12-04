@@ -44,7 +44,7 @@ proof (induction ts arbitrary: os)
     by (cases t) (fastforce split: if_splits)+
 qed simp
 
-context gzip_core_global_addresses
+context gzip_all_global_addresses
 begin
 
 lemma pool_of_dec_erase: "dec_erase t = dec_erase s \<Longrightarrow> pool_of t = pool_of s"
@@ -69,7 +69,7 @@ qed
 
 end
 
-context gzip_core_global_addresses
+context gzip_all_global_addresses
 begin
 
 subsection \<open>The loop body in folded form\<close>
@@ -497,19 +497,19 @@ next
         subgoal using e1n by simp
         subgoal using e1n by simp
         apply (simp only: e1n simp_thms if_False)
-        apply (rule runs_to_weaken[OF NB_full[OF q(4) n16]])
+        apply (rule runs_to_weaken[OF NB_full[OF q(4)[unfolded dec_statel_r, THEN conjunct1] q(4)[unfolded dec_statel_r, THEN conjunct2] n16]])
         subgoal premises p2 for r2 u2
         proof -
-          obtain b2 k2 where q2: "r2 = Result (b2, k2)" "dec_statel cs j1 os1 b2 k2 w u2" "e1 \<le> k2"
-            "dst_cap_'' u2 = dst_cap_'' u" "doe u2 = doe u"
+          obtain b2 k2 where q2: "r2 = Result (b2, k2)" "dec_statelr cs j1 os1 b2 k2 w u2" "e1 \<le> k2"
+            "dst_cap_'' u2 = dst_cap_'' u" "doe u2 = doe u" "la (max 7 (unat e1 - 1)) k2 u2"
             using p2 by blast
           have pu2: "pool_of u2 = pool_of s"
             using pool_of_doe[OF q2(5)] pool_of_doe[OF q(6)] by simp
           have pe2: "pool_of u2 (unat t1) = Some (unat e1, bb, len_base ! kk, tt)"
             using q(2) pu2 by simp
           note pn2 = pool_entryl[OF pe2]
-          have ok2: "dec_okl cs j1 b2 k2 u2"
-            using q2(2) by (simp add: dec_statel_def)
+          have ok2: "dec_oklr cs j1 b2 k2 u2"
+            using q2(2) by (simp add: dec_statelr_def)
           have bk2: "len_extra ! kk \<le> unat k2"
             using q2(3) q(3) by (simp add: word_le_nat_alt)
           have rb: "unat (u32_of_ulg b2 AND UCAST(16 \<rightarrow> 32) (mask_bits.[unat e1])) = e"
@@ -517,7 +517,7 @@ next
           have nv: "UCAST(16 \<rightarrow> 32) (n_C (hp u2 t1)) + (u32_of_ulg b2 AND UCAST(16 \<rightarrow> 32) (mask_bits.[unat e1])) = of_nat LEN"
             using pn2(2) rb unfolding LEN_def by (metis of_nat_add word_unat.Rep_inverse)
           have st3: "dec_statel cs j2 os1 (b2 >> unat e1) (k2 - e1) w u2"
-            using DUMPBITS_statel[OF q2(2) q2(3)] q(3) ev(2) by simp
+            using DUMPBITS_statelr[OF q2(2) q2(3)] la_need_dump[OF q2(6) q2(3)] q(3) ev(2) by (simp add: dec_statel_r)
           have tabs2: "ic_tabs lt dt Ll Ld tz0 tz1 (pool_of u2)"
             using tabs pu2 by simp
           show ?thesis
@@ -542,25 +542,25 @@ next
                 unfolding q3(1)
                 apply (simp only: Result_eq_Result Result_neq_Exn simp_thms prod.case case_exception_or_result_Result)
                 apply runs_to_vcg
-                apply (rule runs_to_weaken[OF NB_full[OF q3(4) dx16(1)]])
+                apply (rule runs_to_weaken[OF NB_full[OF q3(4)[unfolded dec_statel_r, THEN conjunct1] q3(4)[unfolded dec_statel_r, THEN conjunct2] dx16(1)]])
                 subgoal premises p4 for r4 u4
                 proof -
-                  obtain b4 k4 where q4: "r4 = Result (b4, k4)" "dec_statel cs j3 os1 b4 k4 w u4" "e3 \<le> k4"
-                    "dst_cap_'' u4 = dst_cap_'' u3" "doe u4 = doe u3"
+                  obtain b4 k4 where q4: "r4 = Result (b4, k4)" "dec_statelr cs j3 os1 b4 k4 w u4" "e3 \<le> k4"
+                    "dst_cap_'' u4 = dst_cap_'' u3" "doe u4 = doe u3" "la (max 7 (unat e3 - 1)) k4 u4"
                     using p4 by blast
                   have pu4: "pool_of u4 = pool_of s"
                     using pool_of_doe[OF q4(5)] pool_of_doe[OF q3(6)] pu2 by simp
                   have pe4: "pool_of u4 (unat t3) = Some (unat e3, bb3, dist_base ! d, tt3)"
                     using q3(2) pu4 pu2 by simp
                   note pn4 = pool_entryl[OF pe4]
-                  have ok4: "dec_okl cs j3 b4 k4 u4"
-                    using q4(2) by (simp add: dec_statel_def)
+                  have ok4: "dec_oklr cs j3 b4 k4 u4"
+                    using q4(2) by (simp add: dec_statelr_def)
                   have bk4: "dist_extra ! d \<le> unat k4"
                     using q4(3) q3(3) by (simp add: word_le_nat_alt)
                   have rb4: "unat (u32_of_ulg b4 AND UCAST(16 \<rightarrow> 32) (mask_bits.[unat e3])) = e'"
                     using read_bitsl[OF ok4 bk4 dx16(2)] ev' q3(3) by (simp add: pbits_sbits)
                   have st5: "dec_statel cs j4 os1 (b4 >> unat e3) (k4 - e3) w u4"
-                    using DUMPBITS_statel[OF q4(2) q4(3)] q3(3) ev'(2) by simp
+                    using DUMPBITS_statelr[OF q4(2) q4(3)] la_need_dump[OF q4(6) q4(3)] q3(3) ev'(2) by (simp add: dec_statel_r)
                   have cap4: "dst_cap_'' u4 = dst_cap_'' s" and doe4: "doe u4 = doe s"
                     using q4(4,5) q3(5,6) q2(4,5) q(5,6) by simp_all
                   have ok5: "out_ok os1 (u4\<lparr>outcnt_'' := w\<rparr>)" and mem5: "mem_ok u4"

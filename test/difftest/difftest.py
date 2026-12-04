@@ -32,27 +32,26 @@ def gz_compress(data, level):
     out = subprocess.run(['gzip', '-%d' % level, '-n', '-c'], input=data,
                          capture_output=True, check=True).stdout
     assert out[:4] == b'\x1f\x8b\x08\x00', 'unexpected gzip header'
-    return out[10:-8]
+    return out
 
 def gz_member(payload, data):
     return GZ_HEADER + payload + struct.pack('<II', zlib.crc32(data), len(data) & 0xffffffff)
 
 def gz_decompress_expect(member):
-    """Expected result for gzip_core.c on member[10:], from gzip -dc."""
+    """Expected result for gzip_core.c on member, from gzip -dc."""
     p = subprocess.run(['gzip', '-dc'], input=member, capture_output=True)
     err = p.stderr.decode(errors='replace')
-    if 'format violated' in err:
+    if any(m in err for m in ('format violated', 'crc error', 'length error')):
         return ('err',), len(p.stdout)
     if 'unexpected end of file' in err:
         return ('any',), len(p.stdout)
-    if p.returncode == 0 or any(m in err for m in (
-            'crc error', 'length error', 'trailing garbage ignored')):
+    if p.returncode == 0 or 'trailing garbage ignored' in err:
         return ('eq', p.stdout), len(p.stdout)
     return ('other', err.strip()), len(p.stdout)
 
 def decompress_request(member):
     exp, n = gz_decompress_expect(member)
-    return ('d', 0, member[10:], n + 4096, exp)
+    return ('d', 0, member, n + 4096, exp)
 
 # --------------------------------------------------------- batch driver
 
@@ -447,10 +446,9 @@ def gen_stream(r, mode='ok'):
 def compress_requests(data, levels=range(1, 10)):
     reqs = []
     for lev in levels:
-        payload = gz_compress(data, lev)
-        reqs.append(('c', lev, data, len(payload) + 1024, ('eq', payload)))
-        reqs.append(('d', 0, payload + struct.pack('<II', zlib.crc32(data), len(data) & 0xffffffff),
-                     len(data) + 1024, ('eq', data)))
+        member = gz_compress(data, lev)
+        reqs.append(('c', lev, data, len(member) + 1024, ('eq', member)))
+        reqs.append(('d', 0, member, len(data) + 1024, ('eq', data)))
     return reqs
 
 def mutate(r, member):

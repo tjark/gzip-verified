@@ -61,12 +61,14 @@ definition tabs_ok :: "(nat \<Rightarrow> ent option) \<Rightarrow> tab set \<Ri
   "tabs_ok pl TBL m \<longleftrightarrow> (\<forall>T\<in>TBL. \<forall>j < 2 ^ tz T.
      (\<forall>m' < m. leaf_ok pl T j m') \<and> (\<forall>T'\<in>TBL. ptr_ok pl T j T'))"
 
-text \<open>Shape of the tables: depths are multiples of \<open>l\<close>, sizes are \<open>1..16\<close> bits, and a table is
-  only smaller than \<open>l\<close> bits if its subtree has no longer codes.\<close>
+text \<open>Shape of the tables: depths are multiples of \<open>l\<close>, sizes are \<open>1..16\<close> bits, a table is
+  only smaller than \<open>l\<close> bits if its subtree has no longer codes, and a table's size exceeds
+  the remaining length of each of its codes by at most 8 (this bounds the lookahead).\<close>
 
 definition shape_ok :: "tab set \<Rightarrow> bool" where
   "shape_ok TBL \<longleftrightarrow> (\<forall>T\<in>TBL. l dvd td T \<and> 1 \<le> tz T \<and> tz T \<le> 16 \<and>
-     (\<forall>m. inQ (td T) (tq T) m \<longrightarrow> hb_k m \<le> td T + tz T \<or> tz T = l))"
+     (\<forall>m. inQ (td T) (tq T) m \<longrightarrow> hb_k m \<le> td T + tz T \<or> tz T = l) \<and>
+     (\<forall>m. inQ (td T) (tq T) m \<longrightarrow> tz T \<le> hb_k m - td T + 8))"
 
 text \<open>Every finished code has the tables of all levels above it.\<close>
 
@@ -152,7 +154,7 @@ next
     by (cases T) auto
   have m: "m < hb_c_sum" and dk: "d < hb_k m"
     using Q Tq by (simp_all add: inQ_def)
-  have sh1: "l dvd d" "1 \<le> zb" "zb \<le> 16" "hb_k m \<le> d + zb \<or> zb = l"
+  have sh1: "l dvd d" "1 \<le> zb" "zb \<le> 16" "hb_k m \<le> d + zb \<or> zb = l" "zb \<le> hb_k m - d + 8"
     using sh T Q Tq unfolding shape_ok_def by fastforce+
   define j where "j = sbits S (i + d) zb"
   have jl: "j < 2 ^ zb"
@@ -584,7 +586,7 @@ lemma newtab_ok:
     and zb: "zb = tsize hb_c d' z' (hb_k m) a"
     and jp: "jp < 2 ^ l" "addr (last pth) jp = take d' (cv_bits m)"
     and pl1: "\<And>T j. T \<in> TBL \<Longrightarrow> j < 2 ^ tz T \<Longrightarrow> tu T + j \<noteq> tu (last pth) + jp \<Longrightarrow> pl' (tu T + j) = pl (tu T + j)"
-    and pl2: "pl' (tu (last pth) + jp) = Some (16 + zb, l, n, used + 2)"
+    and pl2: "pl' (tu (last pth) + jp) = Some (16 + zb, l, n, used + 2)" and G16: "G \<le> 16"
   defines "Tn \<equiv> (used + 2, d', q', zb)"
   shows "tabs_ok pl' (insert Tn TBL) m" "shape_ok (insert Tn TBL)" "paths_ok (insert Tn TBL) m"
     "inhabited (insert Tn TBL)" "disjoint (insert Tn TBL)" "bounded (insert Tn TBL)"
@@ -877,16 +879,28 @@ proof -
     then show ?thesis
       using zfill that by simp
   qed
+  have Zl: "zb \<le> hb_k m' - d' + 8" if "inQ d' q' m'" for m'
+  proof -
+    have dm: "d' < hb_k m'"
+      using that by (simp add: inQ_def)
+    have zG: "zb + d' \<le> G"
+      using zb_b(2) z' km dK by simp
+    have ld: "l \<le> d'"
+      using d' by simp
+    show ?thesis
+      using dm zG ld zb_bounds(2) G16 by linarith
+  qed
   show "shape_ok ?TB"
     unfolding shape_ok_def
   proof
     fix T assume "T \<in> ?TB"
     then show "l dvd td T \<and> 1 \<le> tz T \<and> tz T \<le> 16 \<and>
-        (\<forall>m. inQ (td T) (tq T) m \<longrightarrow> hb_k m \<le> td T + tz T \<or> tz T = l)"
+        (\<forall>m. inQ (td T) (tq T) m \<longrightarrow> hb_k m \<le> td T + tz T \<or> tz T = l) \<and>
+        (\<forall>m. inQ (td T) (tq T) m \<longrightarrow> tz T \<le> hb_k m - td T + 8)"
     proof
       assume "T = Tn"
       then show ?thesis
-        using zb1 ldvd Zn Tn_sel by simp
+        using zb1 ldvd Zn Zl Tn_sel by simp
     next
       assume "T \<in> TBL"
       then show ?thesis
@@ -999,7 +1013,7 @@ qed
 subsection \<open>The root table\<close>
 
 lemma root_ok:
-  assumes M0: "0 < hb_c_sum" and u: "2 \<le> u"
+  assumes M0: "0 < hb_c_sum" and u: "2 \<le> u" and l8: "l \<le> hb_k 0 + 8"
   defines "T0 \<equiv> (u, 0, 0, l)"
   shows "tabs_ok pl {T0} 0" "shape_ok {T0}" "paths_ok {T0} 0" "inhabited {T0}" "disjoint {T0}"
     "bounded {T0}" "region {T0} (u + 2 ^ l - 1)" "path_ok [T0] {T0} 0" "closed_ok [T0] {T0} 0"
@@ -1008,7 +1022,14 @@ proof -
     by (simp_all add: T0_def)
   show "tabs_ok pl {T0} 0"
     using sel l_pos by (simp add: tabs_ok_def ptr_ok_def)
-  show "shape_ok {T0}"
+  have "l \<le> hb_k m + 8" if "inQ 0 0 m" for m
+  proof -
+    have "m < hb_c_sum"
+      using that by (simp add: inQ_def)
+    then show ?thesis
+      using l8 hb_k_mono[of 0 m] by simp
+  qed
+  then show "shape_ok {T0}"
     using sel l_pos l16 by (simp add: shape_ok_def)
   show "paths_ok {T0} 0"
     by (simp add: paths_ok_def)

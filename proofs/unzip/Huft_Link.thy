@@ -89,6 +89,36 @@ proof -
     unfolding tabs_ok_def by blast
 qed
 
+text \<open>The root table is at most 8 bits wider than any code.\<close>
+
+lemma tables_root_la:
+  fixes ls :: "nat list" and cs :: "byte list"
+  assumes ht: "huft_tables (hks ls G y) G L"
+    and sh: "huft_tables.shape_ok (hks ls G y) G L TBL"
+    and T0: "T0 \<in> TBL" "td T0 = 0" "tq T0 = 0" "tz T0 = L"
+    and lsG: "\<forall>x \<in> set ls. x \<le> G"
+    and dec: "decode_sym ls (bytes_bits cs) i = Some (s, i')"
+  shows "L \<le> ls ! s + 8"
+proof -
+  interpret hb: huft_tables "hks ls G y" G L V
+    by (rule ht)
+  obtain rest where s: "s < length ls" "ls ! s \<noteq> 0"
+    by (rule decode_symE[OF dec])
+  have G1: "1 \<le> G"
+    using hb.l_pos hb.l16 hb.hb_k_bounds by (metis hb.code_seq_axioms code_seq.ks_pos le_trans
+      lsG nth_mem s(1) s(2) less_one not_le)
+  have s1: "1 \<le> ls ! s" "ls ! s \<le> G"
+    using s lsG by auto
+  note hc = hks_code[OF G1 s(1) s1, of y]
+  let ?m = "idx ls s"
+  have Q: "hb.inQ (td T0) (tq T0) ?m"
+    using hb.inQ_0[OF hc(1)] T0 by simp
+  then have "tz T0 \<le> hb.hb_k ?m - td T0 + 8"
+    using sh T0(1) unfolding hb.shape_ok_def by blast
+  then show ?thesis
+    using hc(2) T0 by simp
+qed
+
 text \<open>If all codes fit into the root table, a symbol is decoded by one lookup.\<close>
 
 theorem tables_decode_root:

@@ -126,7 +126,7 @@ lemma pow_shiftr1:
 lemma one_shiftr1: "(1::32 word) >> 1 = 0"
   by simp
 
-context gzip_core_global_addresses
+context gzip_all_global_addresses
 begin
 
 subsection \<open>The reversed increment\<close>
@@ -291,7 +291,7 @@ qed
 lemma and_pow_minus1: "unat ((i :: 32 word) AND 2 ^ w - 1) = unat i mod 2 ^ w"
   using unat_and_mask_mod[of i w] by (simp add: mask_eq_exp_minus_1)
 
-context gzip_core_global_addresses
+context gzip_all_global_addresses
 begin
 
 subsection \<open>Splitting \<open>huft_entry\<close>\<close>

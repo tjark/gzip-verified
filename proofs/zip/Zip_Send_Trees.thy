@@ -14,7 +14,7 @@ lemma uint16_lt: "uint (w :: 16 word) < 2147483647"
 lemma freq_C_update_id [simp]: "freq_C_update (\<lambda>a. a) x = x"
   by (cases x) simp
 
-context gzip_core_global_addresses
+context zip_pre
 begin
 
 definition sc_emit :: "int \<Rightarrow> int \<Rightarrow> int \<Rightarrow> int \<Rightarrow> (unit, lifted_globals) res_monad" where

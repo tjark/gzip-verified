@@ -4,7 +4,7 @@ begin
 
 section \<open>\<open>compress_block\<close>: emitting the tokens of a block\<close>
 
-context gzip_core_global_addresses
+context zip_pre
 begin
 
 subsection \<open>Trees and the token buffers\<close>

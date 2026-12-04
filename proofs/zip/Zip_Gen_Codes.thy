@@ -46,7 +46,7 @@ lemma unat_ucast_16_32: "unat (UCAST(16 \<rightarrow> 32) x) = unat x"
 lemma unat_ucast_32_16: "unat x < 2 ^ 16 \<Longrightarrow> unat (UCAST(32 \<rightarrow> 16) x) = unat x"
   by (simp add: unat_ucast)
 
-context gzip_core_global_addresses
+context gzip_all_global_addresses
 begin
 
 subsection \<open>First loop: the smallest code of each length\<close>

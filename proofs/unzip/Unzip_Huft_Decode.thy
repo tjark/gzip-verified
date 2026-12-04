@@ -4,7 +4,7 @@ begin
 
 section \<open>Decoding one symbol: the table pool and table lookups\<close>
 
-context gzip_core_global_addresses
+context gzip_all_global_addresses
 begin
 
 subsection \<open>The table pool\<close>
@@ -59,7 +59,7 @@ lemma read_bits:
   shows "unat (u32_of_ulg (bb_'' u) AND UCAST(16 \<rightarrow> 32) (mask_bits.[k])) = sbits (pbit cs) j k"
 proof -
   have "buf_ok cs j (unat (bk_'' u)) (unat (bb_'' u))"
-    using assms(1) by (simp add: dec_state_def dec_ok_def)
+    using assms(1) by (simp add: dec_state_def dec_ok_def la_def)
   then have "unat (bb_'' u) mod 2 ^ k = pbits cs j k"
     using pbits_mod[OF assms(2)] by (simp add: buf_ok_def)
   then show ?thesis

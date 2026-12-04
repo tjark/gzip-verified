@@ -60,7 +60,7 @@ lemma omem_ok_oframe: "omem_ok s \<Longrightarrow> oframe s t \<Longrightarrow> 
 lemma in_buf_offset: "j < n \<Longrightarrow> in_buf p n (p +\<^sub>p int j)"
   by (auto simp: in_buf_def)
 
-context gzip_core_global_addresses
+context gzip_all_global_addresses
 begin
 
 subsection \<open>\<open>flush_outbuf\<close>\<close>
@@ -600,13 +600,26 @@ lemma bit_val_shift:
     n + j < 16 \<and> bit vl (n + j)"
   using assms by (auto simp: bit_simps add.commute)
 
+end
+
+text \<open>
+  The compressor writes the gzip header before the DEFLATE stream. The bit-level invariants of
+  the DEFLATE stream are relative to the bytes \<open>pre\<close> written before it.
+\<close>
+
+locale zip_pre = gzip_all_global_addresses +
+  fixes pre :: "byte list"
+
+context zip_pre
+begin
+
 subsection \<open>\<open>send_bits\<close>\<close>
 
 definition pend :: "lifted_globals \<Rightarrow> bool list" where
   "pend s = map (bit (bi_buf_'' s)) [0..<nat (sint (bi_valid_'' s))]"
 
 definition bw_ok :: "bool list \<Rightarrow> lifted_globals \<Rightarrow> bool" where
-  "bw_ok B s \<longleftrightarrow> (\<exists>ob. ob_ok ob s \<and> B = bytes_bits ob @ pend s) \<and>
+  "bw_ok B s \<longleftrightarrow> (\<exists>ob. ob_ok (pre @ ob) s \<and> B = bytes_bits ob @ pend s) \<and>
      0 \<le> sint (bi_valid_'' s) \<and> sint (bi_valid_'' s) \<le> 16 \<and>
      (\<forall>n. nat (sint (bi_valid_'' s)) \<le> n \<longrightarrow> \<not> bit (bi_buf_'' s) n)"
 
@@ -736,7 +749,7 @@ lemma send_bits'_correct:
   assumes bw: "bw_ok B s" and m: "omem_ok s" and v: "0 \<le> vl" "vl < 2 ^ nat ln" and l: "1 \<le> ln" "ln \<le> 15"
   shows "send_bits' vl ln \<bullet> s \<lbrace>\<lambda>r t. r = Result () \<and> bw_ok (B @ lsb_bits (nat ln) (nat vl)) t \<and> bframe s t \<and> omem_ok t\<rbrace>"
 proof -
-  obtain ob where ob: "ob_ok ob s" and B: "B = bytes_bits ob @ pend s"
+  obtain ob where ob: "ob_ok (pre @ ob) s" and B: "B = bytes_bits ob @ pend s"
     using bw unfolding bw_ok_def by blast
   define k where "k = nat (sint (bi_valid_'' s))"
   define L where "L = nat ln"
@@ -839,7 +852,7 @@ proof -
       have hzN: "\<forall>n. k + L - 16 \<le> n \<longrightarrow> \<not> bit N n"
         using bN vhi kL by (auto simp: add.commute)
       have post: "bw_ok (B @ lsb_bits (nat ln) (nat vl)) (bi_valid_''_update (\<lambda>a. a + (word_of_int ln - 0x10)) (t\<lparr>bi_buf_'' := N\<rparr>))"
-        if okt: "ob_ok (ob @ [lo16 W, hi16 W]) t" and bvt: "bi_valid_'' t = bi_valid_'' s" for t
+        if okt: "ob_ok (pre @ ob @ [lo16 W, hi16 W]) t" and bvt: "bi_valid_'' t = bi_valid_'' s" for t
       proof -
         have "B @ lsb_bits (nat ln) (nat vl) = bytes_bits (ob @ [lo16 W, hi16 W]) @
             pend (bi_valid_''_update (\<lambda>a. a + (word_of_int ln - 0x10)) (t\<lparr>bi_buf_'' := N\<rparr>))"
@@ -848,13 +861,13 @@ proof -
           unfolding bw_ok_def using okt nv hzN kL L k16 bvt by auto
       qed
       show ?thesis
-        apply (rule runs_to_weaken[OF PS_correct[where ob = ob]])
+        apply (rule runs_to_weaken[OF PS_correct[where ob = "pre @ ob"]])
         subgoal using ob by simp
         subgoal using m by simp
         subgoal premises e for t using oerase_bi_buf[OF e] by simp
         subgoal premises q for r t
         proof -
-          have q1: "r = Result ()" "ob_ok (ob @ [lo16 W, hi16 W]) t"
+          have q1: "r = Result ()" "ob_ok (pre @ ob @ [lo16 W, hi16 W]) t"
             and fr: "oframe (bi_buf_''_update (\<lambda>a. SCAST(32 signed \<rightarrow> 16) (UCAST(16 \<rightarrow> 32 signed) a ||
               (word_of_int vl << unat (bi_valid_'' s)))) s) t"
             using q by (simp_all add: W_def uk lo16_def hi16_def)
@@ -931,7 +944,7 @@ lemma bi_windup'_correct:
   shows "bi_windup' \<bullet> s \<lbrace>\<lambda>r t. r = Result () \<and> bw_ok (B @ replicate ((8 - length B mod 8) mod 8) False) t \<and>
     bi_valid_'' t = 0 \<and> bframe s t \<and> omem_ok t\<rbrace>"
 proof -
-  obtain ob where ob: "ob_ok ob s" and B: "B = bytes_bits ob @ pend s"
+  obtain ob where ob: "ob_ok (pre @ ob) s" and B: "B = bytes_bits ob @ pend s"
     using bw unfolding bw_ok_def by blast
   define k where "k = nat (sint (bi_valid_'' s))"
   have k: "0 \<le> sint (bi_valid_'' s)" "sint (bi_valid_'' s) \<le> 16" and hz: "\<forall>n. k \<le> n \<longrightarrow> \<not> bit (bi_buf_'' s) n"
@@ -942,7 +955,7 @@ proof -
     using B by (simp add: pend_def k_def length_concat bytes_bits_def byte_bits_def comp_def sum_list_triv)
   have pb: "pend s = map (bit (bi_buf_'' s)) [0..<k]"
     by (simp add: pend_def k_def)
-  have zero: "bw_ok C (bi_valid_''_update (\<lambda>_. 0) (bi_buf_''_update (\<lambda>_. 0) t))" if "ob_ok ob' t" "C = bytes_bits ob'" for C ob' t
+  have zero: "bw_ok C (bi_valid_''_update (\<lambda>_. 0) (bi_buf_''_update (\<lambda>_. 0) t))" if "ob_ok (pre @ ob') t" "C = bytes_bits ob'" for C ob' t
     using that unfolding bw_ok_def by (auto simp: pend_def)
   show ?thesis
     unfolding bi_windup'_def

@@ -82,7 +82,7 @@ proof -
     by simp
 qed
 
-context gzip_core_global_addresses
+context zip_pre
 begin
 
 lemma mod8_step:

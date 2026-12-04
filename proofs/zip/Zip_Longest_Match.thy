@@ -4,7 +4,7 @@ begin
 
 section \<open>\<open>longest_match\<close>\<close>
 
-context gzip_core_global_addresses
+context zip_pre
 begin
 
 definition wb :: "lifted_globals \<Rightarrow> nat \<Rightarrow> byte" where

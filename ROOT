@@ -15,7 +15,12 @@ session Gzip = AutoCorres2_Main +
     Deflate_Huffman
     Deflate_Encode
     Deflate_Blocks
+    Gzip_Spec
+    Gzip_Encode
+    Crc32_Slice
 
+    Crc32_Table
+    Crc32_Update
     Bit_Buffer
     Unzip_Bits
     Unzip_Input
@@ -44,6 +49,7 @@ session Gzip = AutoCorres2_Main +
     Unzip_Read_Lengths
     Unzip_Inflate_Dynamic
     Unzip_Inflate_Block
+    Unzip_Header
     Unzip
 
     Zip_Output

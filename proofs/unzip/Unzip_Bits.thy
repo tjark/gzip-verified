@@ -1,15 +1,8 @@
 theory Unzip_Bits
-  imports Gzip.Gzip_C Bit_Buffer
+  imports Crc32_Update Bit_Buffer
 begin
 
 section \<open>Bit-level functions of \<^file>\<open>../../code/gzip_core.c\<close>\<close>
-
-text \<open>
-  C's \<open>unsigned long\<close> (\<open>ulg\<close> in Gzip) is as wide as a pointer on all target architectures of
-  AutoCorres2: 32 bits on \<open>ARM\<close> and \<open>ARM_HYP\<close>, 64 bits on \<open>ARM64\<close>, \<open>RISCV64\<close> and \<open>X64\<close>.
-\<close>
-
-type_synonym ulg = "addr_bitsize word"
 
 text \<open>
   The width of \<open>ulg\<close> as a numeral: AutoCorres2 guards a shift \<open>x << n\<close> or \<open>x >> n\<close> of a
@@ -24,21 +17,6 @@ end
 if_architecture_context (ARM64, RISCV64, X64)
 begin
 abbreviation (input) ulg_width :: "'a::numeral" where "ulg_width \<equiv> 0x40"
-end
-
-text \<open>
-  The decoder casts the bit buffer to \<open>unsigned\<close> before masking it (\<open>(unsigned)b & mask_bits[e]\<close>).
-  Where \<open>ulg\<close> has 32 bits, AutoCorres2 omits the cast.
-\<close>
-
-if_architecture_context (ARM, ARM_HYP)
-begin
-abbreviation (input) u32_of_ulg where "u32_of_ulg b \<equiv> b"
-end
-
-if_architecture_context (ARM64, RISCV64, X64)
-begin
-abbreviation (input) u32_of_ulg :: "ulg \<Rightarrow> 32 word" where "u32_of_ulg b \<equiv> UCAST(addr_bitsize \<rightarrow> 32) b"
 end
 
 text \<open>
@@ -169,14 +147,13 @@ proof -
 qed
 
 text \<open>
-  Widening an \<open>unsigned\<close> (\<open>ulg_of_u32\<close>) or an \<open>int\<close> read as \<open>unsigned\<close> (\<open>ulg_of_intw\<close>) to
+  Widening an \<open>int\<close> read as \<open>unsigned\<close> (\<open>ulg_of_intw\<close>) to
   \<open>ulg\<close>, and the bounds of the overflow guards of \<open>5 + x\<close> and \<open>block_start - 0x8000\<close> in
   \<open>long\<close> arithmetic, and the value of \<open>(long)x\<close> for an \<open>unsigned x\<close>.
 \<close>
 
 if_architecture_context (ARM, ARM_HYP)
 begin
-abbreviation (input) ulg_of_u32 where "ulg_of_u32 x \<equiv> x"
 abbreviation (input) ulg_of_intw where "ulg_of_intw x \<equiv> x"
 abbreviation (input) long_max_p6 :: int where "long_max_p6 \<equiv> 2147483653"
 abbreviation (input) long_max_m5 :: int where "long_max_m5 \<equiv> 2147483642"
@@ -187,7 +164,6 @@ end
 
 if_architecture_context (ARM64, RISCV64, X64)
 begin
-abbreviation (input) ulg_of_u32 :: "32 word \<Rightarrow> ulg" where "ulg_of_u32 x \<equiv> UCAST(32 \<rightarrow> addr_bitsize) x"
 abbreviation (input) ulg_of_intw :: "32 word \<Rightarrow> ulg" where
   "ulg_of_intw x \<equiv> SCAST(32 signed \<rightarrow> addr_bitsize) (UCAST(32 \<rightarrow> 32 signed) x)"
 abbreviation (input) long_max_p6 :: int where "long_max_p6 \<equiv> 9223372036854775813"
@@ -196,9 +172,6 @@ abbreviation (input) slide_lo :: int where "slide_lo \<equiv> 922337203685474304
 abbreviation (input) slide_hi :: int where "slide_hi \<equiv> 9223372036854808575"
 abbreviation (input) long_val_u32 :: "32 word \<Rightarrow> int" where "long_val_u32 x \<equiv> uint x"
 end
-
-lemma unat_ulg_of_u32: "unat (ulg_of_u32 x :: ulg) = unat (x :: 32 word)"
-  using unat_lt2p[of x] by (simp add: unat_ucast)
 
 lemma ulg_of_u32_le_FEFA: "(ulg_of_u32 x \<le> (0xFEFA :: ulg)) = (x \<le> (0xFEFA :: 32 word))"
   using unat_ulg_of_u32[of x] by (simp add: word_le_nat_alt)
@@ -286,7 +259,7 @@ qed
 lemma rev_lsb_bits_msb: "rev (lsb_bits n v) = msb_bits n v"
   by (intro nth_equalityI) (simp_all add: lsb_bits_def msb_bits_def rev_nth)
 
-context gzip_core_global_addresses
+context gzip_all_global_addresses
 begin
 
 subsection \<open>\<open>bi_reverse\<close>\<close>

@@ -8,7 +8,8 @@
 
    Modified by Tjark Weber in November 2026: buffer sizes and struct huft
    from Gzip 1.15's gzip.h, lzw.h and inflate.c, together with the
-   in-memory interface of gzip_core.c (see its header).
+   in-memory interface of gzip_core.c (see its header).  Modified in
+   December 2026 for the gzip file format (header and trailer).
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -45,7 +46,9 @@ struct huft {
 
 /* Work space: inbuf[INBUFSIZ + INBUF_EXTRA], outbuf[OUTBUFSIZ +
    OUTBUF_EXTRA], d_buf[DIST_BUFSIZE], window[2 * WSIZE], prev[1 << BITS],
-   huft_pool[HUFT_POOL]; gz_inflate uses only inbuf, window, huft_pool.  */
+   huft_pool[HUFT_POOL], hdr[HDR_SIZE]; unzip uses only inbuf, window,
+   huft_pool and hdr.  */
+#define HDR_SIZE 16
 struct gz_work {
   unsigned char *inbuf;
   unsigned char *outbuf;
@@ -53,6 +56,7 @@ struct gz_work {
   unsigned char *window;
   unsigned short *prev;
   struct huft *huft_pool;
+  unsigned char *hdr;
 };
 
 /* Compression level 1..9 of zip, as gzip's option -1 .. -9 (default 6).
@@ -60,18 +64,22 @@ struct gz_work {
 extern int level;
 void set_level (int n);
 
-/* Compress in[0..n) into a raw DEFLATE stream (RFC 1951) at out[0..cap),
-   exactly as "gzip -LEVEL --no-rsyncable" produces it between the gzip
-   header and trailer, for LEVEL = level.  Returns 0 (OK).  The compressed
-   length is left in gz_dst_len; gz_dst_overflow is set if the output did
-   not fit into cap bytes.  */
+/* Compress in[0..n) into a gzip file (RFC 1952) at out[0..cap), exactly
+   as "gzip -LEVEL --no-rsyncable" writes it for LEVEL = level, a file
+   with time stamp STAMP and base name NAME (a 0-terminated string, or
+   NULL to store no name, as gzip -n or gzip on standard input does).
+   Returns 0 (OK).  The compressed length is left in gz_dst_len;
+   gz_dst_overflow is set if the output did not fit into cap bytes.  */
 int zip (const unsigned char *in, unsigned long n,
-         unsigned char *out, unsigned long cap, struct gz_work *work);
+         unsigned char *out, unsigned long cap, struct gz_work *work,
+         const unsigned char *name, unsigned long stamp);
 
-/* Decompress the raw DEFLATE stream in[0..n) into out[0..cap).  Returns 0
-   on success, otherwise the error code of gzip_inflate (1, 2: invalid
-   data; 3: out of table memory), where gzip would exit.  The decompressed
-   length is left in gz_dst_len.  */
+/* Decompress the gzip file in[0..n) (a single member) into out[0..cap), as
+   "gzip -dc" does.  Returns 0 on success; -1 if the header is not
+   supported; the error code of gzip_inflate (1, 2: invalid data; 3: out
+   of table memory), where gzip would exit; or 1 if the CRC or the length
+   in the trailer does not match.  The decompressed length is left in
+   gz_dst_len.  */
 int unzip (const unsigned char *in, unsigned long n,
            unsigned char *out, unsigned long cap, struct gz_work *work);
 

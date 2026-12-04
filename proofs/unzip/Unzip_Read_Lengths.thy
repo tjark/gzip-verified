@@ -60,7 +60,7 @@ proof -
     using assms pbits_get_bits[of j w cs] by simp_all
 qed
 
-context gzip_core_global_addresses
+context gzip_all_global_addresses
 begin
 
 subsection \<open>Frames\<close>
@@ -144,48 +144,58 @@ proof -
     unfolding dec_statel_def using ok dec_framel_out_ok[OF o m fr] dec_framel_mem_ok[OF m fr] by simp
 qed
 
-lemma NBU_dyn:
-  assumes st: "dec_statel cs i os b k w s" and oc: "outcnt_'' s = w" and n: "n \<le> 16"
-  shows "NBU n w (b, k) \<bullet> s \<lbrace>\<lambda>r t. \<exists>b' k'. r = Result (b', k') \<and> dec_statel cs i os b' k' w t \<and> n \<le> k' \<and>
-    outcnt_'' t = w \<and> dec_erase t = dec_erase s\<rbrace>"
+lemma framel_statelr:
+  assumes st: "dec_statelr cs i os b k w s" and fr: "dec_framel s t" and ok: "dec_oklr cs i b' k' t"
+  shows "dec_statelr cs i os b' k' w t"
 proof -
-  have d: "dec_okl cs i b k s"
-    using st by (simp add: dec_statel_def)
+  have o: "out_ok os (s\<lparr>outcnt_'' := w\<rparr>)" and m: "mem_ok s"
+    using st by (simp_all add: dec_statelr_def)
+  show ?thesis
+    unfolding dec_statelr_def using ok dec_framel_out_ok[OF o m fr] dec_framel_mem_ok[OF m fr] by simp
+qed
+
+lemma NBU_dyn:
+  assumes st: "dec_statelr cs i os b k w s" and l: "la L k s" and oc: "outcnt_'' s = w" and n: "n \<le> 16"
+  shows "NBU n w (b, k) \<bullet> s \<lbrace>\<lambda>r t. \<exists>b' k'. r = Result (b', k') \<and> dec_statelr cs i os b' k' w t \<and>
+    la (max L (unat n - 1)) k' t \<and> n \<le> k' \<and> outcnt_'' t = w \<and> dec_erase t = dec_erase s\<rbrace>"
+proof -
+  have d: "dec_oklr cs i b k s"
+    using st by (simp add: dec_statelr_def)
   show ?thesis
     unfolding NBU_def
-    apply (rule runs_to_weaken[OF NEEDBITS_loop[OF d n]])
+    apply (rule runs_to_weaken[OF NEEDBITS_loop[OF d l n]])
     subgoal premises p for r t
     proof -
-      obtain b' k' where q: "r = Result (b', k')" "dec_okl cs i b' k' t" "n \<le> k'" "dec_framel s t"
-        "outcnt_'' s = w \<longrightarrow> outcnt_'' t = w"
+      obtain b' k' where q: "r = Result (b', k')" "dec_oklr cs i b' k' t" "n \<le> k'" "dec_framel s t"
+        "outcnt_'' s = w \<longrightarrow> outcnt_'' t = w" "la (max L (unat n - 1)) k' t"
         using p by blast
       have ot: "outcnt_'' t = w"
         using q(5) oc by simp
       show ?thesis
-        using q ot framel_statel[OF st q(4) q(2)] dec_framel_erase[OF q(4)] oc by simp
+        using q ot framel_statelr[OF st q(4) q(2)] dec_framel_erase[OF q(4)] oc by simp
     qed
     done
 qed
 
 lemma NB_dyn:
-  assumes st: "dec_statel cs i os b k w s" and oc: "outcnt_'' s = w" and n: "n \<le> 16"
-  shows "NB n w (b, k) \<bullet> s \<lbrace>\<lambda>r t. \<exists>b' k'. r = Result (b', k') \<and> dec_statel cs i os b' k' w t \<and> n \<le> k' \<and>
-    outcnt_'' t = w \<and> dec_erase t = dec_erase s\<rbrace>"
+  assumes st: "dec_statelr cs i os b k w s" and l: "la L k s" and oc: "outcnt_'' s = w" and n: "n \<le> 16"
+  shows "NB n w (b, k) \<bullet> s \<lbrace>\<lambda>r t. \<exists>b' k'. r = Result (b', k') \<and> dec_statelr cs i os b' k' w t \<and>
+    la (max L (unat n - 1)) k' t \<and> n \<le> k' \<and> outcnt_'' t = w \<and> dec_erase t = dec_erase s\<rbrace>"
 proof -
-  have d: "dec_okl cs i b k s"
-    using st by (simp add: dec_statel_def)
+  have d: "dec_oklr cs i b k s"
+    using st by (simp add: dec_statelr_def)
   show ?thesis
     unfolding NB_def
-    apply (rule runs_to_weaken[OF NEEDBITS_loopg[OF d n]])
+    apply (rule runs_to_weaken[OF NEEDBITS_loopg[OF d l n]])
     subgoal premises p for r t
     proof -
-      obtain b' k' where q: "r = Result (b', k')" "dec_okl cs i b' k' t" "n \<le> k'" "dec_framel s t"
-        "outcnt_'' s = w \<longrightarrow> outcnt_'' t = w"
+      obtain b' k' where q: "r = Result (b', k')" "dec_oklr cs i b' k' t" "n \<le> k'" "dec_framel s t"
+        "outcnt_'' s = w \<longrightarrow> outcnt_'' t = w" "la (max L (unat n - 1)) k' t"
         using p by blast
       have ot: "outcnt_'' t = w"
         using q(5) oc by simp
       show ?thesis
-        using q ot framel_statel[OF st q(4) q(2)] dec_framel_erase[OF q(4)] oc by simp
+        using q ot framel_statelr[OF st q(4) q(2)] dec_framel_erase[OF q(4)] oc by simp
     qed
     done
 qed
@@ -206,14 +216,15 @@ proof -
   have Wl: "W \<le> 16"
     using W by (simp add: word_le_nat_alt)
   show ?thesis
-    apply (rule runs_to_weaken[OF NBU_dyn[OF st oc Wl]])
+    apply (rule runs_to_weaken[OF NBU_dyn[OF st[unfolded dec_statel_r, THEN conjunct1]
+          st[unfolded dec_statel_r, THEN conjunct2] oc Wl]])
     subgoal premises p for res t
     proof -
-      obtain b' k' where q: "res = Result (b', k')" "dec_statel cs j os b' k' w t" "W \<le> k'"
-        "outcnt_'' t = w" "dec_erase t = dec_erase s"
+      obtain b' k' where q: "res = Result (b', k')" "dec_statelr cs j os b' k' w t" "W \<le> k'"
+        "outcnt_'' t = w" "dec_erase t = dec_erase s" "la (max 7 (unat W - 1)) k' t"
         using p by blast
       have bo: "buf_ok cs j (unat k') (unat b')"
-        using q(2) by (simp add: dec_statel_def dec_okl_def)
+        using q(2) by (simp add: dec_statelr_def dec_oklr_def)
       have mv: "unat (u32_of_ulg b' AND M :: 32 word) = r"
       proof -
         have "unat (u32_of_ulg b' AND M :: 32 word) = unat (u32_of_ulg b' :: 32 word) mod 2 ^ unat W"
@@ -228,7 +239,7 @@ proof -
       have mw: "u32_of_ulg b' AND M = (of_nat r :: 32 word)"
         using mv by (metis word_unat.Rep_inverse)
       have sd: "dec_statel cs j' os (b' >> unat W) (k' - W) w t"
-        using DUMPBITS_statel[OF q(2) q(3)] rv(2) by simp
+        using DUMPBITS_statelr[OF q(2) q(3)] la_need_dump[OF q(6) q(3)] rv(2) by (simp add: dec_statel_r)
       show ?thesis
         using q mw rl sd by blast
     qed
@@ -259,7 +270,7 @@ lemma bl_lookup:
   assumes tab: "bl_tab bt L tlb pl" and len: "length bt = 19"
     and dec: "decode_sym bt (bytes_bits cs) j = Some (sy, j1)"
   shows "\<exists>tt. pl (unat tlb + sbits (pbit cs) j L) = Some (16, bt ! sy, sy, tt)"
-    "j1 = j + bt ! sy" "sy < 19" "2 \<le> unat tlb" "bt ! sy \<le> L"
+    "j1 = j + bt ! sy" "sy < 19" "2 \<le> unat tlb" "bt ! sy \<le> L" "L \<le> bt ! sy + 8"
 proof -
   obtain G V u where t: "tab_ok bt G L V pl (unat tlb) u" and GL: "G \<le> L"
     and vv: "\<forall>v < length bt. bt ! v \<noteq> 0 \<longrightarrow> V (idx bt v) = (16, v)"
@@ -268,6 +279,7 @@ proof -
     and ok: "huft_tables.tabs_ok (hks bt G (2 ^ G - kraft G bt)) G L V pl TBL (length (hks bt G (2 ^ G - kraft G bt)))"
     and T0: "T0 \<in> TBL" "td T0 = 0" "tq T0 = 0" "tz T0 = L" "tu T0 = unat tlb"
     and lsG: "\<forall>x \<in> set bt. x \<le> G" and rg: "\<forall>T \<in> TBL. 2 \<le> tu T \<and> tu T + 2 ^ tz T \<le> Suc u"
+    and sh: "huft_tables.shape_ok (hks bt G (2 ^ G - kraft G bt)) G L TBL"
     using t unfolding tab_ok_def by blast
   obtain rest where s1: "sy < length bt" "bt ! sy \<noteq> 0" and i': "j1 = j + bt ! sy"
     by (rule decode_symE[OF dec])
@@ -287,6 +299,8 @@ proof -
     using rg T0 by auto
   show "bt ! sy \<le> L"
     using lsG s1 GL nth_mem[OF s1(1)] by fastforce
+  show "L \<le> bt ! sy + 8"
+    by (rule tables_root_la[OF ht sh T0(1-4) lsG dec])
 qed
 
 subsection \<open>Decoding one code length code\<close>
@@ -332,6 +346,7 @@ lemma RLD_correct:
 proof -
   obtain tt where pe: "pool_of s (unat tlb + sbits (pbit cs) j (nat bl)) = Some (16, bt ! sy, sy, tt)"
     and j1: "j1 = j + bt ! sy" and sy: "sy < 19" and t2: "2 \<le> unat tlb" and bL: "bt ! sy \<le> nat bl"
+    and bl8: "nat bl \<le> bt ! sy + 8"
     using bl_lookup[OF tabs dec] by blast
   have lw: "unat (word_of_int bl :: 32 word) = nat bl"
     using b by (intro unat_word_of_int_small) simp_all
@@ -342,19 +357,20 @@ proof -
   show ?thesis
     unfolding RLD_def
     apply runs_to_vcg
-    apply (rule runs_to_weaken[OF NB_dyn[OF st oc wl]])
+    apply (rule runs_to_weaken[OF NB_dyn[OF st[unfolded dec_statel_r, THEN conjunct1]
+          st[unfolded dec_statel_r, THEN conjunct2] oc wl]])
     apply (elim exE conjE)
     apply hypsubst
     apply (simp only: Result_eq_Result Result_neq_Exn simp_thms prod.case case_exception_or_result_Result)
     subgoal premises p for r u b1 k1
     proof -
-      have st1: "dec_statel cs j os b1 k1 w u" and bk1: "nat bl \<le> unat k1" and o1: "outcnt_'' u = w"
-        and e1: "dec_erase u = dec_erase s"
+      have st1: "dec_statelr cs j os b1 k1 w u" and bk1: "nat bl \<le> unat k1" and o1: "outcnt_'' u = w"
+        and e1: "dec_erase u = dec_erase s" and la1: "la (max 7 (nat bl - 1)) k1 u"
         using p lw by (simp_all add: word_le_nat_alt)
       have pu: "pool_of u = pool_of s"
         by (rule pool_of_erase[OF e1])
-      have ok1: "dec_okl cs j b1 k1 u"
-        using st1 by (simp add: dec_statel_def)
+      have ok1: "dec_oklr cs j b1 k1 u"
+        using st1 by (simp add: dec_statelr_def)
       define I0 where "I0 = unat tlb + sbits (pbit cs) j (nat bl)"
       have pa0: "pool_of u I0 = Some (16, bt ! sy, sy, tt)"
         using pe pu by (simp add: I0_def)
@@ -386,7 +402,14 @@ proof -
       have bk1': "(of_nat (bt ! sy) :: 32 word) \<le> k1"
         using bL bk1 ub by (simp add: word_le_nat_alt)
       have st2: "dec_statel cs j1 os (b1 >> bt ! sy) (k1 - of_nat (bt ! sy)) w u"
-        using DUMPBITS_statel[OF st1 bk1'] ub j1 by simp
+      proof -
+        have "la (max 7 (unat (word_of_int bl :: 32 word) - 1)) k1 u"
+          using la1 lw by simp
+        then have "la 7 (k1 - of_nat (bt ! sy)) u"
+          by (rule la_need_dump[OF _ bk1']) (use lw ub bl8 in simp)
+        then show ?thesis
+          using DUMPBITS_statelr[OF st1 bk1'] ub j1 by (simp add: dec_statel_r)
+      qed
       show ?thesis
         apply (simp only: T0 ui)
         apply runs_to_vcg
@@ -404,8 +427,8 @@ qed
 subsection \<open>Repeating a code length\<close>
 
 lemma dec_statel_ll [simp]: "dec_statel cs i os b k w (ll_''_update f y) = dec_statel cs i os b k w y"
-  by (simp add: dec_statel_def dec_okl_def out_ok_def out_raw_def out_hist_def mem_ok_def valid_buf_def
-      src_ok_def bytes_at_def inb_ok_def)
+  by (simp add: dec_statel_def dec_okl_def dec_oklr_def la_def out_ok_def out_raw_def out_hist_def mem_ok_def valid_buf_def
+      src_ok_def bytes_at_def inb_ok_def inb_hist_def)
 
 lemma rep_loop:
   fixes i0 :: int and j0 x :: "32 word" and s :: lifted_globals

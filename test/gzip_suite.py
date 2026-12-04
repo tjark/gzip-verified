@@ -27,6 +27,7 @@ import os, re, subprocess, sys, tempfile, zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CORE = os.path.join(HERE, '..', 'code', 'gzip_core.c')
+CRC = os.path.join(HERE, '..', 'code', 'crc.c')
 TESTS = os.path.join(HERE, 'gzip-tests')
 TIMEOUT = 20
 
@@ -41,19 +42,6 @@ def check(ok, what):
     print(('  ok    ' if ok else '  FAIL  ') + what)
     if not ok:
         failures.append(what)
-
-def gzip_payload(member):
-    """Raw DEFLATE data of a single gzip member (RFC 1952 header parsing)."""
-    assert member[:3] == b'\x1f\x8b\x08', 'not a gzip member'
-    flg, pos = member[3], 10
-    if flg & 4:
-        pos += 2 + int.from_bytes(member[pos:pos + 2], 'little')
-    for bit in (8, 16):
-        if flg & bit:
-            pos = member.index(b'\0', pos) + 1
-    if flg & 2:
-        pos += 2
-    return member[pos:]
 
 def run(harness, *args):
     try:
@@ -72,19 +60,25 @@ def compress(harness, data, level):
     with open(path('out'), 'rb') as f:
         return f.read(), rc, err
 
-def inflate(harness, raw):
-    with open(path('in.raw'), 'wb') as f:
-        f.write(raw)
-    rc, err = run(harness, 'd', path('in.raw'), path('out.raw'))
+def decompress(harness, member):
+    """Run the harness's decompressor on a gzip file."""
+    with open(path('in.gz'), 'wb') as f:
+        f.write(member)
+    rc, err = run(harness, 'd', path('in.gz'), path('out.raw'))
     if rc != 0:
         return None, rc, err
     with open(path('out.raw'), 'rb') as f:
         return f.read(), rc, err
 
-def system_gzip_payload(data, level):
-    out = subprocess.run(['gzip', '-%d' % level, '-n', '-c'], input=data,
-                         capture_output=True, check=True).stdout
-    return gzip_payload(out)[:-8]
+def wrap(raw, data):
+    """A gzip member (no name, time stamp 0) around the DEFLATE data raw of data."""
+    return (b'\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03' + raw
+            + (zlib.crc32(data) & 0xffffffff).to_bytes(4, 'little')
+            + (len(data) & 0xffffffff).to_bytes(4, 'little'))
+
+def system_gzip(data, level):
+    return subprocess.run(['gzip', '-%d' % level, '-n', '-c'], input=data,
+                          capture_output=True, check=True).stdout
 
 def read_test(name):
     with open(os.path.join(TESTS, name), encoding='utf-8') as f:
@@ -159,19 +153,18 @@ def trailing_nul_vectors():
 
 def test_reference(h):
     for name, member in reference_vectors():
-        payload = gzip_payload(member)[:-8]
         ours, rc, err = compress(h, name, 6)
-        check(ours == payload,
-              'reference: compress %r == gzip output (%s)' % (name, payload.hex()
-              if ours == payload else 'got %r rc=%s %s' % (ours and ours.hex(), rc, err)))
-        back, rc, err = inflate(h, payload)
-        check(back == name, 'reference: inflate %r (rc=%s)' % (name, rc))
+        check(ours == member,
+              'reference: compress %r == gzip output (%s)' % (name, member.hex()
+              if ours == member else 'got %r rc=%s %s' % (ours and ours.hex(), rc, err)))
+        back, rc, err = decompress(h, member)
+        check(back == name, 'reference: decompress %r (rc=%s)' % (name, rc))
 
 def test_hufts(h):
-    cases = [(name, gzip_payload(member)) for name, member in hufts_vectors()]
+    cases = list(hufts_vectors())
     assert len(cases) == 2
-    for name, raw in cases:
-        out, rc, err = inflate(h, raw)
+    for name, member in cases:
+        out, rc, err = decompress(h, member)
         sanitizer = 'Sanitizer' in err or 'runtime error' in err
         check(out is None and rc not in ('timeout',) and not sanitizer
               and rc in (3,),
@@ -183,12 +176,12 @@ def test_mixed(h):
     for n, data in inputs:
         for level in range(1, 10):
             ours, rc, err = compress(h, data, level)
-            ref = system_gzip_payload(data, level)
+            ref = system_gzip(data, level)
             if ours != ref:
                 check(False, 'mixed: size %d level %d == system gzip (rc=%s %s)'
                       % (n, level, rc, err))
                 break
-            back, rc, err = inflate(h, ours)
+            back, rc, err = decompress(h, ours)
             if back != data:
                 check(False, 'mixed: size %d level %d round trip (rc=%s %s)'
                       % (n, level, rc, err))
@@ -202,8 +195,9 @@ def test_mixed(h):
 def test_unzip_valid(h):
     raw, exp = unzip_valid_vector()
     assert zlib.decompress(raw, -15) == exp      # sanity check of extraction
-    out, rc, err = inflate(h, raw)
-    check(out == exp, 'unzip-valid: inflate .zip payload (rc=%s %s)' % (rc, err))
+    out, rc, err = decompress(h, wrap(raw, exp))
+    check(out == exp, 'unzip-valid: decompress .zip payload in a gzip member (rc=%s %s)'
+          % (rc, err))
 
 def test_trailing_nul(h):
     vectors = list(trailing_nul_vectors())
@@ -211,14 +205,77 @@ def test_trailing_nul(h):
     for text, trailing in vectors:
         member = subprocess.run(['gzip', '-c'], input=text, capture_output=True,
                                 check=True).stdout
-        raw = gzip_payload(member)
-        out, rc, err = inflate(h, raw[:-8])
-        check(out == text, 'trailing-nul: inflate %r (rc=%s)' % (text, rc))
-        # the decompressor stops after the final block: the gzip trailer and
-        # the trailing bytes of the test are not read as DEFLATE data
-        out, rc, err = inflate(h, raw + trailing)
-        check(out == text, 'trailing-nul: inflate %r followed by trailer and %r (rc=%s)'
+        out, rc, err = decompress(h, member)
+        check(out == text, 'trailing-nul: decompress %r (rc=%s)' % (text, rc))
+        # the decompressor reads a single member: the trailing bytes of the
+        # test, which gzip -d ignores with a warning, are not read
+        out, rc, err = decompress(h, member + trailing)
+        check(out == text, 'trailing-nul: decompress %r followed by %r (rc=%s)'
               % (text, trailing, rc))
+
+def test_name_and_stamp(h):
+    """zip stores the file name and time stamp as gzip does for a file."""
+    data = b''.join(b'line %d of a named file\n' % i for i in range(2000))
+    named = path('data.txt')
+    with open(named, 'wb') as f:
+        f.write(data)
+    os.utime(named, (1234567890, 1234567890))
+    for level in (1, 6, 9):
+        ref = subprocess.run(['gzip', '-%d' % level, '-c', named],
+                             capture_output=True, check=True).stdout
+        rc, err = run(h, 'c', named, path('named.gz'), str(level),
+                      'data.txt', '1234567890')
+        with open(path('named.gz'), 'rb') as f:
+            ours = f.read()
+        check(rc == 0 and ours == ref,
+              'name/stamp: level %d == gzip on a file named data.txt (rc=%s)'
+              % (level, rc))
+        back, rc, err = decompress(h, ours)
+        check(back == data, 'name/stamp: level %d decompress (rc=%s)' % (level, rc))
+
+def test_header_fields(h):
+    """Optional header fields, header CRC, and damaged headers and trailers;
+    the system gzip -dc must agree on each case."""
+    data = b''.join(b'%d\n' % i for i in range(3000))
+    co = zlib.compressobj(6, zlib.DEFLATED, -15)
+    raw = co.compress(data) + co.flush()
+    def member(flags, extra=b'', name=b'', comment=b'', good_hcrc=True,
+               crc=None, length=None, magic=b'\x1f\x8b', method=8):
+        hd = bytearray(magic + bytes([method, flags]) + (1234).to_bytes(4, 'little')
+                       + b'\x00\x03')
+        if flags & 4:
+            hd += len(extra).to_bytes(2, 'little') + extra
+        if flags & 8:
+            hd += name + b'\0'
+        if flags & 16:
+            hd += comment + b'\0'
+        if flags & 2:
+            hd += ((zlib.crc32(bytes(hd)) & 0xffff) if good_hcrc
+                   else 0xbeef).to_bytes(2, 'little')
+        c = zlib.crc32(data) if crc is None else crc
+        n = len(data) if length is None else length
+        return (bytes(hd) + raw + (c & 0xffffffff).to_bytes(4, 'little')
+                + (n & 0xffffffff).to_bytes(4, 'little'))
+    cases = [('all optional fields and header CRC',
+              member(2 | 4 | 8 | 16, extra=b'XYZW', name=b'file.txt', comment=b'hi'), True),
+             ('300-byte extra field', member(4, extra=bytes(300)), True),
+             ('old magic 1f 9e', member(0, magic=b'\x1f\x9e'), True),
+             ('bad header CRC', member(2 | 8, name=b'n', good_hcrc=False), False),
+             ('bad data CRC', member(0, crc=0x12345678), False),
+             ('bad length', member(0, length=1), False),
+             ('reserved flag', member(0x40), False),
+             ('encrypted flag', member(0x20), False),
+             ('bad magic', member(0, magic=b'\x1f\x8c'), False),
+             ('method 7', member(0, method=7), False)]
+    for what, blob, valid in cases:
+        out, rc, err = decompress(h, blob)
+        g = subprocess.run(['gzip', '-dc'], input=blob, capture_output=True)
+        gzip_valid = g.returncode == 0 and g.stdout == data
+        ok = (out == data) if valid else (out is None)
+        check(ok and gzip_valid == valid,
+              'header: %s %s (rc=%s, system gzip %s)'
+              % (what, 'accepted' if valid else 'rejected', rc,
+                 'agrees' if gzip_valid == valid else 'disagrees'))
 
 SANITIZE = ['-fno-sanitize-recover=undefined', '-fno-omit-frame-pointer']
 BUILDS = [('-O2', []),
@@ -230,13 +287,13 @@ for label, extra in BUILDS:
     h = path('harness')
     cmd = (['cc', '-std=c99', '-Wall', '-Wextra', '-Wno-unused-function']
            + label.split() + extra
-           + ['-o', h, os.path.join(HERE, 'harness.c'), CORE])
+           + ['-o', h, os.path.join(HERE, 'harness.c'), CORE, CRC])
     if subprocess.run(cmd).returncode != 0:
         check(False, 'build: cc ' + label)
         continue
     print('== cc ' + label)
     for t in (test_reference, test_hufts, test_mixed, test_unzip_valid,
-              test_trailing_nul):
+              test_trailing_nul, test_name_and_stamp, test_header_fields):
         t(h)
 
 print('\n%d failure(s)' % len(failures))

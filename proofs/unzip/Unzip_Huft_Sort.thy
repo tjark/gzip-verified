@@ -211,7 +211,7 @@ lemma start_mono: "k \<le> k' \<Longrightarrow> start ls k \<le> start ls k'"
 
 subsection \<open>The C function\<close>
 
-context gzip_core_global_addresses
+context gzip_all_global_addresses
 begin
 
 definition hx_erase :: "lifted_globals \<Rightarrow> lifted_globals" where

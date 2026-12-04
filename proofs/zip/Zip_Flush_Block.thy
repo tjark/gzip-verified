@@ -37,7 +37,7 @@ proof -
     unfolding lsb_bits_def e by (simp add: b bit_unsigned_iff)
 qed
 
-context gzip_core_global_addresses
+context zip_pre
 begin
 
 definition wbytes :: "lifted_globals \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> byte list" where
@@ -50,9 +50,9 @@ definition win_ok :: "lifted_globals \<Rightarrow> nat \<Rightarrow> nat \<Right
 
 lemma bw_ok_ob:
   assumes "bw_ok B s" "bi_valid_'' s = 0"
-  shows "\<exists>ob. ob_ok ob s \<and> B = bytes_bits ob \<and> bi_buf_'' s = 0"
+  shows "\<exists>ob. ob_ok (pre @ ob) s \<and> B = bytes_bits ob \<and> bi_buf_'' s = 0"
 proof -
-  obtain ob where "ob_ok ob s" "B = bytes_bits ob @ pend s"
+  obtain ob where "ob_ok (pre @ ob) s" "B = bytes_bits ob @ pend s"
     using assms(1) unfolding bw_ok_def by blast
   moreover have "pend s = []"
     using assms(2) by (simp add: pend_def)
@@ -62,7 +62,7 @@ proof -
 qed
 
 lemma ob_bw_ok:
-  assumes "ob_ok ob s" "bi_valid_'' s = 0" "bi_buf_'' s = 0"
+  assumes "ob_ok (pre @ ob) s" "bi_valid_'' s = 0" "bi_buf_'' s = 0"
   shows "bw_ok (bytes_bits ob) s"
   using assms unfolding bw_ok_def pend_def by auto
 
@@ -275,7 +275,7 @@ theorem copy_block'_correct:
     have bw1: "bw_ok (B @ replicate ((8 - length B mod 8) mod 8) False) t1" and v1: "bi_valid_'' t1 = 0"
       and f1: "bframe s t1" and m1: "omem_ok t1"
       using p by simp_all
-    obtain ob1 where o1: "ob_ok ob1 t1" and B1: "B @ replicate ((8 - length B mod 8) mod 8) False = bytes_bits ob1"
+    obtain ob1 where o1: "ob_ok (pre @ ob1) t1" and B1: "B @ replicate ((8 - length B mod 8) mod 8) False = bytes_bits ob1"
       and bz: "bi_buf_'' t1 = 0"
       using bw_ok_ob[OF bw1 v1] by blast
     have w1: "win_ok t1 b n" and wb1: "wbytes t1 b n = wbytes s b n"
@@ -288,7 +288,7 @@ theorem copy_block'_correct:
       apply (timed 20 \<open>clarsimp\<close>)
       subgoal premises q for t2
       proof -
-        have o2: "ob_ok (ob1 @ [lo16 (UCAST(32 \<rightarrow> 16) len), hi16 (UCAST(32 \<rightarrow> 16) len)]) t2" and f2: "oframe t1 t2"
+        have o2: "ob_ok (pre @ ob1 @ [lo16 (UCAST(32 \<rightarrow> 16) len), hi16 (UCAST(32 \<rightarrow> 16) len)]) t2" and f2: "oframe t1 t2"
           using q by simp_all
         have m2: "omem_ok t2"
           using omem_ok_oframe[OF m1 f2] .
@@ -299,7 +299,7 @@ theorem copy_block'_correct:
           proof -
             define ob3 where "ob3 = ob1 @ [lo16 (UCAST(32 \<rightarrow> 16) len), hi16 (UCAST(32 \<rightarrow> 16) len)] @
               [lo16 (UCAST(32 \<rightarrow> 16) (NOT len)), hi16 (UCAST(32 \<rightarrow> 16) (NOT len))]"
-            have o3: "ob_ok ob3 t3" and f3: "oframe t2 t3"
+            have o3: "ob_ok (pre @ ob3) t3" and f3: "oframe t2 t3"
               using r unfolding ob3_def by simp_all
             have m3: "omem_ok t3"
               using omem_ok_oframe[OF m2 f3] .
@@ -313,7 +313,7 @@ theorem copy_block'_correct:
               apply (timed 20 \<open>clarsimp\<close>)
               subgoal premises u for t4
               proof -
-                have o4: "ob_ok (ob3 @ wbytes s b n) t4" and f4: "oframe t3 t4"
+                have o4: "ob_ok (pre @ ob3 @ wbytes s b n) t4" and f4: "oframe t3 t4"
                   using u wb3 by simp_all
                 have f14: "oframe t1 t4"
                   using oframe_trans[OF f13 f4] .
@@ -378,23 +378,6 @@ lemma flush_block'_split: "flush_block' buf stored_len pad eof = do {
   fb_tail buf pad eof
 }"
   unfolding flush_block'_def fb_stored_def fb_static_def fb_dyn_def fb_tail_def by (rule refl)
-
-lemma sint64_add:
-  fixes w :: "64 signed word"
-  assumes "0 \<le> sint w + x" "sint w + x < 2 ^ 63"
-  shows "sint (w + word_of_int x) = sint w + x"
-proof -
-  have e1: "(word_of_int (sint w + x) :: 64 signed word) = word_of_int (sint w) + word_of_int x"
-    by (rule of_int_add)
-  have e2: "(word_of_int (sint w) :: 64 signed word) = w"
-    by (rule word_sint.Rep_inverse)
-  have "w + word_of_int x = word_of_int (sint w + x)"
-    unfolding e1 e2 ..
-  moreover have "sint (word_of_int (sint w + x) :: 64 signed word) = sint w + x"
-    using assms by (intro sint_of_int_eq) simp_all
-  ultimately show ?thesis
-    by simp
-qed
 
 lemma cl_plus:
   fixes x :: "64 signed word"
@@ -866,7 +849,7 @@ text \<open>The state components that \<open>flush_block\<close> leaves alone an
 
 definition lz_sel :: "lifted_globals \<Rightarrow> _" where
   "lz_sel y = ((window_'' y, prev_'' y, inbuf_'' y, d_buf_'' y, outbuf_'' y, dst_'' y, dst_cap_'' y),
-     (src_'' y, src_len_'' y, src_pos_'' y),
+     (src_'' y, src_len_'' y, src_pos_'' y, crc_'' y, bytes_in_'' y),
      (strstart_'' y, lookahead_'' y, block_start_'' y, match_start_'' y, prev_length_'' y, ins_h_'' y, eofile_'' y),
      heap_w16 y, (\<lambda>p. IS_VALID(8 word) y p), (\<lambda>p. IS_VALID(16 word) y p),
      (length_code_'' y, dist_code_'' y, base_length_'' y, base_dist_'' y), heap_w32 y, (\<lambda>p. IS_VALID(32 word) y p))"

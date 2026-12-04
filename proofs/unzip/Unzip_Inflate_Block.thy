@@ -7,7 +7,7 @@ section \<open>One block\<close>
 lemma lz_decode_lits: "lz_decode (map Lit xs) os = Some (os @ xs)"
   by (induction xs arbitrary: os) simp_all
 
-context gzip_core_global_addresses
+context gzip_all_global_addresses
 begin
 
 lemma doe_sel:
@@ -32,8 +32,8 @@ proof -
 qed
 
 lemma dec_state_e: "dec_state cs i os (inflate_e_''_update f y) = dec_state cs i os y"
-  by (simp add: dec_state_def dec_ok_def out_ok_def out_raw_def out_hist_def mem_ok_def valid_buf_def
-      src_ok_def bytes_at_def inb_ok_def)
+  by (simp add: dec_state_def dec_ok_def la_def out_ok_def out_raw_def out_hist_def mem_ok_def valid_buf_def
+      src_ok_def bytes_at_def inb_ok_def inb_hist_def)
 
 lemma doe_e_eq:
   assumes "doe t = (doe s)\<lparr>inflate_e_'' := e\<rparr>"
@@ -100,8 +100,8 @@ subsection \<open>\<open>inflate_block\<close>\<close>
 subsection \<open>\<open>inflate_block\<close>\<close>
 
 lemma dec_statel_e [simp]: "dec_statel cs i os b k w (inflate_e_''_update f y) = dec_statel cs i os b k w y"
-  by (simp add: dec_statel_def dec_okl_def out_ok_def out_raw_def out_hist_def mem_ok_def valid_buf_def
-      src_ok_def bytes_at_def inb_ok_def)
+  by (simp add: dec_statel_def dec_okl_def dec_oklr_def la_def out_ok_def out_raw_def out_hist_def mem_ok_def valid_buf_def
+      src_ok_def bytes_at_def inb_ok_def inb_hist_def)
 
 lemma ctabs_ok_doe:
   assumes "doe t = doe y"

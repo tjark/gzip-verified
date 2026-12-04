@@ -74,7 +74,7 @@ proof (intro allI impI)
     using assms(2) unfolding hp_ok_def by simp
 qed
 
-context gzip_core_global_addresses
+context zip_pre
 begin
 
 theorem pqdownheap'_correct:

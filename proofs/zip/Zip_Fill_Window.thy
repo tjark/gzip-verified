@@ -4,7 +4,7 @@ begin
 
 section \<open>The LZ77 part: \<open>read_buf\<close>, \<open>fill_window\<close>, \<open>lm_init\<close>, \<open>longest_match\<close>\<close>
 
-context gzip_core_global_addresses
+context zip_pre
 begin
 
 lemma uint_add_small:
@@ -29,14 +29,24 @@ proof -
     using unat_Suc2[OF ne] by simp
 qed
 
+text \<open>
+  \<open>rd_ok inp s\<close>: the input count \<open>bytes_in\<close> and the CRC register describe the input read so far.
+\<close>
+
+definition rd_ok :: "byte list \<Rightarrow> lifted_globals \<Rightarrow> bool" where
+  "rd_ok inp s \<longleftrightarrow> sint (bytes_in_'' s) = int (unat (src_pos_'' s)) \<and>
+     crc_of (crc_'' s) (take (unat (src_pos_'' s)) inp)"
+
 theorem read_buf'_correct:
   fixes s :: lifted_globals and w size :: "32 word"
   assumes src: "bytes_at s (src_'' s) inp" "unat (src_len_'' s) = length inp" "unat (src_pos_'' s) \<le> length inp"
     and win: "\<forall>j < unat w + unat size. IS_VALID(8 word) s (window_'' s +\<^sub>p int j)" and wsz: "unat w + unat size \<le> 65536"
     and dj: "\<forall>j < 65536. \<not> in_buf (src_'' s) (length inp) (window_'' s +\<^sub>p int j)"
+    and rd: "rd_ok inp s" and il: "length inp < 2 ^ 59"
   defines "k \<equiv> min (unat size) (length inp - unat (src_pos_'' s))"
   shows "read_buf' w size \<bullet> s \<lbrace>\<lambda>r t. r = Result (word_of_nat k) \<and>
-    (\<exists>h. t = s\<lparr>heap_w8 := h, src_pos_'' := src_pos_'' s + word_of_nat k\<rparr> \<and>
+    (\<exists>h c b. t = s\<lparr>heap_w8 := h, src_pos_'' := src_pos_'' s + word_of_nat k, crc_'' := c, bytes_in_'' := b\<rparr> \<and>
+       rd_ok inp t \<and>
        (\<forall>j < k. h (window_'' s +\<^sub>p int (unat w + j)) = inp ! (unat (src_pos_'' s) + j)) \<and>
        (\<forall>p. (\<forall>j < k. p \<noteq> window_'' s +\<^sub>p int (unat w + j)) \<longrightarrow> h p = heap_w8 s p))\<rbrace>"
 proof -
@@ -49,8 +59,11 @@ proof -
     (\<forall>p. (\<forall>j < unat len. p \<noteq> window_'' s +\<^sub>p int (unat w + j)) \<longrightarrow> h p = heap_w8 s p))"
   have len32: "length inp < 2 ^ LENGTH(addr_bitsize)"
     using src(2) unat_lt2p[of "src_len_'' s"] by simp
+  have bi: "sint (bytes_in_'' s) = int p0" and cr: "crc_of (crc_'' s) (take p0 inp)"
+    using rd unfolding rd_ok_def p0_def by simp_all
   show ?thesis
     unfolding read_buf'_def
+    apply (rule runs_to_bind)
     apply (rule runs_to_whileLoop_res'[where I = I and R = "measure (\<lambda>(len :: 32 word, t :: lifted_globals). k - unat len)"])
     subgoal by simp
     subgoal unfolding I_def by (intro exI[of _ "heap_w8 s"]) simp
@@ -82,10 +95,94 @@ proof -
         using lk2 k_le len32 by (simp add: unat_of_nat_eq)
       have lku: "UCAST(32 \<rightarrow> addr_bitsize) len = word_of_nat k"
         using uk lk2 by (simp add: word_unat_eq_iff)
-      have lku': "UCAST(32 \<rightarrow> addr_bitsize) (word_of_nat k :: 32 word) = (word_of_nat k :: ulg)"
-        using lku lk by simp
+      have tk: "t = s\<lparr>heap_w8 := h, src_pos_'' := src_pos_'' s + word_of_nat k\<rparr>"
+        using t lku by simp
+      have usp: "unat (src_pos_'' t) = p0 + k"
+        using pl lk2 t by simp
       show ?thesis
-        using t wr fr lk2 unfolding p0_def by (intro conjI exI[of _ h]) (simp_all add: lk lku')
+      proof (cases "k = 0")
+        case True
+        have rdt: "rd_ok inp t"
+          using rd True tk unfolding rd_ok_def p0_def by simp
+        have ex: "\<exists>h' c b. t = s\<lparr>heap_w8 := h', src_pos_'' := src_pos_'' s + word_of_nat k, crc_'' := c, bytes_in_'' := b\<rparr> \<and>
+           rd_ok inp t \<and>
+           (\<forall>j < k. h' (window_'' s +\<^sub>p int (unat w + j)) = inp ! (unat (src_pos_'' s) + j)) \<and>
+           (\<forall>p. (\<forall>j < k. p \<noteq> window_'' s +\<^sub>p int (unat w + j)) \<longrightarrow> h' p = heap_w8 s p)"
+          using rdt True tk fr lk2
+          by (intro exI[of _ h] exI[of _ "crc_'' s"] exI[of _ "bytes_in_'' s"] conjI) simp_all
+        show ?thesis
+          using ex lk True by runs_to_vcg simp_all
+      next
+        case False
+        have wsel: "window_'' t = window_'' s" "\<And>q. IS_VALID(8 word) t q = IS_VALID(8 word) s q"
+          using tk by simp_all
+        have uw: "uint w = int (unat w)"
+          by (rule uint_nat)
+        have pw: "window_'' s +\<^sub>p uint w +\<^sub>p int i = window_'' s +\<^sub>p int (unat w + i)" for i
+          by (simp only: uw ptr_add_add8 of_nat_add[symmetric])
+        have pw2: "uint w + int j = int (unat w + j)" for j
+          by (simp only: uw of_nat_add)
+        have vb: "\<forall>i < unat len. IS_VALID(8 word) t (window_'' t +\<^sub>p uint w +\<^sub>p int i)"
+        proof (intro allI impI)
+          fix i
+          assume i: "i < unat len"
+          have "IS_VALID(8 word) s (window_'' s +\<^sub>p int (unat w + i))"
+            by (rule win[rule_format]) (use i lk2 k_le in simp)
+          then show "IS_VALID(8 word) t (window_'' t +\<^sub>p uint w +\<^sub>p int i)"
+            unfolding wsel pw .
+        qed
+        have hb: "heap_bytes t (window_'' t +\<^sub>p uint w) (unat len) = take k (drop p0 inp)"
+          unfolding heap_bytes_def wsel pw using wr lk2 k_le tk
+          by (intro nth_equalityI) simp_all
+        have cr2: "crc_of (crc_step (crc_'' s) (take k (drop p0 inp))) (take (p0 + k) inp)"
+          using crc_of_append[OF cr, of "take k (drop p0 inp)"] False k_le by (simp add: take_add)
+        have ul: "uint len = int k"
+          using lk2 by (simp only: uint_nat)
+        have bsum: "sint (bytes_in_'' s) + uint len = int (p0 + k)"
+          using bi ul by simp
+        have bnd: "int (p0 + k) < 2 ^ 59"
+          using k_le il by simp
+        have e: "UCAST(32 \<rightarrow> 64 signed) len = word_of_int (uint len)"
+          by (rule ucast_eq)
+        have sbi: "sint (bytes_in_'' s + UCAST(32 \<rightarrow> 64 signed) len) = int (p0 + k)"
+          unfolding e by (subst sint64_add) (use bsum bnd in simp_all)
+        have nn: "window_'' t +\<^sub>p uint w \<noteq> NULL"
+          using vb False lk2 valid8_nonnull[of t "window_'' t +\<^sub>p uint w"] by (cases "unat len") auto
+        have cc: "(if window_'' t +\<^sub>p uint w = NULL then 0
+            else crc_step (crc_'' t) (heap_bytes t (window_'' t +\<^sub>p uint w) (unat len))) =
+            crc_step (crc_'' s) (take k (drop p0 inp))"
+          using nn hb tk by simp
+        show ?thesis
+          apply simp
+          apply runs_to_vcg
+          subgoal using lk2 False by simp
+          subgoal using lk2 False by simp
+          apply (rule runs_to_weaken[OF updcrc'_correct[where p = "window_'' t +\<^sub>p uint w" and s = t and n = len]])
+          subgoal using vb by simp
+          unfolding cc
+          apply clarsimp
+          apply runs_to_vcg
+          subgoal using tk bsum bnd by (simp add: LONG_MAX_def)
+          subgoal using tk bsum bnd by (simp add: LONG_MAX_def)
+          subgoal using lk by simp
+          subgoal
+            apply (rule exI[of _ h])
+            apply (intro conjI)
+            subgoal using tk
+              by (intro exI[of _ "crc_step (crc_'' s) (take k (drop p0 inp))"]
+                  exI[of _ "bytes_in_'' s + UCAST(32 \<rightarrow> 64 signed) len"]) simp
+            subgoal
+            proof -
+              have "bytes_in_'' t = bytes_in_'' s"
+                using tk by simp
+              then show ?thesis
+                using sbi cr2 usp unfolding rd_ok_def by simp
+            qed
+            subgoal using wr lk2 by (simp add: p0_def)
+            subgoal using fr lk2 by simp
+            done
+          done
+      qed
     qed
     subgoal premises p for len t
     proof -
@@ -122,7 +219,7 @@ proof -
         by (rule fr[rule_format]) (rule nsrc[rule_format])
       have r2: "heap_w8 s (src_'' s +\<^sub>p int (p0 + unat len)) = inp ! (p0 + unat len)"
         using src(1)[unfolded bytes_at_def, THEN spec[where x = "p0 + unat len"]] lt k_le by linarith
-      have rd: "h (src_'' s +\<^sub>p int (p0 + unat len)) = inp ! (p0 + unat len)"
+      have rd1: "h (src_'' s +\<^sub>p int (p0 + unat len)) = inp ! (p0 + unat len)"
         using r1 r2 by (rule trans)
       have ul1: "unat (len + 1) = unat len + 1"
         by (rule unat_inc) (use lt k_le wsz in simp)
@@ -139,7 +236,7 @@ proof -
           unfolding I_def
           apply (intro exI[of _ "h(window_'' s +\<^sub>p int (unat w + unat len) := inp ! (p0 + unat len))"] conjI)
           subgoal using lt ul1 by simp
-          subgoal using rd up u1 by (simp add: add.assoc comp_def)
+          subgoal using rd1 up u1 by (simp add: add.assoc comp_def)
           subgoal using wr ne[THEN not_sym] ul1 by (auto simp: less_Suc_eq)
           subgoal using fr ul1 by (auto simp: less_Suc_eq)
           done
@@ -538,10 +635,11 @@ lemma fw_slide_correct:
 
 definition fr_erase :: "lifted_globals \<Rightarrow> lifted_globals" where
   "fr_erase y = y\<lparr>heap_w8 := (\<lambda>_. 0), src_pos_'' := 0, lookahead_'' := 0, eofile_'' := 0,
-     max_lazy_match_'' := 0, good_match_'' := 0, nice_match_'' := 0, max_chain_length_'' := 0\<rparr>"
+     max_lazy_match_'' := 0, good_match_'' := 0, nice_match_'' := 0, max_chain_length_'' := 0,
+     crc_'' := 0, bytes_in_'' := 0\<rparr>"
 
 definition fr_post :: "byte list \<Rightarrow> 32 word \<Rightarrow> lifted_globals \<Rightarrow> lifted_globals \<Rightarrow> bool" where
-  "fr_post inp mr s t \<longleftrightarrow> fr_erase t = fr_erase s \<and>
+  "fr_post inp mr s t \<longleftrightarrow> fr_erase t = fr_erase s \<and> rd_ok inp t \<and>
      (eofile_'' s \<noteq> 0 \<longrightarrow> t = s) \<and>
      (eofile_'' s = 0 \<longrightarrow> (let k = min (unat mr) (length inp - unat (src_pos_'' s));
         b = unat (strstart_'' s) + unat (lookahead_'' s); wl = (if k = 0 then 2 else k) in
@@ -558,6 +656,7 @@ lemma fw_read_correct:
     and dj: "\<forall>j < 65536. \<not> in_buf (src_'' s) (length inp) (window_'' s +\<^sub>p int j)"
     and sz: "unat (strstart_'' s) + unat (lookahead_'' s) + unat mr \<le> 65536"
     and m1: "1 \<le> unat mr" and e2: "unat (strstart_'' s) + unat (lookahead_'' s) + 2 \<le> 65536"
+    and rd: "rd_ok inp s" and il: "length inp < 2 ^ 59"
   shows "fw_read mr \<bullet> s \<lbrace>\<lambda>r t. r = Result () \<and> fr_post inp mr s t\<rbrace>"
 proof -
   define b where "b = unat (strstart_'' s) + unat (lookahead_'' s)"
@@ -568,7 +667,7 @@ proof -
     using win sz ub b_def by simp
   have wsz: "unat (strstart_'' s + lookahead_'' s) + unat mr \<le> 65536"
     using sz ub b_def by simp
-  note RB = read_buf'_correct[OF src win' wsz dj, folded k_def]
+  note RB = read_buf'_correct[OF src win' wsz dj rd il, folded k_def]
   have k1: "k \<le> unat mr" "k < 2 ^ 32 - 1"
     unfolding k_def using unat_lt2p[of mr] sz by simp_all
   have nk: "(word_of_nat k = (0::32 word) \<or> word_of_nat k = (- 1 :: 32 word)) \<longleftrightarrow> k = 0"
@@ -600,13 +699,15 @@ proof -
     subgoal premises e0
       apply (rule runs_to_weaken[OF RB])
       apply (timed 20 \<open>clarsimp\<close>)
-      subgoal premises q for h
+      subgoal premises q for h cv bv
       proof -
         have uS: "uint (strstart_'' s + lookahead_'' s) = int b"
           using ub by (simp only: uint_nat)
         have wr: "\<forall>j < k. h (window_'' s +\<^sub>p int (b + j)) = inp ! (unat (src_pos_'' s) + j)"
           and fr: "\<forall>p. (\<forall>j < k. p \<noteq> window_'' s +\<^sub>p int (b + j)) \<longrightarrow> h p = heap_w8 s p"
           using q ub uS by simp_all
+        have rdq: "rd_ok inp (s\<lparr>heap_w8 := h, src_pos_'' := src_pos_'' s + word_of_nat k, crc_'' := cv, bytes_in_'' := bv\<rparr>)"
+          using q by simp
         have uS1: "uint (strstart_'' s + lookahead_'' s + 1) = int (b + 1)"
         proof -
           have "unat (strstart_'' s + lookahead_'' s + 1) = b + 1"
@@ -653,9 +754,9 @@ proof -
             using ptr_add_inj8[of "window_'' s" b "b + 1"] e2 unfolding b_def by auto
           have fp0: "fr_post inp mr s (heap_w8_update ((\<lambda>h. h(window_'' s +\<^sub>p uint (strstart_'' s + lookahead_'' s + 1) := 0)) \<circ>
               ((\<lambda>h. h(window_'' s +\<^sub>p uint (strstart_'' s + lookahead_'' s) := 0)) \<circ> (\<lambda>_. h)))
-              (s\<lparr>src_pos_'' := src_pos_'' s + word_of_nat k, eofile_'' := 1\<rparr>))"
+              (s\<lparr>src_pos_'' := src_pos_'' s + word_of_nat k, crc_'' := cv, bytes_in_'' := bv, eofile_'' := 1\<rparr>))"
             unfolding uS uS1 fr_post_def Let_def k_def[symmetric] b_def[symmetric]
-            using e0 True h0 ne by (auto simp: fr_erase_def less_Suc_eq numeral_2_eq_2 add.commute)
+            using e0 True h0 ne rdq by (auto simp: fr_erase_def rd_ok_def less_Suc_eq numeral_2_eq_2 add.commute)
           show ?thesis
             apply (insert True nk fp0 v0 v1 uS uS1)
             apply runs_to_vcg
@@ -663,9 +764,10 @@ proof -
             done
         next
           case False
-          have fp: "fr_post inp mr s (lookahead_''_update (\<lambda>a. a + word_of_nat k) (s\<lparr>heap_w8 := h, src_pos_'' := src_pos_'' s + word_of_nat k\<rparr>))"
-            using e0 wr fr ul usp False unfolding fr_post_def Let_def k_def[symmetric] b_def[symmetric]
-            by (simp add: fr_erase_def)
+          have fp: "fr_post inp mr s (lookahead_''_update (\<lambda>a. a + word_of_nat k)
+              (s\<lparr>heap_w8 := h, src_pos_'' := src_pos_'' s + word_of_nat k, crc_'' := cv, bytes_in_'' := bv\<rparr>))"
+            using e0 wr fr ul usp False rdq unfolding fr_post_def Let_def k_def[symmetric] b_def[symmetric]
+            by (simp add: fr_erase_def rd_ok_def)
           show ?thesis
             apply (insert False nk fp)
             apply runs_to_vcg
@@ -674,9 +776,17 @@ proof -
         qed
       qed
       done
-    subgoal by (simp add: fr_post_def)
+    subgoal using rd by (simp add: fr_post_def)
     done
 qed
+
+lemma rd_ok_cong:
+  "src_pos_'' t = src_pos_'' s \<Longrightarrow> crc_'' t = crc_'' s \<Longrightarrow> bytes_in_'' t = bytes_in_'' s \<Longrightarrow>
+   rd_ok inp t = rd_ok inp s"
+  by (simp add: rd_ok_def)
+
+lemma rd_ok_slid: "slid s u \<Longrightarrow> rd_ok inp u = rd_ok inp s"
+  unfolding slid_def by (auto simp: rd_ok_def)
 
 lemma slid_sel:
   assumes "slid s t"
@@ -698,6 +808,7 @@ theorem fill_window'_correct:
     and dj: "\<forall>j < 65536. \<not> in_buf (src_'' s) (length inp) (window_'' s +\<^sub>p int j)"
     and sz: "unat (strstart_'' s) + unat (lookahead_'' s) \<le> 65536" and la: "unat (lookahead_'' s) < 262"
     and bs: "- 2147450880 \<le> sint (block_start_'' s)" "sint (block_start_'' s) \<le> 2147516415"
+    and rd: "rd_ok inp s" and il: "length inp < 2 ^ 59"
   shows "fill_window' \<bullet> s \<lbrace>\<lambda>r t. r = Result () \<and> fw_post inp s t\<rbrace>"
 proof -
   define mr where "mr = (0x10000 :: 32 word) - lookahead_'' s - strstart_'' s"
@@ -779,8 +890,10 @@ proof -
       using uv by simp
     have e2': "unat (strstart_'' u) + unat (lookahead_'' u) + 2 \<le> 65536"
       using uS sz la True unfolding ss by simp
+    have rd': "rd_ok inp u"
+      using rd sl unfolding slid_def rd_ok_def by auto
     show ?thesis
-      apply (rule runs_to_weaken[OF fw_read_correct[OF src' src2 win' dj' sz' m1' e2']])
+      apply (rule runs_to_weaken[OF fw_read_correct[OF src' src2 win' dj' sz' m1' e2' rd' il]])
       using sl True vu unfolding fw_post_def mr_def by auto
   next
     case False
@@ -794,7 +907,7 @@ proof -
       using la False by simp
     show ?thesis
       unfolding vu us
-      apply (rule runs_to_weaken[OF fw_read_correct[OF src v8 dj sz' m1' e2']])
+      apply (rule runs_to_weaken[OF fw_read_correct[OF src v8 dj sz' m1' e2' rd il]])
       using False unfolding fw_post_def mr_def by auto
   qed
   show ?thesis

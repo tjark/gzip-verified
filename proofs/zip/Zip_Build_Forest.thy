@@ -2,7 +2,7 @@ theory Zip_Build_Forest
   imports Zip_Pqdownheap
 begin
 
-context gzip_core_global_addresses
+context zip_pre
 begin
 
 

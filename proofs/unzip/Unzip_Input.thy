@@ -50,7 +50,7 @@ definition filled :: "byte list \<Rightarrow> nat \<Rightarrow> lifted_globals \
      unat sp = min (length cs) (q + unat n) \<and> (length cs < q + unat n \<longrightarrow> unat n = 1) \<and>
      (\<forall>p. \<not> in_buf (inbuf_'' s) 32768 p \<longrightarrow> h p = heap_w8 s p))"
 
-context gzip_core_global_addresses
+context gzip_all_global_addresses
 begin
 
 lemma fill_inbuf'_correct:

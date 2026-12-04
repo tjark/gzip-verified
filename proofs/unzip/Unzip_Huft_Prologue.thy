@@ -237,7 +237,7 @@ proof (induction ls arbitrary: m)
   qed
 qed simp
 
-context gzip_core_global_addresses
+context gzip_all_global_addresses
 begin
 
 definition ce :: "lifted_globals \<Rightarrow> lifted_globals" where
@@ -1067,7 +1067,7 @@ lemma hb_lens_correct:
   fixes c :: "nat \<Rightarrow> nat" and s :: lifted_globals
   assumes c: "\<forall>k < 17. aview (hb_c_'' s) k = c k"
     and ex: "\<exists>k. 1 \<le> k \<and> k \<le> 16 \<and> c k \<noteq> 0"
-    and m: "huft_m_'' s = of_nat m0" "1 \<le> m0" "m0 \<le> 16"
+    and m: "huft_m_'' s = of_nat m0" "1 \<le> m0" "m0 \<le> 9"
   defines "j0 \<equiv> LEAST k. 1 \<le> k \<and> c k \<noteq> 0"
     and "g0 \<equiv> GREATEST k. k \<le> 16 \<and> 1 \<le> k \<and> c k \<noteq> 0"
   defines "L \<equiv> min (max m0 j0) g0"
@@ -1316,7 +1316,7 @@ lemma hb_main_correct:
     and c: "\<forall>k < 17. aview (hb_c_'' s) k = count_list ls k"
     and G: "1 \<le> G" "G \<le> 15" "\<forall>x \<in> set ls. x \<le> G" "G \<in> set ls"
     and j0: "1 \<le> j0" "j0 \<le> G" "count_list ls j0 \<noteq> 0" "\<And>t. 1 \<le> t \<Longrightarrow> t < j0 \<Longrightarrow> count_list ls t = 0"
-    and L: "1 \<le> L" "L \<le> G" "j0 \<le> L"
+    and L: "1 \<le> L" "L \<le> G" "j0 \<le> L" "L \<le> j0 + 8"
     and st: "hb_l_'' s = of_nat L" "hb_g_'' s = of_nat G" "hb_k_'' s = of_nat j0"
     and kr: "kraft G ls \<le> 2 ^ G"
     and few: "(kraft G ls = 2 ^ G \<and> length (syms ls G) < 2 ^ Suc L) \<or> G \<le> 2 * L"
@@ -1584,6 +1584,7 @@ proof -
               subgoal using few' .
               subgoal using lks Npos by simp
               subgoal using hk0 L by simp
+              subgoal using hk0 L by simp
               subgoal using L by simp
               subgoal using Gm by blast
               subgoal using hks_tables(2)[OF G(1,3) kr L(1)] L G unfolding ks_def y_def by simp
@@ -1652,7 +1653,7 @@ lemma hb_rest_correct:
   assumes ls: "ls = map (\<lambda>i. aview (ll_'' s) (unat b + i)) [0..<unat n]"
     and n: "1 \<le> unat n" "unat b + unat n \<le> 316" "unat n \<le> 288"
     and l15: "\<forall>x \<in> set ls. x \<le> 15"
-    and m: "huft_m_'' s = of_nat m0" "1 \<le> m0" "m0 \<le> 16"
+    and m: "huft_m_'' s = of_nat m0" "1 \<le> m0" "m0 \<le> 9"
     and sy: "\<forall>k. unat sa + k < unat n \<longrightarrow> IS_VALID(16 word) s (e +\<^sub>p int k) \<and> IS_VALID(16 word) s (d +\<^sub>p int k)"
     and hs: "hb_s_'' s = sa" "hb_d_'' s = d" "hb_e_'' s = e" "hb_t_'' s = 0"
     and us: "unat (huft_used_'' s) = used" "used \<le> 0x3FFF" and pv: "pool_valid s"
@@ -1785,8 +1786,8 @@ proof -
             then show False
               using that(2) by simp
           qed
-          have Lf: "1 \<le> L" "L \<le> G" "j0 \<le> L"
-            using j0f m(2) G0 unfolding L_def by simp_all
+          have Lf: "1 \<le> L" "L \<le> G" "j0 \<le> L" "L \<le> j0 + 8"
+            using j0f m(2,3) G0 unfolding L_def by (simp_all add: min_def max_def)
           show ?thesis
             apply (rule runs_to_weaken[OF hb_lens_correct[OF c ex m1 m(2,3)]])
             apply (simp only: gG flip: j0_def L_def)
@@ -1878,7 +1879,7 @@ theorem huft_build'_correct:
   assumes ls: "ls = map (\<lambda>i. aview (ll_'' s) (unat b + i)) [0..<unat n]"
     and n: "1 \<le> unat n" "unat b + unat n \<le> 316" "unat n \<le> 288"
     and l15: "\<forall>x \<in> set ls. x \<le> 15"
-    and m: "huft_m_'' s = of_nat m0" "1 \<le> m0" "m0 \<le> 16"
+    and m: "huft_m_'' s = of_nat m0" "1 \<le> m0" "m0 \<le> 9"
     and sy: "\<forall>k. unat sa + k < unat n \<longrightarrow> IS_VALID(16 word) s (e +\<^sub>p int k) \<and> IS_VALID(16 word) s (d +\<^sub>p int k)"
     and us: "unat (huft_used_'' s) = used" "used \<le> 0x3FFF" and pv: "pool_valid s"
   defines "G \<equiv> fold max ls 0"

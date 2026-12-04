@@ -4,7 +4,7 @@ begin
 
 section \<open>Lazy matching: \<open>gzip_deflate\<close> for compression levels 4 to 9\<close>
 
-context gzip_core_global_addresses
+context zip_pre
 begin
 
 subsection \<open>Splitting \<open>gzip_deflate\<close>\<close>
@@ -100,7 +100,7 @@ lemma gzip_deflate'_split:
 subsection \<open>Frame lemmas\<close>
 
 lemma lz_erase_pl: "lz_erase (prev_length_''_update f y) = prev_length_''_update f (lz_erase y)"
-  by (simp add: lz_erase_def fr_erase_def in_win_def in_prev_def cong: if_cong)
+  by (simp add: lz_erase_def lzx_erase_def fr_erase_def in_win_def in_prev_def cong: if_cong)
 
 lemma pl_parts:
   fixes t :: lifted_globals and g :: "32 word \<Rightarrow> 32 word"
@@ -115,7 +115,7 @@ proof -
   show "mem_inv inp t' = mem_inv inp t"
     unfolding t'_def mem_inv_def bytes_at_def omem_ok_def valid_buf_def buf_mem_def by (timed2 30 \<open>simp\<close>)
   show "win_inv inp off t' = win_inv inp off t"
-    unfolding win_inv_def wb unfolding t'_def by (timed2 30 \<open>simp\<close>)
+    unfolding win_inv_def wb unfolding t'_def by (timed2 30 \<open>simp add: rd_ok_def\<close>)
   show "ins_ok t' I S E = ins_ok t I S E"
     unfolding ins_ok_def hsh_def[abs_def] wb pv ..
   show "ih t' = ih t"
@@ -211,11 +211,12 @@ proof -
         and v16: "\<forall>j < 65536. IS_VALID(16 word) t (prev_'' t +\<^sub>p int j)"
         and dj: "\<forall>j < 65536. \<not> in_buf (src_'' t) (length inp) (window_'' t +\<^sub>p int j)"
         and sz: "unat (strstart_'' t) + unat (lookahead_'' t) \<le> 65536"
+        and rd: "rd_ok inp t" and il: "length inp < 2 ^ 59"
         using m w unfolding mem_inv_def win_inv_def by simp_all
       have bs: "- 2147450880 \<le> sint (block_start_'' t)" "sint (block_start_'' t) \<le> 2147516415"
         using tok_inv_bs[OF tk] sz by linarith+
       show ?thesis
-        apply (rule runs_to_weaken[OF fill_window'_correct[OF src v8 v16 dj sz la bs]])
+        apply (rule runs_to_weaken[OF fill_window'_correct[OF src v8 v16 dj sz la bs rd il]])
         subgoal premises q for r t2
         proof -
           have fp: "fw_post inp t t2" and r: "r = Result ()"
@@ -461,7 +462,16 @@ proof -
       using f1 f2 n by simp
     have "\<forall>i < unat (strstart_'' t') + unat (lookahead_'' t'). wb t' i = inp ! (off + i)"
       using a(1,4) wbt TF(2) unfolding sl by simp
-    then show ?thesis
+    moreover have "rd_ok inp t'"
+    proof -
+      have "crc_'' t1 = crc_'' t" "bytes_in_'' t1 = bytes_in_'' t"
+        using arg_cong[OF te, of crc_''] arg_cong[OF te, of bytes_in_''] by (simp_all add: tl_erase_def)
+      then have "rd_ok inp t' = rd_ok inp t"
+        using lz_erase_crc[OF lz] by (intro rd_ok_cong[OF f4]) simp_all
+      then show ?thesis
+        using w unfolding win_inv_def by simp
+    qed
+    ultimately show ?thesis
       unfolding win_inv_def sl f3 f4 using a sl by simp
   qed
   show ti: "tok_invp p' inp off bl t'"
@@ -532,8 +542,12 @@ proof -
     using S1 L1' L1 by simp
   show "epad t' = epad t" unfolding epad_def using sl f by simp
   show "mem_inv inp t'" by (rule LF(1))
-  show "win_inv inp off t'"
-    unfolding win_inv_def f wbq using wa sl by (simp add: add.assoc)
+  have rd: "rd_ok inp t' = rd_ok inp t"
+    unfolding t'_def rd_ok_def by simp
+  have "rd_ok inp t"
+    using w unfolding win_inv_def by blast
+  then show "win_inv inp off t'"
+    unfolding win_inv_def f wbq rd using wa sl by (simp add: add.assoc)
   have bs: "blk_st t" using tk unfolding tok_inv_def by blast
   have bs': "blk_st t'" "cur_toks t' = cur_toks t" using LF(2,3) bs by simp_all
   show "tok_invp 1 inp off bl t'"
@@ -685,7 +699,7 @@ proof -
   then have e1: "(lz_erase a)\<lparr>prev_length_'' := prev_length_'' b\<rparr> = (lz_erase b)\<lparr>prev_length_'' := prev_length_'' b\<rparr>"
     by simp
   have "prev_length_'' (lz_erase b) = prev_length_'' b"
-    by (simp add: lz_erase_def fr_erase_def)
+    by (simp add: lz_erase_def lzx_erase_def fr_erase_def)
   then have e2: "(lz_erase b)\<lparr>prev_length_'' := prev_length_'' b\<rparr> = lz_erase b"
     using pl_triv[of "lz_erase b"] by simp
   show ?thesis
@@ -957,8 +971,17 @@ proof -
     "\<forall>i < S + unat (lookahead_'' t). wb t i = inp ! (off + i)"
     "eofile_'' t = 0 \<or> (eofile_'' t = 1 \<and> unat (src_pos_'' t) = length inp \<and> S + unat (lookahead_'' t) + 2 \<le> 65536)"
     using w unfolding win_inv_def S_def by blast+
+  have rd2: "rd_ok inp t2"
+  proof -
+    have "crc_'' t2 = crc_'' t" "bytes_in_'' t2 = bytes_in_'' t"
+      unfolding t2_def using dframe_crc[OF fr] by simp_all
+    then have "rd_ok inp t2 = rd_ok inp t"
+      by (rule rd_ok_cong[OF q(4)])
+    then show ?thesis
+      using w unfolding win_inv_def by simp
+  qed
   have wi2: "win_inv inp off t2"
-    unfolding win_inv_def q using wa wb2 unfolding S_def by auto
+    unfolding win_inv_def q using wa wb2 rd2 unfolding S_def by auto
   have E65: "epad t \<le> 65536"
     using wa(1,5) unfolding epad_def S_def by auto
   show ok2: "ins_ok t2 J Si (epad t2)"
@@ -1126,8 +1149,19 @@ proof -
         qed
         show ?thesis unfolding bb length_append length_replicate by (rule k)
       qed
+      have rd': "rd_ok inp t'" and sp': "unat (src_pos_'' t') = length inp"
+      proof -
+        have "rd_ok inp t"
+          using w unfolding win_inv_def by blast
+        moreover have "rd_ok inp t' = rd_ok inp t"
+          using dframe_crc[OF fr] by (intro rd_ok_cong[OF dframe_sel(10)[OF fr]]) simp_all
+        ultimately show "rd_ok inp t'"
+          by simp
+        show "unat (src_pos_'' t') = length inp"
+          using wa(2) dframe_sel(10)[OF fr] by simp
+      qed
       have "df_res inp t'"
-        unfolding df_res_def using dec2 bok tk1(3) bw[unfolded fbq] m8 bv om
+        unfolding df_res_def using dec2 bok tk1(3) bw[unfolded fbq] m8 bv om rd' sp'
         by (intro conjI exI[of _ "bl @ [b]"] exI[of _ "replicate ((8 - length B' mod 8) mod 8) False"]) auto
       then show ?thesis using r fr by (timed2 30 \<open>auto\<close>)
     qed
@@ -1834,7 +1868,9 @@ proof -
   note LS = lz_erase_sel[OF lz]
   have bs: "blk_st t" using tk unfolding tok_invp_def by blast
   show "mem_inv inp t'" by (rule LF(1))
-  show "win_inv inp off t'" using wi unfolding win_inv_def f w .
+  have rd: "rd_ok inp t' = rd_ok inp t"
+    using lz_erase_crc[OF lz] by (intro rd_ok_cong[OF f(4)]) simp_all
+  show "win_inv inp off t'" using wi unfolding win_inv_def f w rd .
   show "tok_invp p inp off bl t'" using tk LF(2)[OF bs] LF(3)[OF bs] unfolding tok_invp_def f by simp
   show "out_inv bl t'" using o LF(4) LF(5) unfolding out_inv_def by simp
   show "last_lit_'' t' = last_lit_'' t" "prev_length_'' t' = prev_length_'' t" using LS by simp_all
