@@ -1,5 +1,5 @@
 theory Zip_Deflate_Fast_Body
-  imports Zip_Longest_Match
+  imports Zip_Longest_Match_Unaligned
 begin
 
 context zip_pre

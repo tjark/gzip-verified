@@ -15,7 +15,7 @@
    Copyright (C) 2026 Tjark Weber.
 
    Modified by Tjark Weber in November and December 2026: extracted from
-   Gzip 1.15 and changed as described in (T1) to (T16) below.
+   Gzip 1.15 and changed as described in (T1) to (T17) below.
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -111,12 +111,12 @@
          writes into a constant.  gzip's option parsing (gzip.c), which
          sets level, is represented by set_level, so that level is a
          variable of the program state like in gzip.
-   (T13) With UNALIGNED_OK, longest_match reads two bytes of the window
-         at a time as *(ush*)p.  Such a load became USH_AT(i), which
-         assembles the two bytes window[i], window[i+1] in little-endian
-         order (the byte order of all architectures above).  The code only
-         compares such values for equality, which is the same in any byte
-         order.
+   (T13) With UNALIGNED_OK, longest_match (here longest_match_unaligned,
+         T17) reads two bytes of the window at a time as *(ush*)p.  Such
+         a load became USH_AT(i), which assembles the two bytes window[i],
+         window[i+1] in little-endian order (the byte order of all
+         architectures above).  The code only compares such values for
+         equality, which is the same in any byte order.
    (T14) The CRC-32 is computed by gnulib's crc32_update (crc.c, adapted
          as described there).  get_method's local arrays magic and lenbuf
          and discard_input_bytes's local c, whose addresses are passed to
@@ -127,7 +127,15 @@
    (T16) This file includes crc.h, as util.c does; crc.h also provides
          uint32_t and size_t.  It is linked with crc.c, as Gzip is.  The
          C parser translates a single file, so for the verification
-         gzip_all.c includes this file and crc.c.  */
+         gzip_all.c includes this file and crc.c.
+   (T17) Gzip's longest_match selects its UNALIGNED_OK variant with #ifdef
+         inside the function.  Here each variant is a function of its own,
+         longest_match_unaligned and longest_match_aligned, with the text
+         of the corresponding #ifdef branches, and longest_match names the
+         one that UNALIGNED_OK selects.  For the verification, gzip_all.c
+         defines GZ_BOTH_MATCHERS: both variants are compiled, and
+         longest_match calls the one that the variable unaligned_ok
+         (set by set_unaligned_ok) selects, so that the proofs cover both.  */
 
 #include "gzip_core.h"
 #include "crc.h"
@@ -1120,16 +1128,18 @@ static void lm_init (int pack_level)
 #define MATCH_STEP \
   if (window[++scan] != window[++match]) break;
 
-#ifdef UNALIGNED_OK
+/* longest_match has a variant for UNALIGNED_OK.  Gzip selects it with #ifdef
+   inside the function; here each variant is a function of its own (T17). */
+
+#if defined UNALIGNED_OK || defined GZ_BOTH_MATCHERS
 /* *(ush*)(window + i) (T13) */
 #define USH_AT(i) ((ush) (window[i] | (window[(i) + 1] << 8)))
 
 /* No side effects in the right operand of && (T1) */
 #define MATCH_STEP2 \
   scan += 2; match += 2; if (USH_AT(scan) != USH_AT(match)) break;
-#endif
 
-static int longest_match (IPos cur_match)
+static int longest_match_unaligned (IPos cur_match)
 {
   unsigned chain_length = max_chain_length;
   register unsigned scan = strstart;
@@ -1138,15 +1148,9 @@ static int longest_match (IPos cur_match)
   int best_len = prev_length;
   IPos limit = strstart > (IPos)MAX_DIST ? strstart - (IPos)MAX_DIST : NIL;
 
-#ifdef UNALIGNED_OK
   register unsigned strend = strstart + MAX_MATCH - 1;
   register ush scan_start = USH_AT(scan);
   register ush scan_end   = USH_AT(scan + best_len-1);
-#else
-  register unsigned strend = strstart + MAX_MATCH;
-  register uch scan_end1  = window[scan + best_len-1];
-  register uch scan_end   = window[scan + best_len];
-#endif
 
   if (prev_length >= good_match) {
     chain_length >>= 2;
@@ -1155,7 +1159,6 @@ static int longest_match (IPos cur_match)
   do {
     match = cur_match;
 
-#ifdef UNALIGNED_OK
     if (USH_AT(match + best_len-1) == scan_end &&
         USH_AT(match)              == scan_start) {
 
@@ -1177,7 +1180,35 @@ static int longest_match (IPos cur_match)
         scan_end = USH_AT(scan + best_len-1);
       }
     }
-#else
+    cur_match = prev[cur_match & WMASK];
+    if (cur_match <= limit) break;
+  } while (--chain_length != 0);
+
+  return best_len;
+}
+#endif
+
+#if !defined UNALIGNED_OK || defined GZ_BOTH_MATCHERS
+static int longest_match_aligned (IPos cur_match)
+{
+  unsigned chain_length = max_chain_length;
+  register unsigned scan = strstart;
+  register unsigned match;
+  register int len;
+  int best_len = prev_length;
+  IPos limit = strstart > (IPos)MAX_DIST ? strstart - (IPos)MAX_DIST : NIL;
+
+  register unsigned strend = strstart + MAX_MATCH;
+  register uch scan_end1  = window[scan + best_len-1];
+  register uch scan_end   = window[scan + best_len];
+
+  if (prev_length >= good_match) {
+    chain_length >>= 2;
+  }
+
+  do {
+    match = cur_match;
+
     if (window[match + best_len]   == scan_end  &&
         window[match + best_len-1] == scan_end1 &&
         window[match]              == window[scan] &&
@@ -1201,13 +1232,34 @@ static int longest_match (IPos cur_match)
         scan_end   = window[scan + best_len];
       }
     }
-#endif
     cur_match = prev[cur_match & WMASK];
     if (cur_match <= limit) break;
   } while (--chain_length != 0);
 
   return best_len;
 }
+#endif
+
+#ifdef GZ_BOTH_MATCHERS
+/* For the verification (gzip_all.c), both variants are compiled, and
+   longest_match calls the one that unaligned_ok selects (T17). */
+static int unaligned_ok;
+
+void set_unaligned_ok (int u)
+{
+  unaligned_ok = u;
+}
+
+static int longest_match (IPos cur_match)
+{
+  if (unaligned_ok) return longest_match_unaligned (cur_match);
+  return longest_match_aligned (cur_match);
+}
+#elif defined UNALIGNED_OK
+#  define longest_match longest_match_unaligned
+#else
+#  define longest_match longest_match_aligned
+#endif
 
 static void fill_window (void)
 {

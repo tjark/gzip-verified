@@ -25,7 +25,7 @@ of CRC-32 and length. The proofs use Isabelle/HOL and AutoCorres2.
 `gzip_core.c` follows Gzip's source text. It was changed only where
 AutoCorres2's C parser needs it, or to make the code independent of files and
 the operating system. The header comment of `gzip_core.c` lists every change
-(T1 to T16) and argues that each one preserves behaviour. The main changes are:
+(T1 to T17) and argues that each one preserves behaviour. The main changes are:
 
 - expressions with side effects are split into separate statements;
 - pointers into Gzip's global arrays become array indices;
@@ -36,11 +36,15 @@ the operating system. The header comment of `gzip_core.c` lists every change
 
 Gzip compiles the same compressor and decompressor code on all architectures
 that AutoCorres2 supports, except that `long` is 32 or 64 bits wide and that
-`longest_match` has a second variant for `UNALIGNED_OK`. Gzip defines
-`UNALIGNED_OK` on RISC-V when the compiler reports fast misaligned access
-(`__riscv_misaligned_fast`); a build may also define it on the command line,
-as Debian does on amd64. `gzip_core.c` contains both variants of
-`longest_match` and selects them in the same way.
+`longest_match` has a second variant for `UNALIGNED_OK`, which compares two
+bytes at a time. Gzip defines `UNALIGNED_OK` on RISC-V when the compiler
+reports fast misaligned access (`__riscv_misaligned_fast`); a build may also
+define it on the command line, as Debian does on amd64. `gzip_core.c`
+contains both variants, as the functions `longest_match_aligned` and
+`longest_match_unaligned`, and selects them in the same way (T17). For the
+verification, [`gzip_all.c`](code/gzip_all.c) compiles both, and
+`longest_match` calls the one that the variable `unaligned_ok` selects, so
+that the proofs cover both variants.
 
 The interface, declared in `gzip_core.h`, is:
 
@@ -103,6 +107,11 @@ every gzip member `cs` that the specification accepts (`gunzip cs = Some (out, m
 not only the output of `zip`, including headers with the optional fields
 FEXTRA, FNAME, FCOMMENT and FHCRC.
 
+The theorems hold for both variants of `longest_match`: they make no
+assumption about `unaligned_ok`, and `longest_match'_correct` in
+[`proofs/zip/Zip_Longest_Match_Unaligned.thy`](proofs/zip/Zip_Longest_Match_Unaligned.thy)
+shows that both variants meet the same specification.
+
 Termination and the absence of undefined behaviour are not assumed but proved:
 the theorem is a total-correctness statement, written with AutoCorres2's
 `runs_to`, which holds only if the code terminates and fails none of the guards
@@ -135,12 +144,13 @@ others. The proofs state sizes such as `n` and `cap` with the type `ulg`, C's
   valid encoding of its input, not that it produces Gzip's exact bytes. The
   tests in `test/` check that `zip` produces the same bytes as the system
   Gzip.
-- **That `gzip_core.c` matches Gzip.** The changes T1 to T16 and C1 to C4 (in `crc.c`) are argued in
+- **That `gzip_core.c` matches Gzip.** The changes T1 to T17 and C1 to C4 (in `crc.c`) are argued in
   comments and checked by the tests, not proved.
-- **The `UNALIGNED_OK` variant of `longest_match`.** The C parser preprocesses
-  `gzip_core.c` with the host's `cpp`, which does not define
-  `UNALIGNED_OK`, so `Gzip_C` and the proofs are about the other variant. The
-  `UNALIGNED_OK` variant is only tested.
+- **Gzip's unaligned loads.** With `UNALIGNED_OK`, Gzip reads two bytes of
+  the window at once as `*(ush*)p`, at addresses that may be odd. C leaves
+  such loads undefined, and the C parser's alignment guard rejects them.
+  `gzip_core.c` assembles the 16-bit value from the two bytes instead (T13),
+  and the proofs are about that.
 - **Invalid input to `unzip`.** The theorems are only about `unzip` on gzip
   members that the specification accepts. On some truncated or corrupt
   input, `gzip_core.c` supplies zero bytes where Gzip would report a read

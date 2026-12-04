@@ -68,6 +68,7 @@ session Gzip = AutoCorres2_Main +
     Zip_Ct_Tally
     Zip_Fill_Window
     Zip_Longest_Match
+    Zip_Longest_Match_Unaligned
     Zip_Deflate_Fast_Body
     Zip_Deflate_Fast
     Zip_Deflate_Lazy
