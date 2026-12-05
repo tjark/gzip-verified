@@ -1,5 +1,5 @@
 #!/bin/sh
-# Differential tests of gzip_core.c against the system gzip.
+# Differential tests of the extracted Gzip code against the system gzip.
 # Usage: run_tests.sh [WORKDIR] -- WORKDIR must contain the inputs in.*
 # For each input and level L in 1..9: (1) our output equals the output of
 # "gzip -L -n" byte for byte; (2) our decompressor recovers the input from
@@ -10,7 +10,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 work=${1:-$(mktemp -d)}
 mkdir -p "$work"
 cc -std=c99 -Wall -Wextra -Wno-unused-function -O2 ${CFLAGS:-} -o "$work/harness" \
-   "$here/harness.c" "$here/../code/gzip_core.c" "$here/../code/crc.c" 2>/dev/null
+   "$here/harness.c" $(for f in util bits trees deflate zip inflate gzip unzip; do
+     echo "$here/../code/$f.c"; done) "$here/../code/gnulib/crc.c" 2>/dev/null
 fail=0
 for f in "$work"/in.*; do
   for lev in 1 2 3 4 5 6 7 8 9; do

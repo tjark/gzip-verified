@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Differential testing of gzip_core.c against the system gzip.
+"""Differential testing of the extracted code against the system gzip.
 
 Usage:
   difftest.py run   BATCH OUTDIR GEN:COUNT...  [--jobs N] [--seed S]
@@ -7,7 +7,7 @@ Usage:
   difftest.py check BATCH FILE [--jobs N]
 
 run    generates COUNT cases with each generator, asks the system gzip for
-       the expected results and compares them with gzip_core.c, run through
+       the expected results and compares them with the extracted code, run through
        the batch driver BATCH (batch.c).  Mismatches go to OUTDIR.
 save   does the same and also stores all requests with their expected
        results in FILE (a pickle), for later reruns without gzip.
@@ -15,9 +15,9 @@ check  reruns the requests in FILE against BATCH (another build or a
        mutant) and prints the number of failures.
 
 Each case expands into requests (mode, level, input, capacity, expect):
-  expect = ('eq', bytes)  gzip_core.c must return 0 and produce exactly bytes
-           ('err',)       gzip_core.c must return an error (gzip: format violated)
-           ('err', 'header')  gzip_core.c must return -1 (unsupported or
+  expect = ('eq', bytes)  the extracted code must return 0 and produce exactly bytes
+           ('err',)       the extracted code must return an error (gzip: format violated)
+           ('err', 'header')  the extracted code must return -1 (unsupported or
                           damaged header: gzip says not in gzip format, not
                           supported, or wrong header checksum)
            ('any',)       outcome not compared, only crashes and sanitizer
@@ -42,7 +42,7 @@ def gz_member(payload, data):
 
 GZ_MAGICS = (b'\x1f\x8b', b'\x1f\x9e')
 
-# gzip's messages for input that gzip_core.c must reject; for those about
+# gzip's messages for input that the extracted code must reject; for those about
 # the header, unzip must return -1
 GZ_REJECT_HEADER = ('not in gzip format', 'not supported', 'header checksum')
 GZ_REJECT = ('format violated', 'crc error', 'length error', 'invalid compressed data')
@@ -62,9 +62,9 @@ def gz_compress_file(data, level, name, stamp):
         return p.stdout
 
 def gz_decompress_expect(member):
-    """Expected result for gzip_core.c on member, from gzip -dc."""
+    """Expected result for the extracted code on member, from gzip -dc."""
     if len(member) >= 2 and member[:2] not in GZ_MAGICS:
-        # gzip -d also reads zip, pack, LZW and LZH files; gzip_core.c does not
+        # gzip -d also reads zip, pack, LZW and LZH files; the extracted code does not
         return ('err', 'header'), 0
     p = subprocess.run(['gzip', '-dc'], input=member, capture_output=True)
     err = p.stderr.decode(errors='replace')
@@ -155,14 +155,14 @@ def judge(res, exp):
         return None
     if exp[0] == 'err':
         if ret == 0:
-            return 'gzip rejects, gzip_core.c accepts (%d bytes)' % len(out)
+            return 'gzip rejects, the extracted code accepts (%d bytes)' % len(out)
         if exp[1:] == ('header',) and ret != 0xffffffff:
-            return 'gzip rejects the header, gzip_core.c returned %d, not -1' % ret
+            return 'gzip rejects the header, the extracted code returned %d, not -1' % ret
         return None
     if ret != 0:
-        return 'gzip_core.c returned %d, gzip succeeds' % ret
+        return 'the extracted code returned %d, gzip succeeds' % ret
     if ovf:
-        return 'gzip_core.c overflowed its output buffer'
+        return 'the extracted code overflowed its output buffer'
     if out != exp[1]:
         k = next((i for i in range(min(len(out), len(exp[1])))
                   if out[i] != exp[1][i]), min(len(out), len(exp[1])))

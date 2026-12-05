@@ -6,7 +6,7 @@ section \<open>The table of gnulib's slice-by-8 CRC-32\<close>
 
 subsection \<open>The table\<close>
 
-text \<open>The entries of \<open>crc32_sliceby8_table\<close> (\<open>code/crc-sliceby8.h\<close>), row, column and value.\<close>
+text \<open>The entries of \<open>crc32_sliceby8_table\<close> (\<^file>\<open>../../code/gnulib/crc-sliceby8.h\<close>), row, column and value.\<close>
 
 definition tab_list :: "(nat \<times> nat \<times> 32 word) list" where
   "tab_list = [

@@ -35,7 +35,7 @@ lemma code_of_code [code]:
 
 text \<open>
 
-  Each stream's expected result was checked against the system Gzip (\<open>gzip -dc\<close>) and against \<open>gzip_core.c\<close>.
+  Each stream's expected result was checked against the system Gzip (\<open>gzip -dc\<close>) and against the extracted C code.
   Most vectors come from, or are modelled on, the tests of Gzip's test suite; the rest
   exercise each case of the specification with hand-made streams.
 \<close>

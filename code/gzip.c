@@ -1,0 +1,188 @@
+/* gzip (GNU zip) -- compress files with zip algorithm and 'compress' interface
+
+   Copyright (C) 1999, 2001-2002, 2006-2007, 2009-2026 Free Software
+   Foundation, Inc.
+   Copyright (C) 1992-1993 Jean-loup Gailly
+   Copyright (C) 2026 Tjark Weber.
+
+   This program is free software; you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation; either version 3, or (at your option)
+   any later version.
+
+   This program is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU General Public License for more details.
+
+   You should have received a copy of the GNU General Public License
+   along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+   Modified by Tjark Weber in November and December 2026 for verification
+   with Isabelle/AutoCorres2: the global variables of Gzip 1.15's gzip.c
+   that the code uses, and get_method for the gzip format, changed as
+   described in gzip.h, (T1) to (T17); the code marks each change with its
+   number.  */
+
+#include "tailor.h"
+#include "gzip.h"
+
+/* The large buffers are supplied by the caller (T9):
+   inbuf[INBUFSIZ + INBUF_EXTRA], outbuf[OUTBUFSIZ + OUTBUF_EXTRA],
+   d_buf[DIST_BUFSIZE], window[2 * WSIZE], prev[1 << BITS], and
+   huft_pool[HUFT_POOL] in inflate.c.  */
+uch *inbuf;
+uch *outbuf;
+ush *d_buf;
+uch *window;
+ush *prev;                     /* prev[0..WSIZE) and head[0..WSIZE) */
+
+unsigned insize;  /* valid bytes in inbuf */
+unsigned inptr;   /* index of next byte to be processed in inbuf */
+unsigned outcnt;  /* bytes in output buffer */
+
+off_t bytes_in;       /* number of input bytes */
+off_t bytes_out;      /* number of output bytes */
+
+int level = 6;           /* compression level */
+
+/* gzip.c's options -1 .. -9: level = optc - '0' (T12) */
+void set_level (int n)
+{
+  level = n;
+}
+
+uch *hdr;   /* magic[0..9], lenbuf[0..1] = hdr[10..11], c = hdr[12] (T14) */
+
+/* get_byte() of gzip.h as a function (T1) */
+uch get_byte (void)
+{
+  uch c;
+  if (inptr < insize) {
+    c = inbuf[inptr];
+    inptr++;
+  } else {
+    c = (uch) fill_inbuf (0);
+  }
+  return c;
+}
+
+/* Discard NBYTES input bytes from the input, or up through the next
+   zero byte if NBYTES == (size_t) -1.  If FLAGS say that the header CRC
+   should be computed, update the CRC accordingly.  */
+static void discard_input_bytes (size_t nbytes, unsigned int flags)
+{
+  uch c;
+  while (nbytes != 0)
+    {
+      c = get_byte ();
+      hdr[12] = c;
+      if (flags & HEADER_CRC)
+        updcrc (hdr + 12, 1);
+      if (nbytes != (size_t) -1)
+        nbytes--;
+      else if (! hdr[12])
+        break;
+    }
+}
+
+/* get_method of gzip.c for the gzip format, without --force and --list,
+   and as for gzip -dc (T8): check the magic header of the input and read
+   the rest of the header.  Return the compression method, or -1 for an
+   error.  */
+int get_method (void)
+{
+    uch flags;     /* compression flags */
+    ulg stamp;     /* timestamp */
+    int method;
+    uch c;
+
+    c = get_byte ();
+    hdr[0] = c;
+    c = get_byte ();
+    hdr[1] = c;
+    method = -1;                 /* unknown yet */
+
+    if ((hdr[0] == 0x1f && hdr[1] == 0x8b)      /* GZIP_MAGIC (T15) */
+        || (hdr[0] == 0x1f && hdr[1] == 0x9e)) { /* OLD_GZIP_MAGIC */
+
+        method = get_byte();
+        if (method != DEFLATED) {
+            return -1;
+        }
+        flags  = get_byte();
+
+        if ((flags & ENCRYPTED) != 0) {
+            return -1;
+        }
+        if ((flags & RESERVED) != 0) {
+            return -1;
+        }
+        c = get_byte();
+        stamp  = (ulg)c;
+        c = get_byte();
+        stamp |= ((ulg)c) << 8;
+        c = get_byte();
+        stamp |= ((ulg)c) << 16;
+        c = get_byte();
+        stamp |= ((ulg)c) << 24;
+
+        c = get_byte ();
+        hdr[8] = c;            /* Ignore extra flags.  */
+        c = get_byte ();
+        hdr[9] = c;            /* Ignore OS type.  */
+
+        if (flags & HEADER_CRC)
+          {
+            hdr[2] = DEFLATED;
+            hdr[3] = flags;
+            hdr[4] = stamp & 0xff;
+            hdr[5] = (stamp >> 8) & 0xff;
+            hdr[6] = (stamp >> 16) & 0xff;
+            hdr[7] = stamp >> 24;
+            updcrc (NULL, 0);
+            updcrc (hdr, 10);
+          }
+
+        if ((flags & EXTRA_FIELD) != 0) {
+            unsigned int len;
+            c = get_byte ();
+            hdr[10] = c;
+            len = hdr[10];
+            c = get_byte ();
+            hdr[11] = c;
+            len |= hdr[11] << 8;
+            if (flags & HEADER_CRC)
+              updcrc (hdr + 10, 2);
+            discard_input_bytes (len, flags);
+        }
+
+        if ((flags & ORIG_NAME) != 0) {
+            /* Discard the old name (gzip -dc) */
+            discard_input_bytes (-1, flags);
+        }
+
+        /* Discard file comment if any */
+        if ((flags & COMMENT) != 0) {
+            discard_input_bytes (-1, flags);
+        }
+
+        if (flags & HEADER_CRC)
+          {
+            ulg r;
+            unsigned int crc16;
+            unsigned int header16;
+            r = updcrc (hdr, 0);
+            crc16 = r & 0xffff;
+            c = get_byte ();
+            header16 = c;
+            c = get_byte ();
+            header16 |= ((unsigned int) c) << 8;
+            if (header16 != crc16)
+              {
+                return -1;
+              }
+          }
+    }
+    return method;
+}

@@ -2,7 +2,7 @@ theory Unzip_Bits
   imports Crc32_Update Bit_Buffer
 begin
 
-section \<open>Bit-level functions of \<^file>\<open>../../code/gzip_core.c\<close>\<close>
+section \<open>Bit-level lemmas about the translated C code\<close>
 
 text \<open>
   The width of \<open>ulg\<close> as a numeral: AutoCorres2 guards a shift \<open>x << n\<close> or \<open>x >> n\<close> of a

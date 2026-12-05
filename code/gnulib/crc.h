@@ -21,7 +21,8 @@
    2026 for verification with Isabelle/AutoCorres2 (see crc.c): the check
    for config.h and the C++ guards are omitted, _GL_ATTRIBUTE_PURE is
    spelled out as with GCC, and stdint.h and stddef.h are replaced by the
-   typedefs they provide on the architectures of gzip_core.c.
+   typedefs they provide on the architectures of the extracted Gzip code
+   (see gzip.h).
 
    Gnulib distributes this file under the GNU Lesser General Public
    License, version 3 or later.  That licence is the GNU General Public

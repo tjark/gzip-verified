@@ -1,4 +1,4 @@
-/* Test harness for gzip_core.c (not part of the verification).
+/* Test harness for the extracted Gzip code (not part of the verification).
    harness c IN OUT [LEVEL [NAME [STAMP]]]
                              compress IN into the gzip file OUT (LEVEL 1..9,
                              default 1; file name NAME, "-" or none for no
@@ -9,7 +9,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "../code/gzip_core.h"
+#include <sys/types.h>
+#include "../code/gzip.h"
 
 static struct gz_work w;
 

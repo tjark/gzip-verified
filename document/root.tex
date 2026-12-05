@@ -59,11 +59,14 @@
 
 \section{Overview}
 
-The file \texttt{gzip\_core.c} contains the compressor and decompressor of GNU Gzip,
-extracted from Gzip's \texttt{deflate.c}, \texttt{trees.c}, \texttt{bits.c},
-\texttt{inflate.c} and \texttt{util.c}. Its header comment lists every change made to
-Gzip's code. The file \texttt{gzip\_all.c} includes it together with gnulib's CRC-32
-(\texttt{crc.c}), which Gzip links with. Theory \texttt{Gzip\_C} translates \texttt{gzip\_all.c} with the C parser~\cite{Tuch-POPL07} and
+The directory \texttt{code/} contains the compressor and decompressor of GNU Gzip,
+extracted from Gzip's \texttt{bits.c}, \texttt{trees.c}, \texttt{deflate.c},
+\texttt{inflate.c}, \texttt{util.c}, \texttt{zip.c}, \texttt{unzip.c} and \texttt{gzip.c}
+into files of the same names, with the headers \texttt{gzip.h} and \texttt{tailor.h}. The
+header comment of \texttt{gzip.h} lists every change made to Gzip's code. The file
+\texttt{gzip\_all.c} includes these files together with gnulib's CRC-32
+(\texttt{gnulib/crc.c}), which Gzip links with. Theory \texttt{Gzip\_C} translates
+\texttt{gzip\_all.c} with the C parser~\cite{Tuch-POPL07} and
 AutoCorres2~\cite{Greenaway-ITP12,Greenaway-PLDI14,AutoCorres2-AFP}. The theories in
 \texttt{proofs/spec/} specify DEFLATE (\texttt{Deflate\_Spec}, tested by evaluation in
 \texttt{Deflate\_Spec\_Test}) and the Gzip file format with CRC-32 (\texttt{Gzip\_Spec}). The theories in \texttt{proofs/unzip/} (\texttt{Unzip\_*})

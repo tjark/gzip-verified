@@ -10,7 +10,7 @@ text \<open>
   that Gzip adds to complete an incomplete code. \<open>cv m\<close> is the value of code \<open>m\<close>, \<open>cv_pos m\<close> its
   position in \<open>[0, 2 ^ G)\<close> and \<open>cv_bits m\<close> its bits (most significant first).
 
-  Names follow \<^file>\<open>../../code/gzip_core.c\<close>: parameters are \<open>huft_build\<close>'s variables in upper case
+  Names follow \<^file>\<open>../../code/inflate.c\<close>: parameters are \<open>huft_build\<close>'s variables in upper case
   (\<open>G\<close>, \<open>L\<close>, \<open>N\<close>, \<open>V\<close> for \<open>g\<close>, \<open>l\<close>, \<open>n\<close>, \<open>v\<close>), and \<open>hb_k m\<close> is the value of the global
   \<open>hb_k\<close> (\<open>k\<close>: number of bits in the current code) while code \<open>m\<close> is processed. Quantities
   without a C variable are named after the one they are computed from: \<open>hb_c_sum\<close> is the

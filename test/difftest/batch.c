@@ -1,4 +1,4 @@
-/* Batch driver for differential testing of gzip_core.c.
+/* Batch driver for differential testing of the extracted Gzip code.
 
    Reads requests from stdin and writes responses to stdout, so that one
    process can serve many test cases.
@@ -20,7 +20,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <signal.h>
-#include "../../code/gzip_core.h"
+#include <sys/types.h>
+#include "../../code/gzip.h"
 
 static struct gz_work w;
 

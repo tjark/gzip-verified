@@ -6,7 +6,7 @@ section \<open>The decoder's bit buffer\<close>
 
 text \<open>
   Gzip's decoder keeps the next \<open>bk\<close> unread bits of the compressed stream in \<open>bb\<close>.
-  Past the end of the data it reads zero bytes (see (T7) in \<^file>\<open>../../code/gzip_core.c\<close>).
+  Past the end of the data it reads zero bytes (see (T7) in \<^file>\<open>../../code/gzip.h\<close>).
   \<open>pbit cs j\<close> is bit \<open>j\<close> of the bytes \<open>cs\<close> padded with zeros.
 \<close>
 

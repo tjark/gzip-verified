@@ -1,11 +1,11 @@
-# Tests of gzip_core.c
+# Tests of the C code
 
-These tests run `gzip_core.c` ([`../code/gzip_core.c`](../code/gzip_core.c), the
-compressor and decompressor extracted from GNU Gzip) as ordinary C code. They
-are not part of the Isabelle verification.
-
-`gzip_core.c` is linked with gnulib's slice-by-8 CRC-32
-([`../code/crc.c`](../code/crc.c)), as Gzip is.
+These tests run the C code in [`../code/`](../code/) (the compressor and
+decompressor extracted from GNU Gzip) as ordinary C code. They are not part
+of the Isabelle verification. Like Gzip's build, they compile the `.c` files
+separately (`util.c`, `bits.c`, `trees.c`, `deflate.c`, `zip.c`,
+`inflate.c`, `gzip.c`, `unzip.c`) and link them with gnulib's slice-by-8
+CRC-32 ([`../code/gnulib/crc.c`](../code/gnulib/crc.c)), as Gzip is.
 
 Requirements: a C99 compiler (`cc`), the system `gzip`, and Python 3 (for
 `gzip_suite.py`).
@@ -13,7 +13,7 @@ Requirements: a C99 compiler (`cc`), the system `gzip`, and Python 3 (for
 ## harness.c
 
 A small command-line driver around the interface in
-[`../code/gzip_core.h`](../code/gzip_core.h):
+[`../code/gzip.h`](../code/gzip.h):
 
 | Command | Effect |
 |---|---|
@@ -26,7 +26,8 @@ The decompressor exits with status 3 on invalid input.
 The other two tests build the harness themselves; to build it by hand:
 
 ```sh
-cc -std=c99 -O2 -o harness harness.c ../code/gzip_core.c ../code/crc.c
+SRC="$(for f in util bits trees deflate zip inflate gzip unzip; do echo ../code/$f.c; done) ../code/gnulib/crc.c"
+cc -std=c99 -O2 -o harness harness.c $SRC
 ```
 
 ## run_tests.sh
@@ -40,10 +41,10 @@ sh run_tests.sh WORKDIR
 `WORKDIR` must contain the inputs, named `in.*` (for example `in.text`,
 `in.random`). For every input and every level 1..9 the script checks that
 
-1. `gzip_core.c`'s compressed output equals the output of `gzip -LEVEL -n`,
+1. the C code's compressed output equals the output of `gzip -LEVEL -n`,
    byte for byte,
-2. `gzip_core.c` decompresses Gzip's output back to the input, and
-3. the round trip through `gzip_core.c` alone gives back the input.
+2. the C code decompresses Gzip's output back to the input, and
+3. the round trip through the C code alone gives back the input.
 
 The harness is built with `-O2` and `$CFLAGS` (for example
 `CFLAGS=-DUNALIGNED_OK`). The script writes scratch files into `WORKDIR`.
@@ -51,7 +52,7 @@ The harness is built with `-O2` and `$CFLAGS` (for example
 ## gzip_suite.py
 
 The parts of GNU Gzip's own test suite that concern compression and
-decompression, ported to `gzip_core.c`:
+decompression, ported to the C code:
 
 ```sh
 python3 -I gzip_suite.py [WORKDIR]
@@ -76,13 +77,13 @@ All test data (strings, sizes and streams) is read from
 test scripts and of `hufts-segv.gz`. The parts of the scripts that test the
 Gzip file format or the command line (exit codes, error messages, `gzip -f` on
 uncompressed data in `mixed`) and concatenated members do not apply to
-`gzip_core.c` and are skipped.
+the C code and are skipped.
 
 Each test runs four times: built with `-O2`, and with AddressSanitizer and
 UndefinedBehaviorSanitizer, each without and with `-DUNALIGNED_OK` (the two
 variants of `longest_match`). Gzip's other tests concern the command-line tools,
 file handling, zgrep/zdiff/znew or the old LZW, LZH and pack formats, none of
-which are part of `gzip_core.c`. `WORKDIR` defaults to a new temporary
+which are part of the C code. `WORKDIR` defaults to a new temporary
 directory.
 
 ## difftest/
@@ -93,10 +94,10 @@ testing to check that the tests would notice a wrong change.
 - `batch.c` is a driver that serves many requests in one process; it clears
   all work buffers before each call, like a fresh Gzip process.
 - `difftest.py` generates test cases, asks the system Gzip for the expected
-  results and compares them with `gzip_core.c`:
+  results and compares them with the C code (`SRC` as for the harness):
 
   ```sh
-  cc -std=c99 -O2 -o batch difftest/batch.c ../code/gzip_core.c ../code/crc.c
+  cc -std=c99 -O2 -o batch difftest/batch.c $SRC
   python3 -I difftest/difftest.py run ./batch OUTDIR file:1000 mutate:1000 stream:1000
   ```
 
@@ -112,14 +113,14 @@ testing to check that the tests would notice a wrong change.
   `stream_far` (hand-made DEFLATE streams) for decompression. `save` also
   stores the requests with their expected results, and `check` reruns such
   a file against another build without Gzip.
-- `mutate.py` builds mutants of `gzip_core.c` and reruns a saved file of
-  requests against each one.
+- `mutate.py` builds mutants of the `.c` files (one change in one file per
+  mutant) and reruns a saved file of requests against each one.
 
 Rules for decompression: if Gzip succeeds (possibly with a trailing-garbage
-message), `gzip_core.c` must produce the same bytes; if Gzip reports "format
-violated" or a CRC or length error, `gzip_core.c` must return an error; if
-Gzip rejects the header (wrong header checksum, unsupported method or flag,
-not in gzip format), `gzip_core.c` must return -1, as it must for input
+message), the C code must produce the same bytes; if Gzip reports "format
+violated" or a CRC or length error, it must return an error; if Gzip
+rejects the header (wrong header checksum, unsupported method or flag,
+not in gzip format), it must return -1, as it must for input
 without a gzip magic number (`1f 8b`, or the old `1f 9e`) even when
 `gzip -d` reads it as a zip, pack, LZW or LZH file; if Gzip reports
 "unexpected end of file", only crashes count (change T7). Any hang is a
@@ -128,12 +129,12 @@ failure, since `gzip_error` is unreachable.
 ## Caveats
 
 - All scripts compare with the system Gzip, which may be an older release
-  than the Gzip code that `gzip_core.c` was extracted from. (Debian's Gzip
+  than the Gzip code that the C code was extracted from. (Debian's Gzip
   1.13 does not differ from 1.15 in the compressor or decompressor; on amd64
   it is built with `-DUNALIGNED_OK`, which selects the other variant of
   `longest_match`. Both variants give the same output.)
-- On truncated input, `gzip_core.c` supplies zero bytes where Gzip reports a
-  read error (see change T7 in the header of `gzip_core.c`). On some truncated
+- On truncated input, the C code supplies zero bytes where Gzip reports a
+  read error (see change T7 in the header of `../code/gzip.h`). On some truncated
   streams the decompressor then loops forever, so run such inputs with a
   timeout.
 - `harness.c` allocates the decompressor's window without initialising it

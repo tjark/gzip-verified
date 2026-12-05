@@ -6,7 +6,7 @@ section \<open>\<open>longest_match_unaligned\<close> and \<open>longest_match\<
 
 text \<open>
   The variant of \<open>longest_match\<close> that Gzip compiles with \<open>UNALIGNED_OK\<close> compares two bytes
-  of the window at a time, as 16-bit values (\<open>USH_AT\<close>, change T13 in \<^file>\<open>../../code/gzip_core.c\<close>).
+  of the window at a time, as 16-bit values (\<open>USH_AT\<close>, change T13 in \<^file>\<open>../../code/gzip.h\<close>).
   Its proof follows that of \<open>longest_match_aligned\<close>: \<open>ush2_eq\<close> reduces the comparison of two such
   values to the comparison of both bytes, and the result satisfies the same specification.
   \<open>longest_match\<close> calls one of the two variants, as the variable \<open>unaligned_ok\<close> selects (T17).

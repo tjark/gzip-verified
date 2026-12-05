@@ -3,8 +3,8 @@
 
 Usage: mutate.py CORPUS WORKDIR [--count N] [--jobs J] [--seed S]
 
-Generates N mutants of gzip_core.c (one small change each), builds the batch
-driver for each, and reruns the saved requests in CORPUS (made by
+Generates N mutants of the extracted Gzip code (one small change in one of
+its .c files each), builds the batch driver for each, and reruns the saved requests in CORPUS (made by
 "difftest.py save") until the first failure.  A mutant is killed if some
 request fails (wrong result, crash or hang), survives if all pass, and is
 discarded if it does not compile.  Survivors are written to WORKDIR for
@@ -14,7 +14,8 @@ import os, pickle, random, re, subprocess, sys, time
 from multiprocessing import Pool
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SRC = os.path.join(HERE, '..', '..', 'code', 'gzip_core.c')
+CODE = os.path.join(HERE, '..', '..', 'code')
+FILES = ['util.c', 'bits.c', 'trees.c', 'deflate.c', 'zip.c', 'inflate.c', 'gzip.c', 'unzip.c']
 sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True     # no __pycache__ next to the sources
 import difftest
@@ -31,13 +32,13 @@ def code_lines(src):
         if in_pp:                      # continuation line of a preprocessor line
             in_pp = l.rstrip().endswith('\\')
             continue
-        s = l
+        s = l                          # comments become blanks: positions stay valid
         if in_comment:
             if '*/' in s:
-                in_comment = False; s = s[s.index('*/') + 2:]
+                in_comment = False; e = s.index('*/') + 2; s = ' ' * e + s[e:]
             else:
                 continue
-        s = re.sub(r'/\*.*?\*/', '', s)
+        s = re.sub(r'/\*.*?\*/', lambda m: ' ' * len(m.group()), s)
         if '/*' in s:
             in_comment = True; s = s[:s.index('/*')]
         if s.strip().startswith('#'):
@@ -86,7 +87,6 @@ def apply(lines, c):
         new[i] = '  ;  /* deleted: %s */' % lines[i].strip().replace('*/', '* /')
     else:
         l = lines[i]
-        # positions are relative to the comment-stripped line: recompute
         new[i] = l[:a] + rep + l[b:]
     return '\n'.join(new)
 
@@ -97,18 +97,17 @@ def init(corpus):
         _reqs = pickle.load(f)
 
 def test_mutant(job):
-    k, text, work, desc = job
+    k, fname, text, work, desc = job
     d = os.path.join(work, 'm%04d' % k)
     os.makedirs(d, exist_ok=True)
-    with open(os.path.join(d, 'gzip_core.c'), 'w') as f:
+    with open(os.path.join(d, fname), 'w') as f:
         f.write(text)
     with open(os.path.join(d, 'desc.txt'), 'w') as f:
         f.write(desc + '\n')
     exe = os.path.join(d, 'batch')
-    b = subprocess.run(['cc', '-std=c99', '-O1', '-w', '-I', os.path.join(HERE, '..', '..', 'code'),
-                        '-o', exe, os.path.join(HERE, 'batch.c'),
-                        os.path.join(d, 'gzip_core.c'),
-                        os.path.join(HERE, '..', '..', 'code', 'crc.c')],
+    srcs = [os.path.join(d if f == fname else CODE, f) for f in FILES]
+    b = subprocess.run(['cc', '-std=c99', '-O1', '-w', '-I', CODE, '-o', exe, os.path.join(HERE, 'batch.c')]
+                       + srcs + [os.path.join(CODE, 'gnulib', 'crc.c')],
                        capture_output=True)
     if b.returncode != 0:
         return k, 'invalid', desc, ''
@@ -130,18 +129,20 @@ def main():
         if o in args:
             i = args.index(o); opts[o] = int(args[i + 1]); del args[i:i + 2]
     corpus, work = args
-    with open(SRC) as f:
-        src = f.read()
-    lines, cands = candidates(src)
+    cands = []
+    for fname in FILES:
+        with open(os.path.join(CODE, fname)) as f:
+            lines, cs = candidates(f.read())
+        cands += [(fname, lines, c) for c in cs]
     r = random.Random(opts['--seed'])
     picked = r.sample(cands, min(opts['--count'], len(cands)))
     jobs = []
-    for k, c in enumerate(picked):
+    for k, (fname, lines, c) in enumerate(picked):
         i, a, b, rep = c
-        desc = 'line %d: %s  ->  %s' % (i + 1, lines[i].strip(),
-                                        'DELETE' if rep is None else
-                                        (lines[i][:a] + rep + lines[i][b:]).strip())
-        jobs.append((k, apply(lines, c), work, desc))
+        desc = '%s line %d: %s  ->  %s' % (fname, i + 1, lines[i].strip(),
+                                           'DELETE' if rep is None else
+                                           (lines[i][:a] + rep + lines[i][b:]).strip())
+        jobs.append((k, fname, apply(lines, c), work, desc))
     print('%d candidate mutations, testing %d' % (len(cands), len(jobs)), flush=True)
     t0 = time.time(); res = {'killed': 0, 'survived': 0, 'invalid': 0}
     survivors = []

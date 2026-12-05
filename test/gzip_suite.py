@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Run the parts of GNU gzip's own test suite that concern the DEFLATE
-compressor/decompressor against gzip_core.c via test/harness.c. Copies of
+compressor/decompressor against the extracted code via test/harness.c. Copies of
 the ported tests of gzip are in test/gzip-tests.
 
 Usage: gzip_suite.py [WORKDIR]
 
 Ported tests (the rest of gzip's tests exercise the command-line tools,
 file handling, zgrep/zdiff/znew or the LZW/LZH/pack formats, which are not
-part of gzip_core.c):
+part of the extracted code):
   reference    byte-exact gzip output for '', a, b, c, yyy, zzzzzzzzzzz
                (default level 6) and decompression of it
   hufts        hufts-segv.gz and the bug#33501 stream must be rejected
@@ -19,15 +19,16 @@ part of gzip_core.c):
 All test data (strings, sizes, streams) is read from the copies of gzip's
 test scripts in test/gzip-tests. The parts of those scripts that test the
 gzip container or command line (exit codes, error messages, -f on
-uncompressed data in mixed) do not apply to gzip_core.c.
+uncompressed data in mixed) do not apply to the extracted code.
 Each test runs with the harness built with -O2 and with ASan/UBSan, each
 without and with -DUNALIGNED_OK (the two variants of longest_match).
 """
 import os, re, subprocess, sys, tempfile, zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-CORE = os.path.join(HERE, '..', 'code', 'gzip_core.c')
-CRC = os.path.join(HERE, '..', 'code', 'crc.c')
+SRCS = [os.path.join(HERE, '..', 'code', f + '.c')
+        for f in ('util', 'bits', 'trees', 'deflate', 'zip', 'inflate', 'gzip', 'unzip')]
+SRCS.append(os.path.join(HERE, '..', 'code', 'gnulib', 'crc.c'))
 TESTS = os.path.join(HERE, 'gzip-tests')
 TIMEOUT = 20
 
@@ -287,7 +288,7 @@ for label, extra in BUILDS:
     h = path('harness')
     cmd = (['cc', '-std=c99', '-Wall', '-Wextra', '-Wno-unused-function']
            + label.split() + extra
-           + ['-o', h, os.path.join(HERE, 'harness.c'), CORE, CRC])
+           + ['-o', h, os.path.join(HERE, 'harness.c')] + SRCS)
     if subprocess.run(cmd).returncode != 0:
         check(False, 'build: cc ' + label)
         continue
