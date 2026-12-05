@@ -37,8 +37,9 @@
    You should have received a copy of the GNU General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-   Configuration: any level (the global level of gzip.c), no --rsyncable,
-   no DEBUG, no ASMV, no FORCE_METHOD, no IBM_Z_DFLTCC,
+   Configuration: any level (the global level of gzip.c), with or without
+   --rsyncable (the global rsync of gzip.c), no DEBUG, no ASMV, no
+   FORCE_METHOD, no IBM_Z_DFLTCC,
    no PKZIP_BUG_WORKAROUND, no SMALL_MEM, no MEDIUM_MEM, no MSDOS (so
    near is empty and there is no MAXSEG_64K), INBUFSIZ = OUTBUFSIZ = 0x8000
    (gzip allows any INBUFSIZ >= LIT_BUFSIZE).  UNALIGNED_OK is supported:
@@ -98,7 +99,7 @@
          zip computes from time_stamp (0 if out of range), and the file
          name to store, which gzip's zip computes with gzip_base_name
          (NULL for no name, as for gzip -n or standard input).
-   (T8)  Code that only matters for rsync, set_file_type, statistics
+   (T8)  Code that only matters for set_file_type, statistics
          (input_len, hufts), tracing and assertions is omitted.
          gzip_error, which exits in gzip, loops.  Of gzip's input formats,
          unzip handles the gzip format with a single member (get_method's
@@ -117,8 +118,8 @@
          flush_output(wp) at the end of gzip_inflate would produce.
    (T12) The C parser turns a global variable that the program never
          writes into a constant.  gzip's option parsing (gzip.c), which
-         sets level, is represented by set_level, so that level is a
-         variable of the program state like in gzip.
+         sets level and rsync, is represented by set_level and set_rsync,
+         so that both are variables of the program state like in gzip.
    (T13) With UNALIGNED_OK, longest_match (here longest_match_unaligned,
          T17) reads two bytes of the window at a time as *(ush*)p.  Such
          a load became USH_AT(i), which assembles the two bytes window[i],
@@ -232,8 +233,13 @@ extern ulg dst_cap;
 extern int level;
 void set_level (int n);
 
+/* Nonzero for gzip's option --rsyncable (default 0, --no-rsyncable).  */
+extern int rsync;
+void set_rsync (int r);
+
 /* Compress in[0..n) into a gzip file (RFC 1952) at out[0..cap), exactly
-   as "gzip -LEVEL --no-rsyncable" writes it for LEVEL = level, a file
+   as "gzip -LEVEL" writes it for LEVEL = level, with --rsyncable if
+   rsync is nonzero and --no-rsyncable otherwise, for a file
    with time stamp STAMP and base name NAME (a 0-terminated string, or
    NULL to store no name, as gzip -n or gzip on standard input does).
    Returns 0 (OK).  The compressed length is left in gz_dst_len;

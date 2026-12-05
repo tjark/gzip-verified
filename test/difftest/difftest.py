@@ -14,7 +14,8 @@ save   does the same and also stores all requests with their expected
 check  reruns the requests in FILE against BATCH (another build or a
        mutant) and prints the number of failures.
 
-Each case expands into requests (mode, level, input, capacity, expect):
+Each case expands into requests (mode, level, input, capacity, expect),
+where level + RSYNC stands for --rsyncable:
   expect = ('eq', bytes)  the extracted code must return 0 and produce exactly bytes
            ('err',)       the extracted code must return an error (gzip: format violated)
            ('err', 'header')  the extracted code must return -1 (unsupported or
@@ -29,10 +30,18 @@ from multiprocessing import Pool
 
 GZ_HEADER = b'\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03'
 
+RSYNC = 0x80   # flag in the level byte: gzip --rsyncable
+
+def gz_level_args(level):
+    return ['-%d' % (level & ~RSYNC)] + (['--rsyncable'] if level & RSYNC else [])
+
+def level_str(level):
+    return '%d%s' % (level & ~RSYNC, ' --rsyncable' if level & RSYNC else '')
+
 # ------------------------------------------------------------- the oracle
 
 def gz_compress(data, level):
-    out = subprocess.run(['gzip', '-%d' % level, '-n', '-c'], input=data,
+    out = subprocess.run(['gzip'] + gz_level_args(level) + ['-n', '-c'], input=data,
                          capture_output=True, check=True).stdout
     assert out[:4] == b'\x1f\x8b\x08\x00', 'unexpected gzip header'
     return out
@@ -54,7 +63,7 @@ def gz_compress_file(data, level, name, stamp):
         with open(fn, 'wb') as f:
             f.write(data)
         os.utime(fn, (stamp, stamp))
-        p = subprocess.run(['gzip', '-%d' % level, '-c', fn], capture_output=True)
+        p = subprocess.run(['gzip'] + gz_level_args(level) + ['-c', fn], capture_output=True)
         # time stamp 0 means "none": gzip stores 0 but warns (exit status 2)
         if p.returncode != 0 and not (stamp == 0 and p.returncode == 2 and
                                       b'timestamp out of range' in p.stderr):
@@ -477,11 +486,14 @@ def gen_stream(r, mode='ok'):
 # ----------------------------------------------------------- the cases
 
 def compress_requests(data, levels=range(1, 10)):
+    """Compression at each level, without and with --rsyncable, and
+    decompression of gzip's output."""
     reqs = []
     for lev in levels:
-        member = gz_compress(data, lev)
-        reqs.append(('c', lev, data, len(member) + 1024, ('eq', member)))
-        reqs.append(('d', 0, member, len(data) + 1024, ('eq', data)))
+        for rs in (0, RSYNC):
+            member = gz_compress(data, lev | rs)
+            reqs.append(('c', lev | rs, data, len(member) + 1024, ('eq', member)))
+            reqs.append(('d', 0, member, len(data) + 1024, ('eq', data)))
     return reqs
 
 def mutate(r, member, hlen=10, region=None):
@@ -574,7 +586,8 @@ def case(gen, seed):
         return reqs
     if gen == 'name':
         data = r.choice(list(GENERATORS.values())[:6])(r)[:r.randint(0, 100000)]
-        return [name_request(r, data, lev) for lev in r.sample(range(1, 10), 3)]
+        return [name_request(r, data, lev | r.choice([0, RSYNC]))
+                for lev in r.sample(range(1, 10), 3)]
     if gen == 'truncate':
         data = gen_text(r)
         member = subprocess.run(['gzip', '-%d' % r.randint(1, 9), '-n', '-c'], input=data,
@@ -670,11 +683,11 @@ def main():
                 nfail += 1
                 name = os.path.join(outdir, 'fail-%s-%d-%d' % (gen, seed, i))
                 with open(name + '.txt', 'w') as f:
-                    f.write('%s seed %d request %d mode %s level %d: %s\n'
-                            % (gen, seed, i, mode, lev, msg))
+                    f.write('%s seed %d request %d mode %s level %s: %s\n'
+                            % (gen, seed, i, mode, level_str(lev), msg))
                 with open(name + '.in', 'wb') as f:
                     f.write(reqs[i][2] if reqs else b'')
-                print('FAIL %s seed %d req %d (%s -%d): %s' % (gen, seed, i, mode, lev, msg[:200]),
+                print('FAIL %s seed %d req %d (%s -%s): %s' % (gen, seed, i, mode, level_str(lev), msg[:200]),
                       flush=True)
             if done % 500 == 0:
                 print('%d/%d cases, %d failures, %.0fs' % (done, len(tasks), nfail,

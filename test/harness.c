@@ -1,8 +1,9 @@
 /* Test harness for the extracted Gzip code (not part of the verification).
    harness c IN OUT [LEVEL [NAME [STAMP]]]
                              compress IN into the gzip file OUT (LEVEL 1..9,
-                             default 1; file name NAME, "-" or none for no
-                             name; time stamp STAMP, default 0)
+                             default 1, followed by r for --rsyncable; file
+                             name NAME, "-" or none for no name; time stamp
+                             STAMP, default 0)
    harness d IN OUT          decompress the gzip file IN into OUT
    harness r IN [LEVEL]      round trip IN, exit status 0 iff identical  */
 
@@ -18,7 +19,8 @@ static void do_zip (const char *lev, unsigned char *in, unsigned long n,
                      unsigned char *out, unsigned long cap,
                      const char *name, const char *stamp)
 {
-  level = lev ? atoi (lev) : 1;
+  set_level (lev ? atoi (lev) : 1);
+  set_rsync (lev && strchr (lev, 'r') != NULL);
   zip (in, n, out, cap, &w,
        name && strcmp (name, "-") ? (const unsigned char *) name : NULL,
        stamp ? strtoul (stamp, NULL, 10) : 0);

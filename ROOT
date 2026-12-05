@@ -66,6 +66,7 @@ session Gzip = AutoCorres2_Main +
     Zip_Send_Trees
     Zip_Flush_Block
     Zip_Ct_Tally
+    Zip_Rsync
     Zip_Fill_Window
     Zip_Longest_Match
     Zip_Longest_Match_Unaligned

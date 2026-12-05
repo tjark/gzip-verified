@@ -13,8 +13,14 @@ definition df_ins :: "(32 word, lifted_globals) res_monad" where
 definition df_match :: "32 word \<Rightarrow> 32 word \<Rightarrow> (32 word, lifted_globals) res_monad" where
   "df_match hash_head match_length = condition (\<lambda>s::lifted_globals. hash_head \<noteq> 0 \<and> strstart_'' s - hash_head \<le> (0x7EFA::32 word) \<and> ulg_of_u32 (strstart_'' s) \<le> (0xFEFA::ulg)) (do { ml::int \<leftarrow> longest_match' hash_head; match_length::32 word \<leftarrow> return (word_of_int ml); condition (\<lambda>s::lifted_globals. lookahead_'' s < match_length) (gets lookahead_'') (return match_length) }) (return match_length)"
 
+definition df_rs_roll :: "32 word \<Rightarrow> (unit, lifted_globals) res_monad" where
+  "df_rs_roll n = condition (\<lambda>s::lifted_globals. rsync_'' s \<noteq> 0) (do { start::32 word \<leftarrow> gets strstart_''; rsync_roll' start n }) skip"
+
+definition df_force :: "int \<Rightarrow> (int, lifted_globals) res_monad" where
+  "df_force flush = condition (\<lambda>s::lifted_globals. rsync_'' s \<noteq> 0 \<and> rsync_chunk_end_'' s < ulg_of_u32 (strstart_'' s)) (do { modify (rsync_chunk_end_''_update (\<lambda>old::ulg. 0xFFFFFFFF)); return 2 }) (return flush)"
+
 definition df_emit :: "32 word \<Rightarrow> (int \<times> 32 word, lifted_globals) res_monad" where
-  "df_emit match_length = condition (\<lambda>s::lifted_globals. (3::32 word) \<le> match_length) (do { guard (\<lambda>s::lifted_globals. 0 \<le> (2147483645::int) + sint match_length); guard (\<lambda>s::lifted_globals. sint match_length \<le> (2147483650::int)); dist::int \<leftarrow> gets (\<lambda>s::lifted_globals. sint (UCAST(32 \<rightarrow> 32 signed) (strstart_'' s) - UCAST(32 \<rightarrow> 32 signed) (match_start_'' s))); flush::int \<leftarrow> ct_tally' dist (sint match_length - (3::int)); modify (lookahead_''_update (\<lambda>a::32 word. a - match_length)); match_length::32 word \<leftarrow> condition (\<lambda>s::lifted_globals. match_length \<le> max_lazy_match_'' s) (do { modify (strstart_''_update (\<lambda>a::32 word. a + 1)); hash_head::32 word \<leftarrow> df_ins; match_length::32 word \<leftarrow> whileLoop (\<lambda>(match_length::32 word) s::lifted_globals. match_length \<noteq> 0) (\<lambda>match_length::32 word. do { modify (strstart_''_update (\<lambda>a::32 word. a + 1)); hash_head::32 word \<leftarrow> df_ins; return (match_length - 1) }) ((0xFFFFFFFE::32 word) + match_length); modify (strstart_''_update (\<lambda>a::32 word. a + 1)); return match_length }) (do { modify (strstart_''_update (\<lambda>a::32 word. a + match_length)); guard (\<lambda>s::lifted_globals. IS_VALID(8 word) s (window_'' s +\<^sub>p uint (strstart_'' s))); modify (\<lambda>s::lifted_globals. s\<lparr>ins_h_'' := UCAST(8 \<rightarrow> 32) (heap_w8 s (window_'' s +\<^sub>p uint (strstart_'' s)))\<rparr>); guard (\<lambda>s::lifted_globals. IS_VALID(8 word) s (window_'' s +\<^sub>p uint (strstart_'' s + 1))); modify (\<lambda>s::lifted_globals. ins_h_''_update (\<lambda>a::32 word. ((a << (5::nat)) xor UCAST(8 \<rightarrow> 32) (heap_w8 s (window_'' s +\<^sub>p uint (strstart_'' s + 1)))) && (0x7FFF::32 word)) s); return 0 }); return (flush, match_length) }) (do { guard (\<lambda>s::lifted_globals. IS_VALID(8 word) s (window_'' s +\<^sub>p uint (strstart_'' s))); lc::int \<leftarrow> gets (\<lambda>s::lifted_globals. uint (heap_w8 s (window_'' s +\<^sub>p uint (strstart_'' s)))); flush::int \<leftarrow> ct_tally' 0 lc; modify (lookahead_''_update (\<lambda>a::32 word. a - 1)); modify (strstart_''_update (\<lambda>a::32 word. a + 1)); return (flush, match_length) })"
+  "df_emit match_length = condition (\<lambda>s::lifted_globals. (3::32 word) \<le> match_length) (do { guard (\<lambda>s::lifted_globals. 0 \<le> (2147483645::int) + sint match_length); guard (\<lambda>s::lifted_globals. sint match_length \<le> (2147483650::int)); dist::int \<leftarrow> gets (\<lambda>s::lifted_globals. sint (UCAST(32 \<rightarrow> 32 signed) (strstart_'' s) - UCAST(32 \<rightarrow> 32 signed) (match_start_'' s))); flush::int \<leftarrow> ct_tally' dist (sint match_length - (3::int)); modify (lookahead_''_update (\<lambda>a::32 word. a - match_length)); df_rs_roll match_length; match_length::32 word \<leftarrow> condition (\<lambda>s::lifted_globals. match_length \<le> max_lazy_match_'' s) (do { modify (strstart_''_update (\<lambda>a::32 word. a + 1)); hash_head::32 word \<leftarrow> df_ins; match_length::32 word \<leftarrow> whileLoop (\<lambda>(match_length::32 word) s::lifted_globals. match_length \<noteq> 0) (\<lambda>match_length::32 word. do { modify (strstart_''_update (\<lambda>a::32 word. a + 1)); hash_head::32 word \<leftarrow> df_ins; return (match_length - 1) }) ((0xFFFFFFFE::32 word) + match_length); modify (strstart_''_update (\<lambda>a::32 word. a + 1)); return match_length }) (do { modify (strstart_''_update (\<lambda>a::32 word. a + match_length)); guard (\<lambda>s::lifted_globals. IS_VALID(8 word) s (window_'' s +\<^sub>p uint (strstart_'' s))); modify (\<lambda>s::lifted_globals. s\<lparr>ins_h_'' := UCAST(8 \<rightarrow> 32) (heap_w8 s (window_'' s +\<^sub>p uint (strstart_'' s)))\<rparr>); guard (\<lambda>s::lifted_globals. IS_VALID(8 word) s (window_'' s +\<^sub>p uint (strstart_'' s + 1))); modify (\<lambda>s::lifted_globals. ins_h_''_update (\<lambda>a::32 word. ((a << (5::nat)) xor UCAST(8 \<rightarrow> 32) (heap_w8 s (window_'' s +\<^sub>p uint (strstart_'' s + 1)))) && (0x7FFF::32 word)) s); return 0 }); return (flush, match_length) }) (do { guard (\<lambda>s::lifted_globals. IS_VALID(8 word) s (window_'' s +\<^sub>p uint (strstart_'' s))); lc::int \<leftarrow> gets (\<lambda>s::lifted_globals. uint (heap_w8 s (window_'' s +\<^sub>p uint (strstart_'' s)))); flush::int \<leftarrow> ct_tally' 0 lc; df_rs_roll 1; modify (lookahead_''_update (\<lambda>a::32 word. a - 1)); modify (strstart_''_update (\<lambda>a::32 word. a + 1)); return (flush, match_length) })"
 
 definition df_tail :: "int \<Rightarrow> 32 word \<Rightarrow> (int \<times> 32 word, lifted_globals) res_monad" where
   "df_tail flush match_length = do { unless (flush = 0) (do { guard (\<lambda>s::lifted_globals. - long_max - 1 \<le> long_val_u32 (strstart_'' s) - sint (block_start_'' s)); guard (\<lambda>s::lifted_globals. long_val_u32 (strstart_'' s) - sint (block_start_'' s) \<le> long_max); guard (\<lambda>s::lifted_globals. - INT_MAX - 1 < flush); guard (\<lambda>s::lifted_globals. flush \<le> INT_MAX + 1); buf::int \<leftarrow> gets (\<lambda>s::lifted_globals. if 0 \<le>s block_start_'' s then sint (block_start_'' s) else sint (- 1 :: addr_bitsize signed word)); stored_len::ulg \<leftarrow> gets (\<lambda>s::lifted_globals. ulg_of_u32 (strstart_'' s) - SCAST(addr_bitsize signed \<rightarrow> addr_bitsize) (block_start_'' s)); r::int \<leftarrow> flush_block' buf stored_len (flush - 1) 0; modify (\<lambda>s::lifted_globals. s\<lparr>block_start_'' := UCAST(32 \<rightarrow> addr_bitsize signed) (strstart_'' s)\<rparr>) }); whileLoop (\<lambda>(_::unit) s::lifted_globals. lookahead_'' s < (0x106::32 word) \<and> eofile_'' s = 0) (\<lambda>_. fill_window') (); return (flush, match_length) }"
@@ -32,11 +38,12 @@ lemma deflate_fast'_split: "deflate_fast' = do {
        hh::32 word \<leftarrow> df_ins;
        ml2::32 word \<leftarrow> df_match hh ml;
        (fl2::int, ml3::32 word) \<leftarrow> df_emit ml2;
-       df_tail fl2 ml3
+       fl3::int \<leftarrow> df_force fl2;
+       df_tail fl3 ml3
      }) (0, 0);
   df_final fl
 }"
-  unfolding deflate_fast'_def df_ins_def df_match_def df_emit_def df_tail_def df_final_def ws_106
+  unfolding deflate_fast'_def df_ins_def df_match_def df_emit_def df_tail_def df_final_def ws_106 df_rs_roll_def df_force_def
   by (simp only: bind_assoc return_bind)
 
 end
@@ -545,6 +552,18 @@ fun nfb :: "nat \<Rightarrow> blk list \<Rightarrow> bool list" where
   "nfb i [] = []"
 | "nfb i (b # bs) = blk_bits i 0 b @ nfb (i + length (blk_bits i 0 b)) bs"
 
+text \<open>
+  The number of blocks: with \<open>--no-rsyncable\<close> every block but the last holds at least 4096 tokens;
+  with \<open>--rsyncable\<close> a block (plus an empty padding block) can end after every input byte, and the
+  input must be below \<open>2^54\<close> bytes so that \<open>compressed_len\<close> cannot overflow.
+\<close>
+
+definition nblk_ok :: "'a::zero \<Rightarrow> nat \<Rightarrow> blk list \<Rightarrow> nat \<Rightarrow> bool" where
+  "nblk_ok r n bl P \<longleftrightarrow> (if r = 0 then 4096 * length bl \<le> P else length bl \<le> 2 * P \<and> n < 2 ^ 54)"
+
+lemma nblk_ok_cong: "rsync_'' t = rsync_'' s \<Longrightarrow> nblk_ok (rsync_'' t) = nblk_ok (rsync_'' s)"
+  by simp
+
 definition tok_invp :: "nat \<Rightarrow> byte list \<Rightarrow> nat \<Rightarrow> blk list \<Rightarrow> lifted_globals \<Rightarrow> bool" where
   "tok_invp p inp off bl s \<longleftrightarrow> blk_st s \<and> p \<le> 1 \<and> p \<le> unat (strstart_'' s) \<and>
     sint (block_start_'' s) \<le> int (unat (strstart_'' s)) - int p \<and> 0 \<le> int off + sint (block_start_'' s) \<and>
@@ -552,7 +571,7 @@ definition tok_invp :: "nat \<Rightarrow> byte list \<Rightarrow> nat \<Rightarr
     int (unat (strstart_'' s)) - int p - sint (block_start_'' s) \<le> 258 * int (length (cur_toks s)) \<and>
     lz_decode (concat (map blk_toks bl)) [] = Some (take (nat (int off + sint (block_start_'' s))) inp) \<and>
     lz_decode (cur_toks s) (take (nat (int off + sint (block_start_'' s))) inp) = Some (take (off + unat (strstart_'' s) - p) inp) \<and>
-    (\<forall>b \<in> set bl. blk_ok b) \<and> 4096 * length bl \<le> nat (int off + sint (block_start_'' s))"
+    (\<forall>b \<in> set bl. blk_ok b) \<and> nblk_ok (rsync_'' s) (length inp) bl (nat (int off + sint (block_start_'' s)))"
 
 abbreviation "tok_inv \<equiv> tok_invp 0"
 
@@ -563,7 +582,7 @@ lemma tok_inv_def:
     int (unat (strstart_'' s)) - sint (block_start_'' s) \<le> 258 * int (length (cur_toks s)) \<and>
     lz_decode (concat (map blk_toks bl)) [] = Some (take (nat (int off + sint (block_start_'' s))) inp) \<and>
     lz_decode (cur_toks s) (take (nat (int off + sint (block_start_'' s))) inp) = Some (take (off + unat (strstart_'' s)) inp) \<and>
-    (\<forall>b \<in> set bl. blk_ok b) \<and> 4096 * length bl \<le> nat (int off + sint (block_start_'' s))"
+    (\<forall>b \<in> set bl. blk_ok b) \<and> nblk_ok (rsync_'' s) (length inp) bl (nat (int off + sint (block_start_'' s)))"
   by (simp add: tok_invp_def)
 
 definition out_inv :: "blk list \<Rightarrow> lifted_globals \<Rightarrow> bool" where
@@ -741,8 +760,8 @@ lemma slid_facts:
     "\<forall>i < 65536. pv u i = (if 32768 \<le> pv s i then pv s i - 32768 else 0)"
     "lz_erase u = lz_erase s"
 proof -
-  obtain h8 h16 where ueq: "u = (block_start_''_update (\<lambda>a. a - 0x8000) (strstart_''_update (\<lambda>a. a - 0x8000)
-      (match_start_''_update (\<lambda>a. a - 0x8000) (s\<lparr>heap_w8 := h8\<rparr>))))\<lparr>heap_w16 := h16\<rparr>"
+  obtain h8 h16 where ueq: "u = (block_start_''_update (\<lambda>a. a - 0x8000) (rsync_chunk_end_''_update ce_slide (strstart_''_update (\<lambda>a. a - 0x8000)
+      (match_start_''_update (\<lambda>a. a - 0x8000) (s\<lparr>heap_w8 := h8\<rparr>)))))\<lparr>heap_w16 := h16\<rparr>"
     and w1: "\<forall>i < 32768. h8 (window_'' s +\<^sub>p int i) = heap_w8 s (window_'' s +\<^sub>p int (i + 32768))"
     and w2: "\<forall>p. (\<forall>i < 32768. p \<noteq> window_'' s +\<^sub>p int i) \<longrightarrow> h8 p = heap_w8 s p"
     and p1: "\<forall>i < 65536. h16 (prev_'' s +\<^sub>p int i) = slide16 (heap_w16 s (prev_'' s +\<^sub>p int i))"
@@ -795,6 +814,11 @@ proof -
       unfolding ueq by simp_all
   qed
 qed
+
+lemma slid_rs:
+  assumes "slid s u"
+  shows "rsync_chunk_end_'' u = ce_slide (rsync_chunk_end_'' s)" "rsync_'' u = rsync_'' s"
+  using assms unfolding slid_def by auto
 
 
 lemma fr_facts:
@@ -976,7 +1000,7 @@ proof -
       "int S0 - int p - sint (block_start_'' s) \<le> 258 * int (length (cur_toks s))"
       "lz_decode (concat (map blk_toks bl)) [] = Some (take (nat (int off + sint (block_start_'' s))) inp)"
       "lz_decode (cur_toks s) (take (nat (int off + sint (block_start_'' s))) inp) = Some (take (off + S0 - p) inp)"
-      "\<forall>b \<in> set bl. blk_ok b" "4096 * length bl \<le> nat (int off + sint (block_start_'' s))"
+      "\<forall>b \<in> set bl. blk_ok b" "nblk_ok (rsync_'' s) (length inp) bl (nat (int off + sint (block_start_'' s)))"
       using tk unfolding tok_invp_def S0_def by simp_all
     have e1: "int (off + 32768) + sint (block_start_'' u) = int off + sint (block_start_'' s)"
       using F(6) by simp
@@ -987,7 +1011,7 @@ proof -
     have e4: "p \<le> unat (strstart_'' u)"
       using t(2) Su S unfolding S0_def by simp
     show ?thesis
-      unfolding tok_invp_def e1 e2 e3 using t e4 lzf(2,3) F(6) Su S32 by simp
+      unfolding tok_invp_def e1 e2 e3 using t e4 lzf(2,3) F(6) Su S32 nblk_ok_cong[OF slid_rs(2)[OF sl]] by simp
   qed
   have ou: "out_inv bl u"
     using o lzf(4,5) unfolding out_inv_def by simp
@@ -1075,8 +1099,10 @@ proof -
     ultimately show ?thesis
       unfolding St by (rule ins_ok_mono)
   qed
+  have rs: "rsync_'' t = rsync_'' u"
+    using fp unfolding fr_post_def by blast
   have tt: "tok_invp p inp off bl t"
-    using tk lzf(2,3) F(4,5) unfolding tok_invp_def by simp
+    using tk lzf(2,3) F(4,5) nblk_ok_cong[OF rs] unfolding tok_invp_def by simp
   have ot: "out_inv bl t"
     using o lzf(4,5) unfolding out_inv_def by simp
   show "dfi0p p inp off bl I t"
@@ -1203,14 +1229,28 @@ proof -
   show ?thesis
   proof (cases "65274 \<le> unat (strstart_'' s)")
     case True
-    then obtain h8 h16 where "u = (block_start_''_update (\<lambda>a. a - 0x8000) (strstart_''_update (\<lambda>a. a - 0x8000)
-      (match_start_''_update (\<lambda>a. a - 0x8000) (s\<lparr>heap_w8 := h8\<rparr>))))\<lparr>heap_w16 := h16\<rparr>"
+    then obtain h8 h16 where "u = (block_start_''_update (\<lambda>a. a - 0x8000) (rsync_chunk_end_''_update ce_slide (strstart_''_update (\<lambda>a. a - 0x8000)
+      (match_start_''_update (\<lambda>a. a - 0x8000) (s\<lparr>heap_w8 := h8\<rparr>)))))\<lparr>heap_w16 := h16\<rparr>"
       using u unfolding slid_def by auto
     then show ?thesis using a by simp
   next
     case False
     then show ?thesis using u a by simp
   qed
+qed
+
+lemma fw_ce:
+  assumes fp: "fw_post inp s t" and ce: "rsync_chunk_end_'' s = 0xFFFFFFFF"
+  shows "rsync_chunk_end_'' t = 0xFFFFFFFF"
+proof -
+  obtain u where u: "if 65274 \<le> unat (strstart_'' s) then slid s u else u = s"
+    and fr: "fr_post inp (0x10000 - lookahead_'' s - strstart_'' s + (if 65274 \<le> unat (strstart_'' s) then 0x8000 else 0)) u t"
+    using fp unfolding fw_post_def by blast
+  have "rsync_chunk_end_'' t = rsync_chunk_end_'' u"
+    using fr unfolding fr_post_def by blast
+  moreover have "rsync_chunk_end_'' u = 0xFFFFFFFF"
+    using u slid_rs(1)[of s u] ce by (auto simp: ce_slide_def split: if_splits)
+  ultimately show ?thesis by simp
 qed
 
 lemma fill_loop:
@@ -1221,11 +1261,13 @@ lemma fill_loop:
     \<lbrace>\<lambda>r t. r = Result () \<and> (\<exists>off' I'. dfi0p p inp off' bl I' t \<and> off' + unat (strstart_'' t) = off + unat (strstart_'' s)) \<and>
       (262 \<le> unat (lookahead_'' t) \<or> eofile_'' t \<noteq> 0) \<and>
       (c \<longrightarrow> ih t \<and> (2 \<le> unat (lookahead_'' t) \<or> eofile_'' t \<noteq> 0)) \<and> unat (strstart_'' t) \<le> unat (strstart_'' s) \<and>
-      unat (lookahead_'' s) \<le> unat (lookahead_'' t) \<and> (eofile_'' s \<noteq> 0 \<longrightarrow> t = s) \<and> last_lit_'' t = last_lit_'' s \<and> prev_length_'' t = prev_length_'' s \<and> dstc t = dstc s\<rbrace>"
+      unat (lookahead_'' s) \<le> unat (lookahead_'' t) \<and> (eofile_'' s \<noteq> 0 \<longrightarrow> t = s) \<and> last_lit_'' t = last_lit_'' s \<and> prev_length_'' t = prev_length_'' s \<and> dstc t = dstc s \<and>
+      (rsync_chunk_end_'' s = 0xFFFFFFFF \<longrightarrow> rsync_chunk_end_'' t = 0xFFFFFFFF)\<rbrace>"
 proof -
   define Qf where "Qf = (\<lambda>(x::unit) (t :: lifted_globals). (\<exists>off' I'. dfi0p p inp off' bl I' t \<and> off' + unat (strstart_'' t) = off + unat (strstart_'' s)) \<and>
      (c \<longrightarrow> (2 \<le> unat (lookahead_'' t) \<or> eofile_'' t \<noteq> 0) \<and> ih t) \<and> unat (strstart_'' t) \<le> unat (strstart_'' s) \<and>
-     unat (lookahead_'' s) \<le> unat (lookahead_'' t) \<and> (eofile_'' s \<noteq> 0 \<longrightarrow> t = s) \<and> last_lit_'' t = last_lit_'' s \<and> prev_length_'' t = prev_length_'' s \<and> dstc t = dstc s)"
+     unat (lookahead_'' s) \<le> unat (lookahead_'' t) \<and> (eofile_'' s \<noteq> 0 \<longrightarrow> t = s) \<and> last_lit_'' t = last_lit_'' s \<and> prev_length_'' t = prev_length_'' s \<and> dstc t = dstc s \<and>
+     (rsync_chunk_end_'' s = 0xFFFFFFFF \<longrightarrow> rsync_chunk_end_'' t = 0xFFFFFFFF))"
   show ?thesis
     apply (rule runs_to_whileLoop_res'[where I = Qf and R = "measure (\<lambda>(_::unit, t :: lifted_globals). fmeas inp t)"])
     subgoal by simp
@@ -1245,6 +1287,7 @@ proof -
         and sm: "unat (strstart_'' t) \<le> unat (strstart_'' s)" and ab: "off' + unat (strstart_'' t) = off + unat (strstart_'' s)"
         and ls: "unat (lookahead_'' s) \<le> unat (lookahead_'' t)" and es: "eofile_'' s \<noteq> 0 \<longrightarrow> t = s"
         and lls: "last_lit_'' t = last_lit_'' s" and pls: "prev_length_'' t = prev_length_'' s" and dls: "dstc t = dstc s"
+        and ces: "rsync_chunk_end_'' s = 0xFFFFFFFF \<longrightarrow> rsync_chunk_end_'' t = 0xFFFFFFFF"
         using p unfolding Qf_def by blast
       have la: "unat (lookahead_'' t) < 262" and e0: "eofile_'' t = 0"
         using p by (simp_all add: word_less_nat_alt)
@@ -1276,7 +1319,7 @@ proof -
           moreover have "eofile_'' s = 0"
             using es e0 by auto
           ultimately show ?thesis
-            unfolding Qf_def r using d2 fm sm sm2 ab ab2 ls lg lls pls dls fw_last_lit[OF fp] by auto
+            unfolding Qf_def r using d2 fm sm sm2 ab ab2 ls lg lls pls dls ces fw_last_lit[OF fp] fw_ce[OF fp] by auto
         qed
         done
     qed
@@ -1380,8 +1423,10 @@ theorem lm_init'_correct:
   fixes s :: lifted_globals and pl :: int
   assumes m: "mem_inv inp s" and sp0: "src_pos_'' s = 0" and b: "blk_st s" and ct: "cur_toks s = []"
     and o: "out_inv [] s" and pl: "1 \<le> pl" "pl \<le> 9" and rd: "rd_ok inp s"
+    and rsl: "rsync_'' s \<noteq> 0 \<longrightarrow> length inp < 2 ^ 54"
   shows "lm_init' pl \<bullet> s \<lbrace>\<lambda>r t. r = Result () \<and> (\<exists>off I. dfi0 inp off [] I t) \<and> ih t \<and>
-    (262 \<le> unat (lookahead_'' t) \<or> eofile_'' t \<noteq> 0) \<and> last_lit_'' t = last_lit_'' s \<and> dstc t = dstc s\<rbrace>"
+    (262 \<le> unat (lookahead_'' t) \<or> eofile_'' t \<noteq> 0) \<and> last_lit_'' t = last_lit_'' s \<and> dstc t = dstc s \<and>
+    rsync_chunk_end_'' t = 0xFFFFFFFF\<rbrace>"
 proof -
   have v16: "\<forall>j < 65536. IS_VALID(16 word) s (prev_'' s +\<^sub>p int j)"
     using m unfolding mem_inv_def by blast
@@ -1404,7 +1449,7 @@ proof -
         (nice_match_''_update (\<lambda>old. UCAST(16 \<rightarrow> 32 signed) (nice_length_C (configuration_table.[nat pl])))
         (good_match_''_update (\<lambda>old. UCAST(16 \<rightarrow> 32) (good_length_C (configuration_table.[nat pl])))
         (max_lazy_match_''_update (\<lambda>old. UCAST(16 \<rightarrow> 32) (max_lazy_C (configuration_table.[nat pl])))
-        (s\<lparr>heap_w16 := h\<rparr>))))))"
+        (rsync_sum_''_update (\<lambda>old. 0) (rsync_chunk_end_''_update (\<lambda>old. 0xFFFFFFFF) (s\<lparr>heap_w16 := h\<rparr>))))))))"
       have src: "bytes_at u1 (src_'' u1) inp" "unat (src_len_'' u1) = length inp" "unat (src_pos_'' u1) \<le> length inp"
         and win: "\<forall>j < unat (0::32 word) + unat (0x10000 :: 32 word). IS_VALID(8 word) u1 (window_'' u1 +\<^sub>p int j)"
         and wsz: "unat (0::32 word) + unat (0x10000 :: 32 word) \<le> 65536"
@@ -1434,6 +1479,8 @@ proof -
             using kN by (simp add: unat_of_nat_eq)
           define X where "X = (\<lambda>e lw. eofile_''_update (\<lambda>old. e) (lookahead_''_update (\<lambda>old. lw)
             (u1\<lparr>heap_w8 := h8, src_pos_'' := src_pos_'' u1 + word_of_nat k, crc_'' := cv, bytes_in_'' := bv\<rparr>)))"
+          have rsX: "rsync_'' (X e lw) = rsync_'' s" for e lw
+            unfolding X_def u1_def by simp
           have rdX: "rd_ok inp (X e lw)" for e lw
             using r unfolding X_def rd_ok_def by simp
           have lzX: "lzx_erase (X e lw) = lzx_erase s" for e lw
@@ -1490,7 +1537,7 @@ proof -
             have io: "ins_ok (X e (word_of_nat k)) {} (unat (strstart_'' (X e (word_of_nat k)))) (epad (X e (word_of_nat k)))"
               unfolding ins_ok_def using pvX by simp
             have ti: "tok_inv inp 0 [] (X e (word_of_nat k))"
-              unfolding tok_inv_def sel using lzf(2,3) b ct by simp
+              unfolding tok_inv_def sel using lzf(2,3) b ct rsl by (simp add: rsX nblk_ok_def)
             have oi: "out_inv [] (X e (word_of_nat k))"
               using o lzf(4,5) unfolding out_inv_def by simp
             show ?thesis
@@ -1521,7 +1568,7 @@ proof -
                 unfolding ins_ok_def by simp
             qed
             have ti: "tok_inv inp 0 [] Y"
-              unfolding tok_inv_def sel using lzf(2,3) b ct by simp
+              unfolding tok_inv_def sel using lzf(2,3) b ct rsl by (simp add: Y_def rsX nblk_ok_def)
             have oi: "out_inv [] Y"
               using o lzf(4,5) unfolding out_inv_def by simp
             show ?thesis
@@ -1564,8 +1611,10 @@ proof -
             subgoal unfolding u1_def by simp
             subgoal unfolding u1_def by simp
             subgoal unfolding u1_def by simp
+            subgoal unfolding u1_def by simp
             subgoal using cond by simp
             subgoal using cond by simp
+            subgoal unfolding u1_def by simp
             subgoal unfolding u1_def by simp
             subgoal unfolding u1_def by simp
             subgoal unfolding u1_def by simp
@@ -1580,7 +1629,7 @@ proof -
                 using q by simp_all
               have S0: "unat (strstart_'' t3) = 0"
                 using q unfolding X_def u1_def by simp
-              have ll3: "last_lit_'' t3 = last_lit_'' s" "dstc t3 = dstc s"
+              have ll3: "last_lit_'' t3 = last_lit_'' s" "dstc t3 = dstc s" "rsync_chunk_end_'' t3 = 0xFFFFFFFF"
                 using q unfolding X_def u1_def by simp_all
               have v8: "\<forall>j < 65536. IS_VALID(8 word) t3 (window_'' t3 +\<^sub>p int j)"
                 using d3 unfolding dfi0_def mem_inv_def by blast
@@ -1589,7 +1638,8 @@ proof -
               define JI where "JI = (\<lambda>(j::32 word) (t :: lifted_globals). unat j \<le> 2 \<and> t = ins_h_''_update (\<lambda>_. hv (unat j)) t3)"
               have fin: "(\<exists>off I. dfi0 inp off [] I (ins_h_''_update (\<lambda>_. hv 2) t3)) \<and> ih (ins_h_''_update (\<lambda>_. hv 2) t3) \<and>
                   (262 \<le> unat (lookahead_'' (ins_h_''_update (\<lambda>_. hv 2) t3)) \<or> eofile_'' (ins_h_''_update (\<lambda>_. hv 2) t3) \<noteq> 0) \<and>
-                  last_lit_'' (ins_h_''_update (\<lambda>_. hv 2) t3) = last_lit_'' s \<and> dstc (ins_h_''_update (\<lambda>_. hv 2) t3) = dstc s"
+                  last_lit_'' (ins_h_''_update (\<lambda>_. hv 2) t3) = last_lit_'' s \<and> dstc (ins_h_''_update (\<lambda>_. hv 2) t3) = dstc s \<and>
+                  rsync_chunk_end_'' (ins_h_''_update (\<lambda>_. hv 2) t3) = 0xFFFFFFFF"
               proof -
                 have "dfi0 inp off3 [] I3 (ins_h_''_update (\<lambda>_. hv 2) t3)"
                   by (rule dfi0_ins_h[OF d3])
@@ -1653,7 +1703,7 @@ definition ins_post :: "lifted_globals \<Rightarrow> 32 word \<Rightarrow> lifte
      (\<forall>i < 65536. pv t i = (if i = 32768 + unat H then S else if i = S mod 32768 then pv s (32768 + unat H) else pv s i)) \<and>
      lz_erase t = lz_erase s \<and> wb t = wb s \<and> strstart_'' t = strstart_'' s \<and> lookahead_'' t = lookahead_'' s \<and>
      eofile_'' t = eofile_'' s \<and> block_start_'' t = block_start_'' s \<and> src_pos_'' t = src_pos_'' s \<and>
-     match_start_'' t = match_start_'' s)"
+     match_start_'' t = match_start_'' s \<and> rsync_chunk_end_'' t = rsync_chunk_end_'' s)"
 
 lemma df_ins_correct:
   fixes s :: lifted_globals

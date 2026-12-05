@@ -52,6 +52,14 @@ void set_level (int n)
   level = n;
 }
 
+int rsync = 0;             /* make rsyncable chunks */
+
+/* gzip.c's option --rsyncable: rsync = 1 (T12) */
+void set_rsync (int r)
+{
+  rsync = r;
+}
+
 uch *hdr;   /* magic[0..9], lenbuf[0..1] = hdr[10..11], c = hdr[12] (T14) */
 
 /* get_byte() of gzip.h as a function (T1) */

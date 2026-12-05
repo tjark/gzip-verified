@@ -11,6 +11,7 @@ theorem gzip_deflate'_correct:
   fixes s :: lifted_globals and pl :: int
   assumes m: "mem_inv inp s" and sp0: "src_pos_'' s = 0" and b: "blk_st s" and ct: "cur_toks s = []"
     and o: "out_inv [] s" and pl: "1 \<le> pl" "pl \<le> 9" and rd: "rd_ok inp s"
+    and rs: "rsync_'' s \<noteq> 0 \<longrightarrow> length inp < 2 ^ 54"
   shows "gzip_deflate' pl \<bullet> s \<lbrace>\<lambda>r t. (\<exists>x. r = Result x) \<and> df_res inp t \<and> dstc t = dstc s\<rbrace>"
 proof -
   have ll: "unat (last_lit_'' s) = 0"
@@ -18,12 +19,12 @@ proof -
   show ?thesis
     unfolding gzip_deflate'_split
     apply (rule runs_to_bind)
-    apply (rule runs_to_weaken[OF lm_init'_correct[OF m sp0 b ct o pl rd]])
+    apply (rule runs_to_weaken[OF lm_init'_correct[OF m sp0 b ct o pl rd rs]])
     subgoal premises q for r4 t4
     proof -
       obtain off I where d4: "dfi0 inp off [] I t4" and ih4: "ih t4"
         and lc4: "262 \<le> unat (lookahead_'' t4) \<or> eofile_'' t4 \<noteq> 0" and ll4: "last_lit_'' t4 = last_lit_'' s"
-        and do4: "dstc t4 = dstc s" and r4: "r4 = Result ()"
+        and do4: "dstc t4 = dstc s" and r4: "r4 = Result ()" and ce4: "rsync_chunk_end_'' t4 = 0xFFFFFFFF"
         using q by blast
       have ll4': "unat (last_lit_'' t4) < 32767" using ll4 ll by simp
       show ?thesis
@@ -33,7 +34,7 @@ proof -
         subgoal
           by (rule runs_to_weaken[OF deflate_fast'_correct[OF d4 ih4 lc4 ll4']]) (use do4 in auto)
         subgoal
-          by (rule runs_to_weaken[OF deflate_lazy_correct[OF d4 ih4 lc4 ll4']]) (use do4 in auto)
+          by (rule runs_to_weaken[OF deflate_lazy_correct[OF d4 ih4 lc4 ll4' ce4]]) (use do4 in auto)
         done
     qed
     done
@@ -368,7 +369,7 @@ text \<open>The fields that neither output nor \<open>ct_init\<close> change.\<c
 definition cf :: "lifted_globals \<Rightarrow> _" where
   "cf y = ((window_'' y, prev_'' y, src_'' y, src_len_'' y, src_pos_'' y, inbuf_'' y, d_buf_'' y, outbuf_'' y,
      dst_'' y, dst_cap_'' y, level_'' y, bytes_in_'' y),
-     (heap_w16 y, heap_w32 y, \<lambda>p. IS_VALID(8 word) y p, \<lambda>p. IS_VALID(16 word) y p, \<lambda>p. IS_VALID(32 word) y p))"
+     (heap_w16 y, heap_w32 y, \<lambda>p. IS_VALID(8 word) y p, \<lambda>p. IS_VALID(16 word) y p, \<lambda>p. IS_VALID(32 word) y p, rsync_'' y))"
 
 lemma cf_oerase [simp]: "cf (oerase y) = cf y"
   by (simp add: cf_def oerase_def)
@@ -396,6 +397,7 @@ lemma cf_sel:
     "dst_'' t = dst_'' s" "dst_cap_'' t = dst_cap_'' s" "level_'' t = level_'' s" "bytes_in_'' t = bytes_in_'' s"
     "heap_w16 t = heap_w16 s" "heap_w32 t = heap_w32 s" "\<And>p. IS_VALID(8 word) t p = IS_VALID(8 word) s p"
     "\<And>p. IS_VALID(16 word) t p = IS_VALID(16 word) s p" "IS_VALID(32 word) t = IS_VALID(32 word) s"
+    "rsync_'' t = rsync_'' s"
   using assms by (simp_all add: cf_def fun_eq_iff)
 
 lemma nmv_oframe:
@@ -510,6 +512,7 @@ qed
 theorem zip'_correct_pre:
   fixes s :: lifted_globals and p out nm :: "8 word ptr" and n cap stamp :: ulg and work :: "gz_work_C ptr"
   assumes src: "bytes_at s p inp" "unat n = length inp" and sz: "length inp < 2 ^ 59"
+    and rsi: "rsync_'' s \<noteq> 0 \<longrightarrow> length inp < 2 ^ 54"
     and mem: "zip_mem s p inp out cap work" and et: "etabs_ok s" and ds: "descs_ok s" and cr: "ct_ready s"
     and lv: "1 \<le> sint (level_'' s)" "sint (level_'' s) \<le> 9" and nmo: "name_ok s nm name out cap work"
     and hp: "pre = zip_hdr nm name stamp (xfl_of (level_'' s))"
@@ -681,13 +684,15 @@ proof -
                 using obD OD(7-9) pC bzC by (auto intro!: exI[of _ "[]"] simp: toks_len_def bytes_bits_def)
               have lD: "1 \<le> sint (level_'' tD)" "sint (level_'' tD) \<le> 9"
                 using CD(11) lv by (simp_all add: s1_def)
+              have rsD: "rsync_'' tD \<noteq> 0 \<longrightarrow> length inp < 2 ^ 54"
+                using CD(18) rsi by (simp add: s1_def)
               have rdD: "rd_ok inp tD"
                 unfolding rd_ok_def using spD OD(10,11) bzC CD(12) by (simp add: s1_def crc_of_Nil)
               show ?thesis
                 unfolding r
                 apply (rule res_cont)
                 apply (rule gets_bind)
-                apply (rule runs_to_bind, rule runs_to_weaken[OF gzip_deflate'_correct[OF mD spD conjunct1[OF bD] conjunct2[OF bD] oD lD rdD]])
+                apply (rule runs_to_bind, rule runs_to_weaken[OF gzip_deflate'_correct[OF mD spD conjunct1[OF bD] conjunct2[OF bD] oD lD rdD rsD]])
                 subgoal premises pE for r5 t5
                 proof -
                   have pE2: "(\<exists>x. r5 = Result x) \<and> df_res inp t5 \<and> (dst_'' t5, dst_cap_'' t5) = (dst_'' tD, dst_cap_'' tD)"
@@ -877,13 +882,15 @@ proof -
                 using obD OD(7-9) pC bzC by (auto intro!: exI[of _ "[]"] simp: toks_len_def bytes_bits_def)
               have lD: "1 \<le> sint (level_'' tD)" "sint (level_'' tD) \<le> 9"
                 using CD(11) lv by (simp_all add: s1_def)
+              have rsD: "rsync_'' tD \<noteq> 0 \<longrightarrow> length inp < 2 ^ 54"
+                using CD(18) rsi by (simp add: s1_def)
               have rdD: "rd_ok inp tD"
                 unfolding rd_ok_def using spD OD(10,11) bzC CD(12) by (simp add: s1_def crc_of_Nil)
               show ?thesis
                 unfolding r
                 apply (rule res_cont)
                 apply (rule gets_bind)
-                apply (rule runs_to_bind, rule runs_to_weaken[OF gzip_deflate'_correct[OF mD spD conjunct1[OF bD] conjunct2[OF bD] oD lD rdD]])
+                apply (rule runs_to_bind, rule runs_to_weaken[OF gzip_deflate'_correct[OF mD spD conjunct1[OF bD] conjunct2[OF bD] oD lD rdD rsD]])
                 subgoal premises pE for r5 t5
                 proof -
                   have pE2: "(\<exists>x. r5 = Result x) \<and> df_res inp t5 \<and> (dst_'' t5, dst_cap_'' t5) = (dst_'' tD, dst_cap_'' tD)"
@@ -965,6 +972,7 @@ begin
 theorem zip'_correct:
   fixes s :: lifted_globals and p out nm :: "8 word ptr" and n cap stamp :: ulg and work :: "gz_work_C ptr"
   assumes src: "bytes_at s p inp" "unat n = length inp" and sz: "length inp < 2 ^ 59"
+    and rsi: "rsync_'' s \<noteq> 0 \<longrightarrow> length inp < 2 ^ 54"
     and mem: "zip_mem s p inp out cap work" and et: "etabs_ok s" and ds: "descs_ok s" and cr: "ct_ready s"
     and lv: "1 \<le> sint (level_'' s)" "sint (level_'' s) \<le> 9" and nmo: "name_ok s nm name out cap work"
   defines "H \<equiv> zip_hdr nm name stamp (xfl_of (level_'' s))"
@@ -979,7 +987,7 @@ proof -
   interpret Z: zip_pre where pre = H
     by unfold_locales
   show ?thesis
-    using Z.zip'_correct_pre[OF src sz mem et ds cr lv nmo] unfolding H_def by simp
+    using Z.zip'_correct_pre[OF src sz rsi mem et ds cr lv nmo] unfolding H_def by simp
 qed
 
 end

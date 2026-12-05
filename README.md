@@ -1,7 +1,8 @@
 # Verification of GNU Gzip's compressor and decompressor
 
 This directory contains a formally verified version of the compressor
-(compression levels 1 to 9) and decompressor of GNU Gzip: DEFLATE compression
+(compression levels 1 to 9, with or without `--rsyncable`) and decompressor of
+GNU Gzip: DEFLATE compression
 (RFC 1951) in the gzip file format (RFC 1952), with its header and its trailer
 of CRC-32 and length. The proofs use Isabelle/HOL and AutoCorres2.
 
@@ -58,7 +59,8 @@ The interface, declared in `gzip.h` (where Gzip declares `zip` and `unzip`), is:
 | Function | Effect |
 |---|---|
 | `set_level(n)` | set the compression level, like Gzip's options `-1` .. `-9` (default 6) |
-| `zip(in, n, out, cap, work, name, stamp)` | compress `in[0..n)` into a gzip file at `out[0..cap)`, exactly as `gzip -LEVEL --no-rsyncable` writes it for a file with time stamp `stamp` and base name `name` (`NULL` for no name, as `gzip -n` does) |
+| `set_rsync(r)` | select `--rsyncable` if `r` is nonzero and `--no-rsyncable` (the default) otherwise |
+| `zip(in, n, out, cap, work, name, stamp)` | compress `in[0..n)` into a gzip file at `out[0..cap)`, exactly as `gzip -LEVEL [--rsyncable]` writes it for a file with time stamp `stamp` and base name `name` (`NULL` for no name, as `gzip -n` does) |
 | `unzip(in, n, out, cap, work)` | decompress the gzip file `in[0..n)` (a single member) into `out[0..cap)`, as `gzip -dc` does; returns 0, or Gzip's error code, or 1 if the CRC or the length in the trailer does not match |
 
 Both functions report the output length in `gz_dst_len`, and set
@@ -80,12 +82,13 @@ Its assumptions are:
   sets itself (`descs_ok`);
 - the Huffman trees are either untouched, as before the first call of `zip`,
   or fully initialised by an earlier call (`ct_ready`);
-- the compression level is from 1 to 9;
+- the compression level is from 1 to 9; `--rsyncable` may be on or off;
 - if `name` is not `NULL`, it points to a 0-terminated string in valid memory
   that does not overlap the output buffers (`name_ok`);
-- the input is shorter than 2^59 bytes (512 PiB). On the 32-bit
-  architectures this follows from the type of `n`. Some bound is necessary,
-  because Gzip's bit counter overflows on very large inputs; see
+- the input is shorter than 2^59 bytes (512 PiB), and shorter than 2^54
+  bytes (16 PiB) with `--rsyncable`. On the 32-bit architectures this follows
+  from the type of `n`. Some bound is necessary, because Gzip's bit counter
+  overflows on very large inputs; see
   [Overflow of `compressed_len`](#overflow-of-compressed_len).
 
 The table conditions hold in the initial state of the C program; they are
@@ -203,6 +206,16 @@ bytes. The bound cannot exceed about 2^60 bytes, because incompressible input
 of that size makes the counter overflow. Getting close to that limit would
 require showing that Gzip's dynamic Huffman codes cost at most about 8 bits per
 byte.
+
+Without `--rsyncable`, every block but the last holds at least 4096 tokens,
+so the 128 bits per block hardly matter. With `--rsyncable`, Gzip ends a block
+whenever the rolling checksum of the last 4096 bytes hits its target, and pads
+the output to a byte boundary with an empty stored block. On adversarial
+input (for example, all zero bytes, whose checksum always hits) this can
+happen after every match or literal. The proofs bound the number of blocks,
+padding blocks included, by twice the number of input bytes, so that
+`compressed_len` grows by at most 14 + 2 · 128 = 270 bits per input byte; hence
+the bound of 2^54 bytes with `--rsyncable`.
 
 ## Building
 

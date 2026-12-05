@@ -19,8 +19,8 @@
 
    Modified by Tjark Weber in November and December 2026 for verification
    with Isabelle/AutoCorres2: Gzip 1.15's deflate.c for compression levels
-   1 to 9 without --rsyncable, changed as described in gzip.h, (T1) to
-   (T17); the code marks each change with its number.  */
+   1 to 9, changed as described in gzip.h, (T1) to (T17); the code marks
+   each change with its number.  */
 
 #include "tailor.h"
 #include "gzip.h"
@@ -34,6 +34,12 @@
 #define NIL 0
 
 #define TOO_FAR 4096
+
+#ifndef RSYNC_WIN
+#  define RSYNC_WIN 4096
+#endif
+
+#define RSYNC_SUM_MATCH(sum) ((sum) % RSYNC_WIN == 0)
 
 typedef ush Pos;
 typedef unsigned IPos;
@@ -59,6 +65,9 @@ static unsigned int max_lazy_match;
 #define max_insert_length  max_lazy_match
 
 unsigned good_match;
+
+static ulg rsync_sum;
+static ulg rsync_chunk_end;
 
 typedef struct config {
    ush good_length;
@@ -101,6 +110,9 @@ static void lm_init (int pack_level)
   if (pack_level < 1 || pack_level > 9) gzip_error ();
 
   for (j = 0; j < HASH_SIZE; j++) HEAD(j) = 0;   /* memzero (T6) */
+
+  rsync_chunk_end = 0xFFFFFFFFUL;
+  rsync_sum = 0;
 
   max_lazy_match   = configuration_table[pack_level].max_lazy;
   good_match       = configuration_table[pack_level].good_length;
@@ -272,6 +284,8 @@ static void fill_window (void)
     for (n = 0; n < WSIZE; n++) window[n] = window[n + WSIZE];   /* memcpy (T6) */
     match_start -= WSIZE;
     strstart    -= WSIZE;
+    if (rsync_chunk_end != 0xFFFFFFFFUL)
+      rsync_chunk_end -= WSIZE;
 
     block_start -= (long) WSIZE;
 
@@ -297,6 +311,31 @@ static void fill_window (void)
   }
 }
 
+static void rsync_roll (unsigned int start, unsigned int num)
+{
+  unsigned i;
+
+  if (start < RSYNC_WIN) {
+    for (i = start; i < RSYNC_WIN; i++) {
+      if (i == start + num)
+        return;
+      rsync_sum += (ulg)window[i];
+    }
+    num -= (RSYNC_WIN - start);
+    start = RSYNC_WIN;
+  }
+
+  for (i = start; i < start+num; i++) {
+    rsync_sum += (ulg)window[i];
+    rsync_sum -= (ulg)window[i - RSYNC_WIN];
+    if (rsync_chunk_end == 0xFFFFFFFFUL && RSYNC_SUM_MATCH(rsync_sum))
+      rsync_chunk_end = i;
+  }
+}
+
+#define RSYNC_ROLL(s, n) \
+   do { if (rsync) rsync_roll((s), (n)); } while(0)
+
 #define FLUSH_BLOCK(eof) \
    flush_block(block_start >= 0L ? block_start : -1, \
                (long)strstart - block_start, flush-1, (eof))
@@ -321,6 +360,7 @@ static off_t deflate_fast (void)
 
       lookahead -= match_length;
 
+      RSYNC_ROLL(strstart, match_length);
       if (match_length <= max_insert_length) {
         match_length--;
         do {
@@ -336,8 +376,13 @@ static off_t deflate_fast (void)
       }
     } else {
       flush = ct_tally (0, window[strstart]);
+      RSYNC_ROLL(strstart, 1);
       lookahead--;
       strstart++;
+    }
+    if (rsync && strstart > rsync_chunk_end) {
+      rsync_chunk_end = 0xFFFFFFFFUL;
+      flush = 2;
     }
     if (flush) { FLUSH_BLOCK(0); block_start = strstart; }
 
@@ -380,6 +425,7 @@ off_t gzip_deflate (int pack_level)
 
       lookahead -= prev_length-1;
       prev_length -= 2;
+      RSYNC_ROLL(strstart, prev_length+1);
       do {
         strstart++;
         INSERT_STRING(strstart, hash_head);
@@ -389,14 +435,30 @@ off_t gzip_deflate (int pack_level)
       match_length = MIN_MATCH-1;
       strstart++;
 
+      if (rsync && strstart > rsync_chunk_end) {
+        rsync_chunk_end = 0xFFFFFFFFUL;
+        flush = 2;
+      }
       if (flush) { FLUSH_BLOCK(0); block_start = strstart; }
     } else if (match_available) {
       flush = ct_tally (0, window[strstart-1]);
+      if (rsync && strstart > rsync_chunk_end) {
+        rsync_chunk_end = 0xFFFFFFFFUL;
+        flush = 2;
+      }
       if (flush) { FLUSH_BLOCK(0); block_start = strstart; }
+      RSYNC_ROLL(strstart, 1);
       strstart++;
       lookahead--;
     } else {
+      if (rsync && strstart > rsync_chunk_end) {
+        rsync_chunk_end = 0xFFFFFFFFUL;
+        flush = 2;
+        FLUSH_BLOCK(0); block_start = strstart;
+      }
+
       match_available = 1;
+      RSYNC_ROLL(strstart, 1);
       strstart++;
       lookahead--;
     }

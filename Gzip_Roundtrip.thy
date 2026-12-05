@@ -46,7 +46,9 @@ qed
 
 text \<open>
   Main theorem. Running the compressor \<open>zip\<close> at any compression \<open>level\<close> from 1 to 9 (Gzip's global
-  variable, set by \<open>set_level\<close>) on input \<open>inp\<close> returns 0 and produces a gzip member \<open>cs\<close> (RFC 1952)
+  variable, set by \<open>set_level\<close>), with or without \<open>--rsyncable\<close> (the global \<open>rsync\<close>, set by
+  \<open>set_rsync\<close>; with \<open>--rsyncable\<close> the input must be shorter than \<open>2^54\<close> bytes, so that the
+  compressor's bit count cannot overflow), on input \<open>inp\<close> returns 0 and produces a gzip member \<open>cs\<close> (RFC 1952)
   whose decoding by the specification \<^const>\<open>gunzip\<close> is \<open>inp\<close>. The output buffer \<open>out\<close> overflows
   exactly when \<open>cs\<close> does not fit into its \<open>cap\<close> bytes; otherwise \<open>out\<close> holds \<open>cs\<close>. Moreover, the
   decompressor \<open>unzip\<close>, run on \<open>cs\<close> in any suitable memory layout with room for the result,
@@ -55,7 +57,8 @@ text \<open>
 
 theorem zip_round_trip:
   fixes s :: lifted_globals and p out nm :: "8 word ptr" and n cap stamp :: ulg and work :: "gz_work_C ptr"
-  assumes src: "bytes_at s p inp" "unat n = length inp" and sz: "length inp < 2 ^ 59" and mem: "zip_mem s p inp out cap work"
+  assumes src: "bytes_at s p inp" "unat n = length inp" and sz: "length inp < 2 ^ 59"
+    and rsi: "rsync_'' s \<noteq> 0 \<longrightarrow> length inp < 2 ^ 54" and mem: "zip_mem s p inp out cap work"
     and et: "etabs_ok s" and ds: "descs_ok s" and cr: "ct_ready s"
     and lv: "1 \<le> sint (level_'' s)" "sint (level_'' s) \<le> 9" and nmo: "name_ok s nm name out cap work"
   shows "zip' p n out cap work nm stamp \<bullet> s \<lbrace>\<lambda>r t. r = Result 0 \<and> (\<exists>cs. gunzip cs = Some (inp, length cs) \<and>
@@ -69,7 +72,7 @@ proof -
   have nmz: "\<forall>x. (if nm = NULL then None else Some name) = Some x \<longrightarrow> 0 \<notin> set x"
     using nmo by (simp add: name_ok_def)
   show ?thesis
-    apply (rule runs_to_weaken[OF zip'_correct[OF src sz mem et ds cr lv nmo]])
+    apply (rule runs_to_weaken[OF zip'_correct[OF src sz rsi mem et ds cr lv nmo]])
     apply clarsimp
     subgoal premises q for t ds c bl pad
     proof -

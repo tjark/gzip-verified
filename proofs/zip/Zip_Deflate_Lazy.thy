@@ -20,6 +20,24 @@ definition lz_match :: "32 word \<Rightarrow> (32 word, lifted_globals) res_mona
       })
      (return 2)"
 
+definition lz_rs_roll :: "(unit, lifted_globals) res_monad" where
+  "lz_rs_roll = condition (\<lambda>s. rsync_'' s \<noteq> 0)
+     (do { start \<leftarrow> gets strstart_''; gets (\<lambda>s. prev_length_'' s + 1) \<bind> rsync_roll' start }) skip"
+
+definition lz_force0 :: "int \<Rightarrow> (int, lifted_globals) res_monad" where
+  "lz_force0 fl = condition (\<lambda>s. rsync_'' s \<noteq> 0 \<and> rsync_chunk_end_'' s < ulg_of_u32 (strstart_'' s))
+     (do {
+        modify (rsync_chunk_end_''_update (\<lambda>old. 0xFFFFFFFF));
+        guard (\<lambda>s. - long_max - 1 \<le> long_val_u32 (strstart_'' s) - sint (block_start_'' s));
+        guard (\<lambda>s. long_val_u32 (strstart_'' s) - sint (block_start_'' s) \<le> long_max);
+        buf \<leftarrow> gets (\<lambda>s. if 0 \<le>s block_start_'' s then sint (block_start_'' s) else sint (- 1 :: addr_bitsize signed word));
+        stored_len \<leftarrow> gets (\<lambda>s. ulg_of_u32 (strstart_'' s) - SCAST(addr_bitsize signed \<rightarrow> addr_bitsize) (block_start_'' s));
+        r \<leftarrow> flush_block' buf stored_len 1 0;
+        modify (\<lambda>s. s\<lparr>block_start_'' := UCAST(32 \<rightarrow> addr_bitsize signed) (strstart_'' s)\<rparr>);
+        return 2
+      })
+     (return fl)"
+
 definition lz_emitm :: "32 word \<Rightarrow> (int \<times> int \<times> 32 word, lifted_globals) res_monad" where
   "lz_emitm prev_match = do {
      guard (\<lambda>s. - INT_MAX - 1 \<le> sint (UCAST(32 \<rightarrow> 32 signed) (strstart_'' s) - 1) - sint prev_match);
@@ -29,6 +47,7 @@ definition lz_emitm :: "32 word \<Rightarrow> (int \<times> int \<times> 32 word
      flush \<leftarrow> ct_tally' dist lc;
      modify (\<lambda>s. lookahead_''_update (\<lambda>a. a - (prev_length_'' s - 1)) s);
      modify (prev_length_''_update (\<lambda>a. a - 2));
+     lz_rs_roll;
      modify (strstart_''_update (\<lambda>a. a + 1));
      hh \<leftarrow> df_ins;
      modify (prev_length_''_update (\<lambda>a. a - 1));
@@ -39,6 +58,7 @@ definition lz_emitm :: "32 word \<Rightarrow> (int \<times> int \<times> 32 word
           modify (prev_length_''_update (\<lambda>a. a - 1))
         }) ();
      modify (strstart_''_update (\<lambda>a. a + 1));
+     flush \<leftarrow> df_force flush;
      unless (flush = 0) (tl_flush flush);
      return (flush, 0, 2)
    }"
@@ -50,15 +70,19 @@ definition lz_lit :: "int \<Rightarrow> int \<Rightarrow> 32 word \<Rightarrow> 
           guard (\<lambda>s. IS_VALID(8 word) s (window_'' s +\<^sub>p uint (strstart_'' s - 1)));
           lc \<leftarrow> gets (\<lambda>s. uint (heap_w8 s (window_'' s +\<^sub>p uint (strstart_'' s - 1))));
           flush \<leftarrow> ct_tally' 0 lc;
+          flush \<leftarrow> df_force flush;
           unless (flush = 0) (tl_flush flush);
+          df_rs_roll 1;
           modify (strstart_''_update (\<lambda>a. a + 1));
           modify (lookahead_''_update (\<lambda>a. a - 1));
           return (flush, ma)
         })
        (do {
+          flush \<leftarrow> lz_force0 fl;
+          df_rs_roll 1;
           modify (strstart_''_update (\<lambda>a. a + 1));
           modify (lookahead_''_update (\<lambda>a. a - 1));
-          return (fl, 1)
+          return (flush, 1)
         });
      return (flush, match_available, ml)
    }"
@@ -94,7 +118,7 @@ definition deflate_lazy :: "(int, lifted_globals) res_monad" where
 lemma gzip_deflate'_split:
   "gzip_deflate' pl = do { ret \<leftarrow> lm_init' pl; condition (\<lambda>s. pl \<le> 3) deflate_fast' deflate_lazy }"
   unfolding gzip_deflate'_def deflate_lazy_def lz_body_def lz_final_def lz_lit_def lz_emitm_def lz_match_def
-    df_ins_def df_final_def tl_flush_def ws_106
+    df_ins_def df_final_def tl_flush_def ws_106 lz_rs_roll_def lz_force0_def df_force_def df_rs_roll_def
   by (simp only: bind_assoc return_bind)
 
 subsection \<open>Frame lemmas\<close>
@@ -138,6 +162,66 @@ lemma dfi0p_pl:
   shows "dfi0p p inp off bl I (prev_length_''_update g t)"
   using d pl_parts[where g=g and t=t] unfolding dfi0p_def by (timed2 30 \<open>simp\<close>)
 
+text \<open>
+  The rsync sequence point: unset after a match (when no literal is pending), and otherwise
+  at most the position of the pending literal \<open>strstart - 1\<close>.  So the forced flush of Gzip's
+  third branch (no match, no pending literal) never happens.
+\<close>
+
+definition lce :: "int \<Rightarrow> lifted_globals \<Rightarrow> bool" where
+  "lce ma t \<longleftrightarrow> (ma = 0 \<longrightarrow> rsync_chunk_end_'' t = 0xFFFFFFFF) \<and>
+     (rsync_chunk_end_'' t \<noteq> 0xFFFFFFFF \<longrightarrow> rsync_'' t \<noteq> 0 \<and> unat (rsync_chunk_end_'' t) + 1 = unat (strstart_'' t))"
+
+lemma fw_lce:
+  fixes s t :: lifted_globals
+  assumes fp: "fw_post inp s t" and lc: "lce ma s"
+  shows "lce ma t"
+proof -
+  obtain u where u: "if 65274 \<le> unat (strstart_'' s) then slid s u else u = s"
+    and fr: "fr_post inp (0x10000 - lookahead_'' s - strstart_'' s + (if 65274 \<le> unat (strstart_'' s) then 0x8000 else 0)) u t"
+    using fp unfolding fw_post_def by blast
+  have fe: "fr_erase t = fr_erase u" and ce: "rsync_chunk_end_'' t = rsync_chunk_end_'' u" and rs: "rsync_'' t = rsync_'' u"
+    using fr unfolding fr_post_def by blast+
+  have st: "strstart_'' t = strstart_'' u"
+    using arg_cong[OF fe, of strstart_''] unfolding fr_erase_def by simp
+  show ?thesis
+  proof (cases "65274 \<le> unat (strstart_'' s)")
+    case True
+    then have sl: "slid s u" using u by simp
+    have su: "strstart_'' u = strstart_'' s - 0x8000" using slid_sel[OF sl] by simp
+    have cu: "rsync_chunk_end_'' u = ce_slide (rsync_chunk_end_'' s)" and ru: "rsync_'' u = rsync_'' s"
+      using slid_rs[OF sl] by simp_all
+    have le: "0x8000 \<le> strstart_'' s" using True by (simp add: word_le_nat_alt)
+    have us: "unat (strstart_'' s - 0x8000) = unat (strstart_'' s) - 32768" using unat_sub[OF le] by simp
+    show ?thesis
+    proof (cases "rsync_chunk_end_'' s = 0xFFFFFFFF")
+      case True
+      then show ?thesis using lc ce cu unfolding lce_def ce_slide_def by simp
+    next
+      case False
+      have a: "rsync_'' s \<noteq> 0" "unat (rsync_chunk_end_'' s) + 1 = unat (strstart_'' s)"
+        using lc False unfolding lce_def by simp_all
+      have m0: "ma \<noteq> 0" using lc False unfolding lce_def by auto
+      have lc8: "0x8000 \<le> rsync_chunk_end_'' s" using a(2) True by (simp add: word_le_nat_alt)
+      have uc: "unat (rsync_chunk_end_'' s - 0x8000) = unat (rsync_chunk_end_'' s) - 32768" using unat_sub[OF lc8] by simp
+      have ss: "unat (strstart_'' s) < 2 ^ 32" using unat_lt2p[of "strstart_'' s"] by simp
+      have nf: "rsync_chunk_end_'' s - 0x8000 \<noteq> 0xFFFFFFFF"
+      proof
+        assume e: "rsync_chunk_end_'' s - 0x8000 = 0xFFFFFFFF"
+        have "unat (0xFFFFFFFF :: ulg) = 4294967295" by (simp add: unat_minus_one_word)
+        then have "unat (rsync_chunk_end_'' s - 0x8000) = 4294967295" unfolding e .
+        then show False using uc a(2) ss by simp
+      qed
+      show ?thesis
+        unfolding lce_def using m0 a False ce cu ru rs st su us uc nf True unfolding ce_slide_def by simp
+    qed
+  next
+    case False
+    then have "u = s" using u by simp
+    then show ?thesis using lc ce rs st unfolding lce_def by simp
+  qed
+qed
+
 lemma fw_ms:
   fixes s t :: lifted_globals
   assumes "fw_post inp s t"
@@ -155,8 +239,8 @@ proof -
   show ?thesis
   proof (cases "65274 \<le> unat (strstart_'' s)")
     case True
-    then obtain h8 h16 where "u = (block_start_''_update (\<lambda>a. a - 0x8000) (strstart_''_update (\<lambda>a. a - 0x8000)
-      (match_start_''_update (\<lambda>a. a - 0x8000) (s\<lparr>heap_w8 := h8\<rparr>))))\<lparr>heap_w16 := h16\<rparr>"
+    then obtain h8 h16 where "u = (block_start_''_update (\<lambda>a. a - 0x8000) (rsync_chunk_end_''_update ce_slide (strstart_''_update (\<lambda>a. a - 0x8000)
+      (match_start_''_update (\<lambda>a. a - 0x8000) (s\<lparr>heap_w8 := h8\<rparr>)))))\<lparr>heap_w16 := h16\<rparr>"
       using u unfolding slid_def by auto
     then show ?thesis using a by simp
   next
@@ -175,12 +259,13 @@ lemma fill_loop2:
       (c \<longrightarrow> ih t \<and> (2 \<le> unat (lookahead_'' t) \<or> eofile_'' t \<noteq> 0)) \<and> unat (strstart_'' t) \<le> unat (strstart_'' s) \<and>
       unat (lookahead_'' s) \<le> unat (lookahead_'' t) \<and> (eofile_'' s \<noteq> 0 \<longrightarrow> t = s) \<and> last_lit_'' t = last_lit_'' s \<and>
       prev_length_'' t = prev_length_'' s \<and> dstc t = dstc s \<and>
-      strstart_'' t - match_start_'' t = strstart_'' s - match_start_'' s\<rbrace>"
+      strstart_'' t - match_start_'' t = strstart_'' s - match_start_'' s \<and> (\<forall>ma. lce ma s \<longrightarrow> lce ma t)\<rbrace>"
 proof -
   define Qf where "Qf = (\<lambda>(x::unit) (t :: lifted_globals). (\<exists>off' I'. dfi0p p inp off' bl I' t \<and> off' + unat (strstart_'' t) = off + unat (strstart_'' s)) \<and>
      (c \<longrightarrow> (2 \<le> unat (lookahead_'' t) \<or> eofile_'' t \<noteq> 0) \<and> ih t) \<and> unat (strstart_'' t) \<le> unat (strstart_'' s) \<and>
      unat (lookahead_'' s) \<le> unat (lookahead_'' t) \<and> (eofile_'' s \<noteq> 0 \<longrightarrow> t = s) \<and> last_lit_'' t = last_lit_'' s \<and>
-     prev_length_'' t = prev_length_'' s \<and> dstc t = dstc s \<and> strstart_'' t - match_start_'' t = strstart_'' s - match_start_'' s)"
+     prev_length_'' t = prev_length_'' s \<and> dstc t = dstc s \<and> strstart_'' t - match_start_'' t = strstart_'' s - match_start_'' s \<and>
+     (\<forall>ma. lce ma s \<longrightarrow> lce ma t))"
   show ?thesis
     apply (rule runs_to_whileLoop_res'[where I = Qf and R = "measure (\<lambda>(_::unit, t :: lifted_globals). fmeas inp t)"])
     subgoal by simp
@@ -201,6 +286,7 @@ proof -
         and ls: "unat (lookahead_'' s) \<le> unat (lookahead_'' t)" and es: "eofile_'' s \<noteq> 0 \<longrightarrow> t = s"
         and lls: "last_lit_'' t = last_lit_'' s" and pls: "prev_length_'' t = prev_length_'' s" and dls: "dstc t = dstc s"
         and mss: "strstart_'' t - match_start_'' t = strstart_'' s - match_start_'' s"
+        and lcs: "\<forall>ma. lce ma s \<longrightarrow> lce ma t"
         using p unfolding Qf_def by blast
       have la: "unat (lookahead_'' t) < 262" and e0: "eofile_'' t = 0"
         using p by (simp_all add: word_less_nat_alt)
@@ -232,7 +318,7 @@ proof -
           moreover have "eofile_'' s = 0"
             using es e0 by auto
           ultimately show ?thesis
-            unfolding Qf_def r using d2 fm sm sm2 ab ab2 ls lg lls pls dls mss fw_last_lit[OF fp] fw_ms[OF fp] by auto
+            unfolding Qf_def r using d2 fm sm sm2 ab ab2 ls lg lls pls dls mss lcs fw_last_lit[OF fp] fw_ms[OF fp] fw_lce[OF fp] by auto
         qed
         done
     qed
@@ -391,6 +477,7 @@ lemma tok_invp_step:
     and pp: "p' \<le> 1" "p' \<le> unat (strstart_'' t1)" and nm: "unat (strstart_'' t) - p + k = unat (strstart_'' t) + n - p'"
     and k: "1 \<le> k" "k \<le> 258"
     and dec: "lz_decode [tk0] (take (off + unat (strstart_'' t) - p) inp) = Some (take (off + unat (strstart_'' t) - p + k) inp)"
+    and rs: "rsync_'' t1 = rsync_'' t"
   shows "tok_invp p' inp off bl t1"
 proof -
   have a: "p \<le> unat (strstart_'' t)" "sint (block_start_'' t) \<le> int (unat (strstart_'' t)) - int p"
@@ -399,7 +486,7 @@ proof -
     "int (unat (strstart_'' t)) - int p - sint (block_start_'' t) \<le> 258 * int (length (cur_toks t))"
     "lz_decode (concat (map blk_toks bl)) [] = Some (take (nat (int off + sint (block_start_'' t))) inp)"
     "lz_decode (cur_toks t) (take (nat (int off + sint (block_start_'' t))) inp) = Some (take (off + unat (strstart_'' t) - p) inp)"
-    "\<forall>b \<in> set bl. blk_ok b" "4096 * length bl \<le> nat (int off + sint (block_start_'' t))"
+    "\<forall>b \<in> set bl. blk_ok b" "nblk_ok (rsync_'' t) (length inp) bl (nat (int off + sint (block_start_'' t)))"
     using tk unfolding tok_invp_def by blast+
   have e1: "off + unat (strstart_'' t1) - p' = off + unat (strstart_'' t) - p + k"
     using S1 nm a(1) pp by arith
@@ -415,7 +502,7 @@ proof -
   have g3: "int (unat (strstart_'' t1)) - int p' - sint (block_start_'' t) \<le> 258 * int (length (cur_toks t1))"
     using a(5) e2 l k by linarith
   show ?thesis
-    unfolding tok_invp_def b using bs pp a(3,6,8,9) d2 g1 g2 g3 by blast
+    unfolding tok_invp_def b rs using bs pp a(3,6,8,9) d2 g1 g2 g3 by blast
 qed
 
 lemma emit_finc:
@@ -475,7 +562,7 @@ proof -
       unfolding win_inv_def sl f3 f4 using a sl by simp
   qed
   show ti: "tok_invp p' inp off bl t'"
-    by (rule tok_invp_step[OF tk bst ctt f5 f1 pp nm k dec])
+    by (rule tok_invp_step[OF tk bst ctt f5 f1 pp nm k dec]) (use lz_erase_rs[OF lz] tl_erase_rs[OF te] in simp)
   show oi: "out_inv bl t'"
   proof -
     have "bw_ok (nfb 0 bl) t" "0 \<le> sint (compressed_len_'' t)" "sint (compressed_len_'' t) \<le> 14 * int (toks_len (concat (map blk_toks bl))) + 128 * int (length bl)"
@@ -550,8 +637,9 @@ proof -
     unfolding win_inv_def f wbq rd using wa sl by (simp add: add.assoc)
   have bs: "blk_st t" using tk unfolding tok_inv_def by blast
   have bs': "blk_st t'" "cur_toks t' = cur_toks t" using LF(2,3) bs by simp_all
+  have rsq: "rsync_'' t' = rsync_'' t" unfolding t'_def by simp
   show "tok_invp 1 inp off bl t'"
-    using tk bs' S1 f(3) unfolding tok_inv_def tok_invp_def by simp
+    using tk bs' S1 f(3) rsq unfolding tok_inv_def tok_invp_def by simp
   show "out_inv bl t'"
     using o LF(4) LF(5) unfolding out_inv_def by simp
 qed
@@ -570,14 +658,14 @@ lemma ins_loop_pl:
       lz_erase (prev_length_''_update (\<lambda>_. 0) t) = lz_erase (prev_length_''_update (\<lambda>_. 0) u) \<and> wb t = wb u \<and>
       unat (strstart_'' t) = S0 + c0 \<and> lookahead_'' t = lookahead_'' u \<and> eofile_'' t = eofile_'' u \<and>
       block_start_'' t = block_start_'' u \<and> src_pos_'' t = src_pos_'' u \<and> match_start_'' t = match_start_'' u \<and>
-      ins_h_'' t = hsh t (unat (strstart_'' t)) \<and> prev_length_'' t = 0\<rbrace>"
+      ins_h_'' t = hsh t (unat (strstart_'' t)) \<and> prev_length_'' t = 0 \<and> rsync_chunk_end_'' t = rsync_chunk_end_'' u\<rbrace>"
 proof -
   define LI where "LI = (\<lambda>(_ :: unit) (t :: lifted_globals). unat (prev_length_'' t) \<le> c0 \<and> unat (strstart_'' t) + unat (prev_length_'' t) = S0 + c0 \<and>
      (\<exists>J'. ins_ok t J' (unat (strstart_'' t) + 1) E) \<and>
      lz_erase (prev_length_''_update (\<lambda>_. 0) t) = lz_erase (prev_length_''_update (\<lambda>_. 0) u) \<and> wb t = wb u \<and>
      lookahead_'' t = lookahead_'' u \<and> eofile_'' t = eofile_'' u \<and>
      block_start_'' t = block_start_'' u \<and> src_pos_'' t = src_pos_'' u \<and> match_start_'' t = match_start_'' u \<and>
-     ins_h_'' t = hsh t (unat (strstart_'' t)))"
+     ins_h_'' t = hsh t (unat (strstart_'' t)) \<and> rsync_chunk_end_'' t = rsync_chunk_end_'' u)"
   show ?thesis
     apply (rule runs_to_whileLoop_res'[where I = LI and R = "measure (\<lambda>(_ :: unit, t :: lifted_globals). unat (prev_length_'' t))"])
     subgoal by simp
@@ -593,7 +681,7 @@ proof -
       have c: "lz_erase (prev_length_''_update (\<lambda>_. 0) t) = lz_erase (prev_length_''_update (\<lambda>_. 0) u)"
         "wb t = wb u" "lookahead_'' t = lookahead_'' u" "eofile_'' t = eofile_'' u"
         "block_start_'' t = block_start_'' u" "src_pos_'' t = src_pos_'' u" "match_start_'' t = match_start_'' u"
-        "ins_h_'' t = hsh t (unat (strstart_'' t))"
+        "ins_h_'' t = hsh t (unat (strstart_'' t))" "rsync_chunk_end_'' t = rsync_chunk_end_'' u"
         using p(2) unfolding LI_def by blast+
       show ?thesis
         using a b c c0 by simp
@@ -608,7 +696,7 @@ proof -
         and lzt: "lz_erase (prev_length_''_update (\<lambda>_. 0) t) = lz_erase (prev_length_''_update (\<lambda>_. 0) u)"
         and wbt: "wb t = wb u" and ft: "lookahead_'' t = lookahead_'' u" "eofile_'' t = eofile_'' u"
           "block_start_'' t = block_start_'' u" "src_pos_'' t = src_pos_'' u" "match_start_'' t = match_start_'' u"
-        and iht: "ins_h_'' t = hsh t (unat (strstart_'' t))"
+        and iht: "ins_h_'' t = hsh t (unat (strstart_'' t))" and cet: "rsync_chunk_end_'' t = rsync_chunk_end_'' u"
         using li unfolding LI_def by blast+
       have c1: "1 \<le> unat (prev_length_'' t)"
         using cn by (simp add: unat_eq_zero[symmetric] Suc_le_eq)
@@ -632,6 +720,7 @@ proof -
             "src_pos_'' t' = src_pos_'' t" "match_start_'' t' = match_start_'' t"
             "ins_h_'' t' = hsh t' (unat (strstart_'' t'))"
             "ins_ok t' (insert (unat (strstart_'' t')) J') (unat (strstart_'' t') + 1) E"
+            "rsync_chunk_end_'' t' = rsync_chunk_end_'' t"
             using q unfolding ins_res_def by blast+
           have plt: "prev_length_'' t' = prev_length_'' t"
             using lz_erase_sel[OF r(1)] by simp
@@ -645,7 +734,7 @@ proof -
             finally show ?thesis .
           qed
           have "LI () t''"
-            unfolding LI_def t''_def using r plt le st c1 uc lz2[unfolded t''_def] wbt ft by auto
+            unfolding LI_def t''_def using r plt le st c1 uc lz2[unfolded t''_def] wbt ft cet by auto
           moreover have "unat (prev_length_'' t'') < unat (prev_length_'' t)"
             unfolding t''_def using plt uc c1 by simp
           ultimately show ?thesis
@@ -679,7 +768,9 @@ lemma lz_emitm_split: "lz_emitm prev_match = do {
      flush \<leftarrow> ct_tally' dist lc;
      modify (\<lambda>s. lookahead_''_update (\<lambda>a. a - (prev_length_'' s - 1)) s);
      modify (prev_length_''_update (\<lambda>a. a - 2));
+     lz_rs_roll;
      lz_emit_ins;
+     flush \<leftarrow> df_force flush;
      unless (flush = 0) (tl_flush flush);
      return (flush, 0, 2)
    }"
@@ -717,7 +808,8 @@ lemma lz_emit_ins_correct:
       lz_erase (prev_length_''_update (\<lambda>_. 0) u') = lz_erase (prev_length_''_update (\<lambda>_. 0) u) \<and> wb u' = wb u \<and>
       unat (strstart_'' u') = S + c + 1 \<and> lookahead_'' u' = lookahead_'' u \<and> eofile_'' u' = eofile_'' u \<and>
       block_start_'' u' = block_start_'' u \<and> src_pos_'' u' = src_pos_'' u \<and> match_start_'' u' = match_start_'' u \<and>
-      prev_length_'' u' = 0 \<and> (\<exists>h. ins_h_'' u' = upd_h (upd_h h (wb u (S + c + 1))) (wb u (S + c + 2)))\<rbrace>"
+      prev_length_'' u' = 0 \<and> (\<exists>h. ins_h_'' u' = upd_h (upd_h h (wb u (S + c + 1))) (wb u (S + c + 2))) \<and>
+      rsync_chunk_end_'' u' = rsync_chunk_end_'' u\<rbrace>"
   unfolding lz_emit_ins_def
   apply (rule ins_step_bind[OF v8 v16 _ ihs[unfolded S_def] ok[unfolded S_def]])
   subgoal using c1 b1 unfolding S_def by (timed2 20 \<open>simp\<close>)
@@ -729,6 +821,7 @@ lemma lz_emit_ins_correct:
       "src_pos_'' t1 = src_pos_'' u" "match_start_'' t1 = match_start_'' u"
       "ins_h_'' t1 = hsh t1 (unat (strstart_'' t1))"
       "ins_ok t1 (insert (unat (strstart_'' t1)) J) (unat (strstart_'' t1) + 1) E"
+      "rsync_chunk_end_'' t1 = rsync_chunk_end_'' u"
       using q unfolding ins_res_def by (timed2 20 \<open>blast+\<close>)
     have pl1: "prev_length_'' t1 = prev_length_'' u" using lz_erase_sel[OF r(1)] by simp
     define t1' where "t1' = prev_length_''_update (\<lambda>a. a - 1) t1"
@@ -756,6 +849,7 @@ lemma lz_emit_ins_correct:
             "lookahead_'' t2 = lookahead_'' t1'" "eofile_'' t2 = eofile_'' t1'" "block_start_'' t2 = block_start_'' t1'"
             "src_pos_'' t2 = src_pos_'' t1'" "match_start_'' t2 = match_start_'' t1'"
             "ins_h_'' t2 = hsh t2 (unat (strstart_'' t2))" "prev_length_'' t2 = 0"
+            "rsync_chunk_end_'' t2 = rsync_chunk_end_'' t1'"
           using p by (timed2 20 \<open>blast+\<close>)
         have s2: "unat (strstart_'' t2) = S + c" using s(3) S1 uc c1 by simp
         have s3: "unat (strstart_'' t2 + 1) = S + c + 1" using s2 b1 by (simp add: unat_inc)
@@ -779,7 +873,7 @@ lemma lz_emit_ins_correct:
         qed
         show ?thesis
           unfolding ra apply simp apply runs_to_vcg
-          using okj lz2 wb2 s3 s(4-8,10) r(4-8) ih unfolding t1'_def by (timed2 30 \<open>auto simp: lz_erase_pl\<close>)
+          using okj lz2 wb2 s3 s(4-8,10,11) r(4-8,11) ih unfolding t1'_def by (timed2 30 \<open>auto simp: lz_erase_pl\<close>)
       qed
       done
   qed
@@ -795,19 +889,46 @@ lemma pm_ok_cong:
   shows "pm_ok inp off D n pm t' = pm_ok inp off D n pm t"
   unfolding pm_ok_def assms ..
 
+text \<open>
+  The rsync sequence point: unset after a match (when no literal is pending), and otherwise
+  at most the position of the pending literal \<open>strstart - 1\<close>.  So the forced flush of Gzip's
+  third branch (no match, no pending literal) never happens.
+\<close>
+
+lemma tl_erase_ce:
+  assumes "tl_erase t = tl_erase s"
+  shows "rsync_chunk_end_'' t = rsync_chunk_end_'' s"
+proof -
+  have "rsync_chunk_end_'' (tl_erase t) = rsync_chunk_end_'' (tl_erase s)" using assms by (rule arg_cong)
+  then show ?thesis by (simp add: tl_erase_def)
+qed
+
 definition lz_mid :: "byte list \<Rightarrow> int \<Rightarrow> int \<Rightarrow> 32 word \<Rightarrow> lifted_globals \<Rightarrow> bool" where
   "lz_mid inp fl ma ml t \<longleftrightarrow>
      (\<exists>off bl J. dfi0p (nat ma) inp off bl J t \<and> (3 \<le> unat ml \<longrightarrow> (\<exists>D. pm_ok inp off D (unat ml) (match_start_'' t) t))) \<and>
      ih t \<and> (2 \<le> unat (lookahead_'' t) \<or> eofile_'' t \<noteq> 0) \<and> unat (last_lit_'' t) < 32767 \<and>
-     (fl = 0 \<or> fl = 1) \<and> (ma = 0 \<or> ma = 1) \<and> unat ml \<le> 258 \<and> (unat ml < 2 \<longrightarrow> lookahead_'' t = 0) \<and>
+     (fl = 0 \<or> fl = 1 \<or> fl = 2) \<and> (ma = 0 \<or> ma = 1) \<and> unat ml \<le> 258 \<and> (unat ml < 2 \<longrightarrow> lookahead_'' t = 0) \<and>
      (3 \<le> unat ml \<longrightarrow> ma = 1)"
+
+lemma lz_mid_rs:
+  assumes r: "rs_eq u u'" and l: "lz_mid inp fl ma ml u"
+  shows "lz_mid inp fl ma ml u'"
+proof -
+  note F = rs_frame[OF r]
+  obtain off bl J where d: "dfi0p (nat ma) inp off bl J u" and pm: "3 \<le> unat ml \<longrightarrow> (\<exists>D. pm_ok inp off D (unat ml) (match_start_'' u) u)"
+    using l unfolding lz_mid_def by blast
+  have pm': "3 \<le> unat ml \<longrightarrow> (\<exists>D. pm_ok inp off D (unat ml) (match_start_'' u') u')"
+    using pm pm_ok_cong[OF F(6,7)] unfolding F by simp
+  show ?thesis
+    using l dfi0_rs[OF r d] pm' ih_rs[OF r] unfolding lz_mid_def F by blast
+qed
 
 definition lz_inv :: "byte list \<Rightarrow> int \<Rightarrow> int \<Rightarrow> 32 word \<Rightarrow> lifted_globals \<Rightarrow> bool" where
   "lz_inv inp fl ma ml t \<longleftrightarrow>
      (\<exists>off bl J. dfi0p (nat ma) inp off bl J t \<and> (3 \<le> unat ml \<longrightarrow> (\<exists>D. pm_ok inp off D (unat ml) (match_start_'' t) t))) \<and>
      ih t \<and> (262 \<le> unat (lookahead_'' t) \<or> eofile_'' t \<noteq> 0) \<and> unat (last_lit_'' t) < 32767 \<and>
-     (fl = 0 \<or> fl = 1) \<and> (ma = 0 \<or> ma = 1) \<and> unat ml \<le> 258 \<and> (unat ml < 2 \<longrightarrow> lookahead_'' t = 0) \<and>
-     (3 \<le> unat ml \<longrightarrow> ma = 1)"
+     (fl = 0 \<or> fl = 1 \<or> fl = 2) \<and> (ma = 0 \<or> ma = 1) \<and> unat ml \<le> 258 \<and> (unat ml < 2 \<longrightarrow> lookahead_'' t = 0) \<and>
+     (3 \<le> unat ml \<longrightarrow> ma = 1) \<and> lce ma t"
 
 lemma dfi0p_apos:
   assumes "dfi0p p inp off bl J t"
@@ -828,7 +949,7 @@ lemma fb_args2:
 proof -
   have bs: "blk_st t" and t1: "sint (block_start_'' t) \<le> int S" and t2: "0 \<le> int off + sint (block_start_'' t)"
     and t4: "int S - sint (block_start_'' t) \<le> 258 * int (length (cur_toks t))"
-    and t8: "4096 * length bl \<le> nat (int off + sint (block_start_'' t))"
+    and t8: "nblk_ok (rsync_'' t) (length inp) bl (nat (int off + sint (block_start_'' t)))"
     using tk unfolding tok_inv_def S_def by blast+
   show "fb_pre t" by (timed2 30 \<open>rule blk_st_fb_pre[OF bs]\<close>)
   show "bw_ok (nfb 0 bl) t" "0 \<le> sint (compressed_len_'' t)"
@@ -841,18 +962,32 @@ proof -
     using m unfolding mem_inv_def by (timed2 30 \<open>blast\<close>)
   have il: "length inp < 2 ^ 59"
     using m unfolding mem_inv_def by (timed2 30 \<open>blast\<close>)
-  have "4096 * length bl < 2 ^ 59"
-    using t8 t1 t2 wi(1,2) il by (timed2 30 \<open>linarith\<close>)
-  then have lb: "int (length bl) \<le> 140737488355328"
-    by (timed2 30 \<open>simp\<close>)
   have dz: "lz_decode (concat (map blk_toks bl)) [] = Some (take (nat (int off + sint (block_start_'' t))) inp)"
     using tk unfolding tok_inv_def by blast
-  have "toks_len (concat (map blk_toks bl)) \<le> length inp"
+  have tn: "toks_len (concat (map blk_toks bl)) \<le> length inp"
     using lz_decode_len[OF dz] by simp
-  then have tl: "int (toks_len (concat (map blk_toks bl))) < 576460752303423488"
-    using il by simp
+  have Pn: "nat (int off + sint (block_start_'' t)) \<le> length inp"
+    using t1 t2 wi(1,2) by (timed2 30 \<open>linarith\<close>)
   have "sint (compressed_len_'' t) \<le> 9222246136947933184"
-    using o tl lb unfolding out_inv_def by (timed2 30 \<open>linarith\<close>)
+  proof (cases "rsync_'' t = 0")
+    case True
+    have "4096 * length bl < 2 ^ 59"
+      using t8 True Pn il unfolding nblk_ok_def by (timed2 30 \<open>simp\<close>)
+    then have lb: "int (length bl) \<le> 140737488355328"
+      by (timed2 30 \<open>simp\<close>)
+    have tl: "int (toks_len (concat (map blk_toks bl))) < 576460752303423488"
+      using tn il by simp
+    show ?thesis
+      using o tl lb unfolding out_inv_def by (timed2 30 \<open>linarith\<close>)
+  next
+    case False
+    have lb: "length bl \<le> 2 * length inp" and il4: "length inp < 2 ^ 54"
+      using t8 False Pn unfolding nblk_ok_def by (timed2 30 \<open>simp_all\<close>)
+    then have lb': "int (length bl) \<le> 36028797018963968" and tl: "int (toks_len (concat (map blk_toks bl))) < 18014398509481984"
+      using tn by simp_all
+    show ?thesis
+      using o tl lb' unfolding out_inv_def by (timed2 30 \<open>linarith\<close>)
+  qed
   then show "sint (compressed_len_'' t) \<le> 2 ^ 63 - 2 ^ 50"
     by simp
   have ss: "long_val_u32 (strstart_'' t) = int S"
@@ -913,20 +1048,27 @@ lemma flush_new2:
   defines "S \<equiv> unat (strstart_'' t)" and "sl \<equiv> ulg_of_u32 (strstart_'' t) - SCAST(addr_bitsize signed \<rightarrow> addr_bitsize) (block_start_'' t)"
     and "t2 \<equiv> block_start_''_update (\<lambda>_. UCAST(32 \<rightarrow> addr_bitsize signed) (strstart_'' t1)) t1"
   assumes m: "mem_inv inp t" and w: "win_inv inp off t" and tk: "tok_inv inp off bl t" and o: "out_inv bl t"
-    and ok: "ins_ok t J Si (epad t)" and Sb: "S < 65536" and n: "4096 \<le> unat (last_lit_'' t)"
-    and fp: "fb_post t (nfb 0 bl) (fb_buf t) sl 0 t1"
-  shows "\<exists>b. mem_inv inp t2 \<and> win_inv inp off t2 \<and> tok_inv inp off (bl @ [b]) t2 \<and> out_inv (bl @ [b]) t2"
+    and ok: "ins_ok t J Si (epad t)" and Sb: "S < 65536" and n: "1 \<le> unat (last_lit_'' t)"
+    and n4: "rsync_'' t = 0 \<longrightarrow> 4096 \<le> unat (last_lit_'' t) \<and> pd = 0"
+    and fp: "fb_post t (nfb 0 bl) (fb_buf t) sl pd 0 t1"
+  shows "\<exists>bs. mem_inv inp t2 \<and> win_inv inp off t2 \<and> tok_inv inp off (bl @ bs) t2 \<and> out_inv (bl @ bs) t2"
     "ins_ok t2 J Si (epad t2)" "match_start_'' t2 = match_start_'' t" "\<forall>i < 65536. wb t2 i = wb t i" "unat (last_lit_'' t2) = 0"
     "strstart_'' t2 = strstart_'' t" "lookahead_'' t2 = lookahead_'' t" "eofile_'' t2 = eofile_'' t"
     "src_pos_'' t2 = src_pos_'' t" "ins_h_'' t2 = ins_h_'' t" "prev_length_'' t2 = prev_length_'' t"
-    "ih t \<Longrightarrow> ih t2" "dstc t2 = dstc t"
+    "ih t \<Longrightarrow> ih t2" "dstc t2 = dstc t" "rsync_chunk_end_'' t2 = rsync_chunk_end_'' t"
 proof -
-  obtain b where bok: "blk_ok b"
+  obtain b x where bok: "blk_ok b"
     and bt: "blk_toks b = cur_toks t \<or> (fb_buf t \<noteq> - 1 \<and> b = Stored (wbytes t (nat (fb_buf t)) (unat sl)))"
-    and bw: "bw_ok (fb_bits (nfb 0 bl) 0 b) t1" and om: "omem_ok t1" and fr: "dframe t t1" and bi: "blk_init t1"
+    and xp: "x \<longrightarrow> pd \<noteq> 0"
+    and bw: "bw_ok (fb_bits (nfb 0 bl) 0 b @ (if x then blk_bits (length (fb_bits (nfb 0 bl) 0 b)) 0 (Stored []) else [])) t1"
+    and om: "omem_ok t1" and fr: "dframe t t1" and bi: "blk_init t1"
     and tb: "tables_ok t1" "static_ok t1" "descs_ok t1"
-    and cl: "0 \<le> sint (compressed_len_'' t1)" "sint (compressed_len_'' t1) \<le> sint (compressed_len_'' t) + 14 * int (toks_len (blk_toks b)) + 128"
+    and cl: "0 \<le> sint (compressed_len_'' t1)" "sint (compressed_len_'' t1) \<le> sint (compressed_len_'' t) + 14 * int (toks_len (blk_toks b)) + 128 +
+       (if x then 128 else 0)"
     using fp unfolding fb_post_def by blast
+  define bs where "bs = b # (if x then [Stored []] else [])"
+  have rs1: "rsync_'' t1 = rsync_'' t"
+    using dframe_rs[OF fr] by simp
   note D = dframe_sel[OF fr]
   note FF = flush_frame[OF m fr om]
   have et1: "etabs_ok t1"
@@ -948,6 +1090,7 @@ proof -
     "src_pos_'' t2 = src_pos_'' t" "ins_h_'' t2 = ins_h_'' t" "prev_length_'' t2 = prev_length_'' t"
     unfolding t2_def using D by simp_all
   show "dstc t2 = dstc t" unfolding t2_def using D(6,7) by simp
+  show "rsync_chunk_end_'' t2 = rsync_chunk_end_'' t" unfolding t2_def using dframe_rs[OF fr] by simp
   have wb2: "\<forall>i < 65536. wb t2 i = wb t i"
     unfolding t2_def using FF(2) by simp
   have ep: "epad t2 = epad t"
@@ -996,7 +1139,7 @@ proof -
     "int (length (cur_toks t)) \<le> int S - sint (block_start_'' t)"
     "lz_decode (concat (map blk_toks bl)) [] = Some (take (nat (int off + sint (block_start_'' t))) inp)"
     "lz_decode (cur_toks t) (take (nat (int off + sint (block_start_'' t))) inp) = Some (take (off + S) inp)"
-    "\<forall>b \<in> set bl. blk_ok b" "4096 * length bl \<le> nat (int off + sint (block_start_'' t))"
+    "\<forall>b \<in> set bl. blk_ok b" "nblk_ok (rsync_'' t) (length inp) bl (nat (int off + sint (block_start_'' t)))"
     using tk unfolding tok_inv_def S_def by blast+
   have dec: "lz_decode (blk_toks b) (take (nat (int off + sint (block_start_'' t))) inp) = Some (take (off + S) inp)"
     using bt
@@ -1008,25 +1151,47 @@ proof -
       using fb_args2(9)[OF m w tk o Sb[unfolded S_def]] a unfolding S_def sl_def by blast
     then show ?thesis using a by (simp add: lz_decode_lits)
   qed
-  have dec2: "lz_decode (concat (map blk_toks (bl @ [b]))) [] = Some (take (nat (int off + sint (block_start_'' t2))) inp)"
-    unfolding bs2 using tk1(4) dec by (simp add: lz_decode_append nat_int_add)
-  have lc: "4096 \<le> length (cur_toks t)"
+  have ctb: "concat (map blk_toks bs) = blk_toks b"
+    unfolding bs_def by simp
+  have dec2: "lz_decode (concat (map blk_toks (bl @ bs))) [] = Some (take (nat (int off + sint (block_start_'' t2))) inp)"
+    unfolding bs2 using tk1(4) dec ctb by (simp add: lz_decode_append nat_int_add)
+  have lc1: "1 \<le> length (cur_toks t)"
     using n by (simp add: length_cur_toks)
-  have len2: "4096 * length (bl @ [b]) \<le> nat (int off + sint (block_start_'' t2))"
-    unfolding bs2 using tk1(1,2,3,7) lc by simp
-  have tk2: "tok_inv inp off (bl @ [b]) t2"
+  have len2: "nblk_ok (rsync_'' t2) (length inp) (bl @ bs) (nat (int off + sint (block_start_'' t2)))"
+  proof (cases "rsync_'' t = 0")
+    case True
+    have lc: "4096 \<le> length (cur_toks t)" and p0: "pd = 0"
+      using n4 True by (simp_all add: length_cur_toks)
+    have "4096 * length (bl @ bs) \<le> nat (int off + sint (block_start_'' t2))"
+      unfolding bs2 bs_def using tk1(1,2,3,7) lc xp p0 True by (simp add: nblk_ok_def)
+    then show ?thesis
+      using True rs1 unfolding nblk_ok_def t2_def by simp
+  next
+    case False
+    have iP: "int (nat (int off + sint (block_start_'' t))) = int off + sint (block_start_'' t)"
+      using tk1(2) by simp
+    have P1: "nat (int off + sint (block_start_'' t)) + 1 \<le> off + S"
+      using iP tk1(3) lc1 by linarith
+    have "length (bl @ bs) \<le> 2 * nat (int off + sint (block_start_'' t2)) \<and> length inp < 2 ^ 54"
+      unfolding bs2 bs_def using tk1(7) P1 False by (timed2 60 \<open>(cases x; auto simp: nblk_ok_def)\<close>)
+    then show ?thesis
+      using False rs1 unfolding nblk_ok_def t2_def by simp
+  qed
+  have okb: "\<forall>b \<in> set (bl @ bs). blk_ok b"
+    using tk1(6) bok unfolding bs_def by auto
+  have tk2: "tok_inv inp off (bl @ bs) t2"
     unfolding tok_inv_def bs2 q(1) S_def[symmetric]
-    using bst2 dec2[unfolded bs2] len2[unfolded bs2] tk1(6) bok by (simp add: nat_int_add)
-  have o2: "out_inv (bl @ [b]) t2"
+    using bst2 dec2[unfolded bs2] len2[unfolded bs2] okb by (simp add: nat_int_add)
+  have o2: "out_inv (bl @ bs) t2"
   proof -
-    have "bw_ok (nfb 0 (bl @ [b])) t1"
-      using bw unfolding nfb_snoc fb_bits_def by simp
+    have "bw_ok (nfb 0 (bl @ bs)) t1"
+      using bw unfolding bs_def by (cases x) (simp_all add: nfb_snoc[of 0 "bl @ [b]", simplified] nfb_snoc fb_bits_def)
     moreover have "sint (compressed_len_'' t) \<le> 14 * int (toks_len (concat (map blk_toks bl))) + 128 * int (length bl)"
       using o unfolding out_inv_def by blast
     ultimately show ?thesis
-      unfolding out_inv_def t2_def using cl by simp
+      unfolding out_inv_def t2_def using cl ctb unfolding bs_def by (cases x) (simp_all add: algebra_simps)
   qed
-  show "\<exists>b. mem_inv inp t2 \<and> win_inv inp off t2 \<and> tok_inv inp off (bl @ [b]) t2 \<and> out_inv (bl @ [b]) t2"
+  show "\<exists>bs. mem_inv inp t2 \<and> win_inv inp off t2 \<and> tok_inv inp off (bl @ bs) t2 \<and> out_inv (bl @ bs) t2"
     using mi2 wi2 tk2 o2 by blast
   show "ih t \<Longrightarrow> ih t2"
   proof -
@@ -1049,31 +1214,32 @@ qed
 lemma tl_flush2:
   fixes t :: lifted_globals
   assumes m: "mem_inv inp t" and w: "win_inv inp off t" and tk: "tok_inv inp off bl t" and o: "out_inv bl t"
-    and ok: "ins_ok t J Si (epad t)" and Sb: "unat (strstart_'' t) < 65536" and n: "4096 \<le> unat (last_lit_'' t)"
-  shows "tl_flush 1 \<bullet> t \<lbrace>\<lambda>r t2. r = Result () \<and> (\<exists>b. mem_inv inp t2 \<and> win_inv inp off t2 \<and> tok_inv inp off (bl @ [b]) t2 \<and> out_inv (bl @ [b]) t2) \<and>
+    and ok: "ins_ok t J Si (epad t)" and Sb: "unat (strstart_'' t) < 65536" and n: "1 \<le> unat (last_lit_'' t)"
+    and f: "f = 1 \<or> f = 2" and n4: "rsync_'' t = 0 \<longrightarrow> 4096 \<le> unat (last_lit_'' t) \<and> f - 1 = 0"
+  shows "tl_flush f \<bullet> t \<lbrace>\<lambda>r t2. r = Result () \<and> (\<exists>bs. mem_inv inp t2 \<and> win_inv inp off t2 \<and> tok_inv inp off (bl @ bs) t2 \<and> out_inv (bl @ bs) t2) \<and>
     ins_ok t2 J Si (epad t2) \<and> match_start_'' t2 = match_start_'' t \<and> (\<forall>i < 65536. wb t2 i = wb t i) \<and> unat (last_lit_'' t2) = 0 \<and>
     strstart_'' t2 = strstart_'' t \<and> lookahead_'' t2 = lookahead_'' t \<and> eofile_'' t2 = eofile_'' t \<and>
     src_pos_'' t2 = src_pos_'' t \<and> ins_h_'' t2 = ins_h_'' t \<and> prev_length_'' t2 = prev_length_'' t \<and> (ih t \<longrightarrow> ih t2) \<and>
-    dstc t2 = dstc t\<rbrace>"
+    dstc t2 = dstc t \<and> rsync_chunk_end_'' t2 = rsync_chunk_end_'' t\<rbrace>"
 proof -
   note FA = fb_args2[OF m w tk o Sb]
-  have ep: "(0::int) \<noteq> 0 \<or> (1::int) - 1 = 0" by simp
   show ?thesis
     unfolding tl_flush_def fb_buf_def[symmetric]
     apply runs_to_vcg
     subgoal using FA(6) .
     subgoal using FA(7) .
-    subgoal by (simp add: INT_MAX_def)
-    apply (rule runs_to_weaken[OF flush_block'_correct[OF FA(1-3) _ _ ep FA(4,5) FA(8)]])
+    subgoal using f by (auto simp: INT_MAX_def)
+    subgoal using f by (auto simp: INT_MAX_def)
+    apply (rule runs_to_weaken[OF flush_block'_correct[OF FA(1-3) _ _ FA(4,5) FA(8)]])
     subgoal by simp
     subgoal by simp
     subgoal by assumption
     subgoal premises p for r t1
     proof -
-      have fp: "fb_post t (nfb 0 bl) (fb_buf t) (ulg_of_u32 (strstart_'' t) - SCAST(addr_bitsize signed \<rightarrow> addr_bitsize) (block_start_'' t)) 0 t1"
+      have fp: "fb_post t (nfb 0 bl) (fb_buf t) (ulg_of_u32 (strstart_'' t) - SCAST(addr_bitsize signed \<rightarrow> addr_bitsize) (block_start_'' t)) (f - 1) 0 t1"
         and r: "\<exists>v. r = Result v"
         using p by simp_all
-      note FN = flush_new2[OF m w tk o ok Sb n fp]
+      note FN = flush_new2[OF m w tk o ok Sb n n4 fp]
       show ?thesis
         using r apply clarsimp
         apply (insert FN)
@@ -1085,7 +1251,7 @@ qed
 
 lemma df_final2:
   fixes t :: lifted_globals
-  assumes d: "dfi0 inp off bl I t" and e: "eofile_'' t \<noteq> 0" and L0: "lookahead_'' t = 0" and fl: "fl = 0 \<or> fl = 1"
+  assumes d: "dfi0 inp off bl I t" and e: "eofile_'' t \<noteq> 0" and L0: "lookahead_'' t = 0" and fl: "fl = 0 \<or> fl = 1 \<or> fl = 2"
   shows "df_final fl \<bullet> t \<lbrace>\<lambda>r t'. (\<exists>x. r = Result x) \<and> df_res inp t' \<and> dframe t t'\<rbrace>"
 proof -
   have w: "win_inv inp off t" and tk: "tok_inv inp off bl t"
@@ -1095,7 +1261,6 @@ proof -
     using w e L0 unfolding win_inv_def by (timed2 30 \<open>auto\<close>)
   have Sb: "unat (strstart_'' t) < 65536" using wa by (timed2 30 \<open>simp\<close>)
   note FA = fb_args[OF d Sb]
-  have ep: "(1::int) \<noteq> 0 \<or> fl - 1 = 0" by (timed2 30 \<open>simp\<close>)
   have tk1: "lz_decode (concat (map blk_toks bl)) [] = Some (take (nat (int off + sint (block_start_'' t))) inp)"
     "lz_decode (cur_toks t) (take (nat (int off + sint (block_start_'' t))) inp) = Some (take (off + unat (strstart_'' t)) inp)"
     "\<forall>b \<in> set bl. blk_ok b"
@@ -1108,17 +1273,21 @@ proof -
     subgoal using FA(7) .
     subgoal using fl by (timed2 30 \<open>auto simp: INT_MAX_def\<close>)
     subgoal using fl by (timed2 30 \<open>auto simp: INT_MAX_def\<close>)
-    apply (rule runs_to_weaken[OF flush_block'_correct[OF FA(1-3) _ _ ep FA(4,5) FA(8)]])
+    apply (rule runs_to_weaken[OF flush_block'_correct[OF FA(1-3) _ _ FA(4,5) FA(8)]])
     subgoal by (timed2 30 \<open>simp\<close>)
     subgoal by (timed2 30 \<open>simp\<close>)
     subgoal by (timed2 30 \<open>assumption\<close>)
     subgoal premises p for r t'
     proof -
+      have fpp: "fb_post t (nfb 0 bl) (fb_buf t) (ulg_of_u32 (strstart_'' t) - SCAST(addr_bitsize signed \<rightarrow> addr_bitsize) (block_start_'' t)) (fl - 1) 1 t'"
+        and r: "\<exists>v. r = Result v"
+        using p by simp_all
       obtain b where bok: "blk_ok b"
         and bt: "blk_toks b = cur_toks t \<or> (fb_buf t \<noteq> - 1 \<and> b = Stored (wbytes t (nat (fb_buf t)) (unat (ulg_of_u32 (strstart_'' t) - SCAST(addr_bitsize signed \<rightarrow> addr_bitsize) (block_start_'' t)))))"
-        and bw: "bw_ok (fb_bits (nfb 0 bl) 1 b) t'" and om: "omem_ok t'" and fr: "dframe t t'" and bv: "bi_valid_'' t' = 0"
-        and r: "\<exists>v. r = Result v"
-        using p unfolding fb_post_def by (timed2 30 \<open>auto\<close>)
+        and bw: "bw_ok (fb_bits (nfb 0 bl) 1 b) t'"
+        using fb_post_eof(1)[OF fpp] by blast
+      have om: "omem_ok t'" and fr: "dframe t t'" and bv: "bi_valid_'' t' = 0"
+        using fb_post_eof(2-4)[OF fpp] by simp_all
       have dec: "lz_decode (blk_toks b) (take (nat (int off + sint (block_start_'' t))) inp) = Some inp"
         using bt
       proof
@@ -1183,11 +1352,31 @@ definition lz_em_mid :: "(unit, lifted_globals) res_monad" where
   "lz_em_mid = do {
      modify (\<lambda>s. lookahead_''_update (\<lambda>a. a - (prev_length_'' s - 1)) s);
      modify (prev_length_''_update (\<lambda>a. a - 2));
+     lz_rs_roll;
      lz_emit_ins
    }"
 
 definition lz_em_end :: "int \<Rightarrow> (int \<times> int \<times> 32 word, lifted_globals) res_monad" where
-  "lz_em_end flush = do { unless (flush = 0) (tl_flush flush); return (flush, 0, 2) }"
+  "lz_em_end flush = do { flush \<leftarrow> df_force flush; unless (flush = 0) (tl_flush flush); return (flush, 0, 2) }"
+
+lemma lz_rs_roll_correct:
+  fixes s :: lifted_globals
+  assumes v8: "\<forall>j < 65536. IS_VALID(8 word) s (window_'' s +\<^sub>p int j)"
+    and b: "unat (strstart_'' s) + unat (prev_length_'' s) + 1 \<le> 65536"
+  shows "lz_rs_roll \<bullet> s \<lbrace>\<lambda>r t. r = Result () \<and>
+    rr_upd (unat (strstart_'' s)) (unat (strstart_'' s) + unat (prev_length_'' s) + 1) s t \<and> (rsync_'' s = 0 \<longrightarrow> t = s)\<rbrace>"
+proof -
+  have u: "unat (prev_length_'' s + 1) = unat (prev_length_'' s) + 1"
+    by (rule unat_inc32) (use b in simp)
+  have b': "unat (strstart_'' s) + unat (prev_length_'' s + 1) \<le> 65536"
+    using b u by simp
+  show ?thesis
+    unfolding lz_rs_roll_def
+    apply runs_to_vcg
+     apply (rule runs_to_weaken[OF rsync_roll'_correct[OF v8 b']])
+     apply (simp add: u add.assoc)
+    by (simp add: rr_upd_refl)
+qed
 
 lemma lz_emitm_split2: "lz_emitm pm = do { fl \<leftarrow> lz_em_pre pm; lz_em_mid; lz_em_end fl }"
   unfolding lz_emitm_split lz_em_pre_def lz_em_mid_def lz_em_end_def by (simp only: bind_assoc)
@@ -1258,7 +1447,10 @@ lemma em_mid_correct:
       unat (strstart_'' u5) = S + PL - 1 \<and> unat (lookahead_'' u5) = unat (lookahead_'' ta) - (PL - 1) \<and>
       eofile_'' u5 = eofile_'' ta \<and> block_start_'' u5 = block_start_'' ta \<and> src_pos_'' u5 = src_pos_'' ta \<and>
       match_start_'' u5 = match_start_'' ta \<and> prev_length_'' u5 = 0 \<and>
-      (\<exists>h. ins_h_'' u5 = upd_h (upd_h h (wb ta (S + PL - 1))) (wb ta (S + PL)))\<rbrace>"
+      (\<exists>h. ins_h_'' u5 = upd_h (upd_h h (wb ta (S + PL - 1))) (wb ta (S + PL))) \<and>
+      (rsync_chunk_end_'' ta \<noteq> 0xFFFFFFFF \<longrightarrow> rsync_chunk_end_'' u5 = rsync_chunk_end_'' ta) \<and>
+      (rsync_chunk_end_'' u5 \<noteq> 0xFFFFFFFF \<longrightarrow> rsync_chunk_end_'' ta \<noteq> 0xFFFFFFFF \<or>
+         (rsync_'' ta \<noteq> 0 \<and> S \<le> unat (rsync_chunk_end_'' u5) \<and> unat (rsync_chunk_end_'' u5) < S + PL - 1))\<rbrace>"
 proof -
   define u1 where "u1 = prev_length_''_update (\<lambda>a. a - 2) (lookahead_''_update (\<lambda>a. a - (prev_length_'' ta - 1)) ta)"
   have v8u: "\<forall>j < 65536. IS_VALID(8 word) u1 (window_'' u1 +\<^sub>p int j)"
@@ -1280,13 +1472,60 @@ proof -
     have "prev_length_'' ta - 1 \<le> lookahead_'' ta" using a n by (simp add: word_le_nat_alt)
     then show ?thesis unfolding u1_def using a by (simp add: unat_sub)
   qed
+  have bru: "unat (strstart_'' u1) + unat (prev_length_'' u1) + 1 \<le> 65536"
+    using b1u by simp
   show ?thesis
     unfolding lz_em_mid_def
     apply runs_to_vcg
     apply (fold u1_def)
-    apply (rule runs_to_weaken[OF lz_emit_ins_correct[OF v8u v16u ihu oku c1 b1u b2u]])
+    apply (rule runs_to_weaken[OF lz_rs_roll_correct[OF v8u bru]])
+    subgoal premises p0 for r0 u1r
+    proof -
+    have r0: "r0 = Result ()" and rr: "rr_upd (unat (strstart_'' u1)) (unat (strstart_'' u1) + unat (prev_length_'' u1) + 1) u1 u1r"
+      and rs0: "rsync_'' u1 = 0 \<longrightarrow> u1r = u1"
+      using p0 by simp_all
+    note G = rr_upd_frame[OF rr]
+    have v8r: "\<forall>j < 65536. IS_VALID(8 word) u1r (window_'' u1r +\<^sub>p int j)" unfolding G using v8u .
+    have v16r: "\<forall>j < 65536. IS_VALID(16 word) u1r (prev_'' u1r +\<^sub>p int j)" unfolding G using v16u .
+    have ihr: "ins_h_'' u1r = hsh u1r (unat (strstart_'' u1r))" unfolding G using ihu .
+    have okr: "ins_ok u1r J (unat (strstart_'' u1r) + 1) E" unfolding G using oku .
+    have c1r: "1 \<le> unat (prev_length_'' u1r)" unfolding G using c1 .
+    have b1r: "unat (strstart_'' u1r) + unat (prev_length_'' u1r) + 2 < 65536" unfolding G using b1u .
+    have b2r: "unat (strstart_'' u1r) + unat (prev_length_'' u1r) + 3 \<le> E" unfolding G using b2u .
+    have lzr: "lz_erase (prev_length_''_update (\<lambda>_. 0) u1r) = lz_erase (prev_length_''_update (\<lambda>_. 0) u1)"
+      unfolding lz_erase_pl G(1) ..
+    have cer: "(rsync_chunk_end_'' ta \<noteq> 0xFFFFFFFF \<longrightarrow> rsync_chunk_end_'' u1r = rsync_chunk_end_'' ta) \<and>
+      (rsync_chunk_end_'' u1r \<noteq> 0xFFFFFFFF \<longrightarrow> rsync_chunk_end_'' ta \<noteq> 0xFFFFFFFF \<or>
+         (rsync_'' ta \<noteq> 0 \<and> S \<le> unat (rsync_chunk_end_'' u1r) \<and> unat (rsync_chunk_end_'' u1r) < S + PL - 1))"
+    proof -
+      have ce1: "rsync_chunk_end_'' u1 = rsync_chunk_end_'' ta" "rsync_'' u1 = rsync_'' ta" unfolding u1_def by simp_all
+      have e: "unat (strstart_'' u1) + unat (prev_length_'' u1) + 1 = S + PL - 1" using Su cu p3 by simp
+      note RC = rr_upd_cases[OF rr]
+      show ?thesis
+      proof (cases "rsync_'' ta = 0")
+        case True
+        then have "u1r = u1" using rs0 ce1 by simp
+        then show ?thesis using ce1 by simp
+      next
+        case False
+        then show ?thesis using RC ce1 Su cu p3 by (cases "rsync_chunk_end_'' ta = 0xFFFFFFFF") auto
+      qed
+    qed
+    show ?thesis
+    unfolding r0
+    apply simp
+    apply (rule runs_to_weaken[OF lz_emit_ins_correct[OF v8r v16r ihr okr c1r b1r b2r]])
     subgoal premises p for r u5
     proof -
+      have p': "r = Result () \<and> (\<exists>J'. ins_ok u5 J' (unat (strstart_'' u1) + unat (prev_length_'' u1) + 1) E) \<and>
+        lz_erase (prev_length_''_update (\<lambda>_. 0) u5) = lz_erase (prev_length_''_update (\<lambda>_. 0) u1) \<and> wb u5 = wb u1 \<and>
+        unat (strstart_'' u5) = unat (strstart_'' u1) + unat (prev_length_'' u1) + 1 \<and> lookahead_'' u5 = lookahead_'' u1 \<and>
+        eofile_'' u5 = eofile_'' u1 \<and> block_start_'' u5 = block_start_'' u1 \<and> src_pos_'' u5 = src_pos_'' u1 \<and>
+        match_start_'' u5 = match_start_'' u1 \<and> prev_length_'' u5 = 0 \<and>
+        (\<exists>h. ins_h_'' u5 = upd_h (upd_h h (wb u1 (unat (strstart_'' u1) + unat (prev_length_'' u1) + 1)))
+            (wb u1 (unat (strstart_'' u1) + unat (prev_length_'' u1) + 2))) \<and>
+        rsync_chunk_end_'' u5 = rsync_chunk_end_'' u1r"
+        using p unfolding G lzr by blast
       have r: "r = Result ()" and okj: "\<exists>J'. ins_ok u5 J' (unat (strstart_'' u1) + unat (prev_length_'' u1) + 1) E"
         and q: "lz_erase (prev_length_''_update (\<lambda>_. 0) u5) = lz_erase (prev_length_''_update (\<lambda>_. 0) u1)" "wb u5 = wb u1"
           "unat (strstart_'' u5) = unat (strstart_'' u1) + unat (prev_length_'' u1) + 1"
@@ -1295,7 +1534,8 @@ proof -
           "prev_length_'' u5 = 0"
         and ih: "\<exists>h. ins_h_'' u5 = upd_h (upd_h h (wb u1 (unat (strstart_'' u1) + unat (prev_length_'' u1) + 1)))
             (wb u1 (unat (strstart_'' u1) + unat (prev_length_'' u1) + 2))"
-        using p by (timed2 20 \<open>blast+\<close>)
+        and ce5: "rsync_chunk_end_'' u5 = rsync_chunk_end_'' u1r"
+        using p' by (timed2 20 \<open>blast+\<close>)
       have e1: "unat (strstart_'' u1) + unat (prev_length_'' u1) + 1 = S + PL - 1" using Su cu p3 by simp
       have e2: "unat (strstart_'' u1) + unat (prev_length_'' u1) + 2 = S + PL" using Su cu p3 by simp
       have lz: "lz_erase (prev_length_''_update (\<lambda>_. prev_length_'' ta) u5) = lz_erase ta"
@@ -1305,7 +1545,9 @@ proof -
         then show ?thesis using q(1) lz_pl0_eq by simp
       qed
       show ?thesis
-        using r okj q(2-9) ih lz lu wbu unfolding e1 e2 by (simp add: u1_def)
+        using r okj q(2-9) ih lz lu wbu cer ce5 unfolding e1 e2 by (simp add: u1_def)
+    qed
+    done
     qed
     done
 qed
@@ -1314,7 +1556,10 @@ lemma em_end_correct:
   fixes u :: lifted_globals
   assumes d: "dfi0 inp off bl J u" and ihs: "ih u" and l2: "2 \<le> unat (lookahead_'' u) \<or> eofile_'' u \<noteq> 0"
     and fl: "(fl = 0 \<or> fl = 1) \<and> (unat (last_lit_'' u) = 32767 \<longrightarrow> fl = 1) \<and> (fl = 1 \<longrightarrow> 4096 \<le> unat (last_lit_'' u))"
-  shows "lz_em_end fl \<bullet> u \<lbrace>\<lambda>r t'. r = Result (fl, 0, 2) \<and> lz_mid inp fl 0 2 t' \<and> apos t' = apos u \<and> dstc t' = dstc u\<rbrace>"
+    and nl: "1 \<le> unat (last_lit_'' u)"
+    and ce: "rsync_chunk_end_'' u \<noteq> 0xFFFFFFFF \<Longrightarrow> rsync_'' u \<noteq> 0 \<and> unat (rsync_chunk_end_'' u) < unat (strstart_'' u)"
+  shows "lz_em_end fl \<bullet> u \<lbrace>\<lambda>r t'. \<exists>fl'. r = Result (fl', 0, 2) \<and> lz_mid inp fl' 0 2 t' \<and> apos t' = apos u \<and> dstc t' = dstc u \<and>
+    lce 0 t'\<rbrace>"
 proof -
   have w: "win_inv inp off u" and tk: "tok_inv inp off bl u"
     using d unfolding dfi0_def by blast+
@@ -1323,36 +1568,79 @@ proof -
   have lt: "unat (last_lit_'' u) \<le> 32767"
     using tk unfolding tok_inv_def blk_st_def by blast
   show ?thesis
-  proof (cases "fl = 1")
-    case True
-    have n4: "4096 \<le> unat (last_lit_'' u)" using fl True by simp
-    show ?thesis
-      unfolding lz_em_end_def True
-      apply simp
-      apply (rule runs_to_bind)
-      apply (rule runs_to_weaken[OF tl_flush_correct[OF d Sb n4]])
-      subgoal premises p for r t2
-      proof -
-        obtain b where d2: "dfi0 inp off (bl @ [b]) J t2" and r: "r = Result ()"
-          and q: "unat (last_lit_'' t2) = 0" "strstart_'' t2 = strstart_'' u" "lookahead_'' t2 = lookahead_'' u"
-            "eofile_'' t2 = eofile_'' u" "src_pos_'' t2 = src_pos_'' u" "ih t2" "dstc t2 = dstc u"
-          using p ihs by blast
-        have "lz_mid inp 1 0 2 t2"
-          unfolding lz_mid_def using d2 q l2 by (auto intro!: exI[of _ off])
-        moreover have "apos t2 = apos u" unfolding apos_def using q by simp
-        ultimately show ?thesis
-          unfolding r using q by (simp; runs_to_vcg; simp)
+    unfolding lz_em_end_def
+    apply (rule runs_to_bind)
+    apply (rule runs_to_weaken[OF df_force_exact])
+    subgoal premises pf for rf u'
+    proof -
+      obtain fl3 where rf: "rf = Result fl3"
+        and c: "if rsync_'' u \<noteq> 0 \<and> rsync_chunk_end_'' u < ulg_of_u32 (strstart_'' u)
+          then fl3 = 2 \<and> u' = rsync_chunk_end_''_update (\<lambda>_. 0xFFFFFFFF) u else fl3 = fl \<and> u' = u"
+        using pf by blast
+      have rs: "rs_eq u u'"
+        using c rs_eq_ce[of u] rs_eq_refl[of u] by (simp split: if_splits)
+      have ceu: "rsync_chunk_end_'' u' = 0xFFFFFFFF"
+      proof (cases "rsync_'' u \<noteq> 0 \<and> rsync_chunk_end_'' u < ulg_of_u32 (strstart_'' u)")
+        case True then show ?thesis using c by simp
+      next
+        case False
+        have "rsync_chunk_end_'' u = 0xFFFFFFFF"
+        proof (rule ccontr)
+          assume a: "rsync_chunk_end_'' u \<noteq> 0xFFFFFFFF"
+          then have "rsync_'' u \<noteq> 0" "unat (rsync_chunk_end_'' u) < unat (strstart_'' u)"
+            using ce by simp_all
+          then show False
+            using False by (simp add: word_less_nat_alt unat_ucast_ulg)
+        qed
+        then show ?thesis using c False by simp
       qed
-      done
-  next
-    case False
-    then have f0: "fl = 0" using fl by simp
-    have n0: "unat (last_lit_'' u) \<noteq> 32767" using fl False by auto
-    have "lz_mid inp 0 0 2 u"
-      unfolding lz_mid_def using d ihs l2 n0 lt by (auto intro!: exI[of _ off])
-    then show ?thesis
-      unfolding lz_em_end_def f0 by (simp; runs_to_vcg; simp)
-  qed
+      have f3: "fl3 = fl \<or> (fl3 = 2 \<and> rsync_'' u \<noteq> 0)"
+        using c by (auto split: if_splits)
+      note G = rs_frame[OF rs]
+      have d': "dfi0 inp off bl J u'" using dfi0_rs[OF rs d] .
+      have ih': "ih u'" using ihs ih_rs[OF rs] by simp
+      have l2': "2 \<le> unat (lookahead_'' u') \<or> eofile_'' u' \<noteq> 0" using l2 unfolding G .
+      have Sb': "unat (strstart_'' u') < 65536" using Sb unfolding G .
+      have ap: "apos u' = apos u" unfolding apos_def G ..
+      have tk': "tok_inv inp off bl u'" using d' unfolding dfi0_def by blast
+      have lt': "unat (last_lit_'' u') \<le> 32767" using lt unfolding G .
+      show ?thesis
+      proof (cases "fl3 = 0")
+        case True
+        have n0: "unat (last_lit_'' u) \<noteq> 32767" using fl f3 True by auto
+        have "lz_mid inp 0 0 2 u'"
+          unfolding lz_mid_def using d' ih' l2' n0 lt' unfolding G by (auto intro!: exI[of _ off])
+        moreover have "lce 0 u'" unfolding lce_def using ceu by simp
+        ultimately show ?thesis
+          unfolding rf True using ap G by (simp; runs_to_vcg; simp)
+      next
+        case False
+        have f: "fl3 = 1 \<or> fl3 = 2" using fl f3 False by auto
+        have n1: "1 \<le> unat (last_lit_'' u')" using nl unfolding G .
+        have n4: "rsync_'' u' = 0 \<longrightarrow> 4096 \<le> unat (last_lit_'' u') \<and> fl3 - 1 = 0"
+          using fl f3 False unfolding G by auto
+        show ?thesis
+          unfolding rf apply (simp add: False)
+          apply (rule runs_to_bind)
+          apply (rule runs_to_weaken[OF tl_flush_correct[OF d' Sb' n1 f n4]])
+          subgoal premises p for r t2
+          proof -
+            obtain bs where d2: "dfi0 inp off (bl @ bs) J t2" and r: "r = Result ()"
+              and q: "unat (last_lit_'' t2) = 0" "strstart_'' t2 = strstart_'' u'" "lookahead_'' t2 = lookahead_'' u'"
+                "eofile_'' t2 = eofile_'' u'" "src_pos_'' t2 = src_pos_'' u'" "ih t2" "dstc t2 = dstc u'"
+                "rsync_chunk_end_'' t2 = rsync_chunk_end_'' u'"
+              using p ih' by blast
+            have "lz_mid inp fl3 0 2 t2"
+              unfolding lz_mid_def using d2 q l2' f by (auto intro!: exI[of _ off])
+            moreover have "apos t2 = apos u" unfolding apos_def using q ap unfolding apos_def by simp
+            moreover have "lce 0 t2" unfolding lce_def using ceu q(8) by simp
+            ultimately show ?thesis
+              unfolding r using q G by (simp; runs_to_vcg; simp)
+          qed
+          done
+      qed
+    qed
+    done
 qed
 
 lemma emit_correct:
@@ -1361,7 +1649,9 @@ lemma emit_correct:
   assumes m: "mem_inv inp t" and w: "win_inv inp off t" and ok: "ins_ok t J (S + 1) E" and tk: "tok_invp 1 inp off bl t"
     and o: "out_inv bl t" and ihs: "ins_h_'' t = hsh t S" and L1: "1 \<le> L" and Lc: "262 \<le> L \<or> eofile_'' t \<noteq> 0"
     and ll: "unat (last_lit_'' t) < 32767" and p3: "3 \<le> PL" and p258: "PL \<le> 258" and pmo: "pm_ok inp off D PL pm t"
-  shows "lz_emitm pm \<bullet> t \<lbrace>\<lambda>r t'. \<exists>fl'. r = Result (fl', 0, 2) \<and> lz_mid inp fl' 0 2 t' \<and> apos t < apos t' \<and> dstc t' = dstc t\<rbrace>"
+    and lc: "lce 1 t"
+  shows "lz_emitm pm \<bullet> t \<lbrace>\<lambda>r t'. \<exists>fl'. r = Result (fl', 0, 2) \<and> lz_mid inp fl' 0 2 t' \<and> apos t < apos t' \<and> dstc t' = dstc t \<and>
+    lce 0 t'\<rbrace>"
 proof -
   have bs: "blk_st t" and S1: "1 \<le> S" using tk unfolding tok_invp_def S_def by simp_all
   have v8: "\<forall>j < 65536. IS_VALID(8 word) t (window_'' t +\<^sub>p int j)"
@@ -1447,6 +1737,10 @@ proof -
             and pl5: "prev_length_'' u5 = 0"
             and ih: "\<exists>h. ins_h_'' u5 = upd_h (upd_h h (wb ta (S + PL - 1))) (wb ta (S + PL))"
             using p Sa PLa TF(5-8) unfolding L_def by (timed2 30 \<open>simp_all\<close>)
+          have cm: "(rsync_chunk_end_'' ta \<noteq> 0xFFFFFFFF \<longrightarrow> rsync_chunk_end_'' u5 = rsync_chunk_end_'' ta) \<and>
+            (rsync_chunk_end_'' u5 \<noteq> 0xFFFFFFFF \<longrightarrow> rsync_chunk_end_'' ta \<noteq> 0xFFFFFFFF \<or>
+               (rsync_'' ta \<noteq> 0 \<and> S \<le> unat (rsync_chunk_end_'' u5) \<and> unat (rsync_chunk_end_'' u5) < S + PL - 1))"
+            using p Sa PLa by blast
           obtain J' where okj: "ins_ok u5 J' (S + PL - 1) E" using okk by blast
           define u5' where "u5' = prev_length_''_update (\<lambda>_. prev_length_'' ta) u5"
           have lzt: "lz_erase u5' = lz_erase ta" using lzt0 unfolding u5'_def .
@@ -1497,10 +1791,21 @@ proof -
             have "dstc u5' = dstc ta" using lz_erase_sel(8,9)[OF lzt] by simp
             then show ?thesis using tl_sel(9,10)[OF te] unfolding u5'_def by simp
           qed
+          have rs5: "rsync_'' u5 = rsync_'' ta"
+          proof -
+            have "rsync_'' u5' = rsync_'' ta" by (rule lz_erase_rs[OF lzt])
+            then show ?thesis unfolding u5'_def by simp
+          qed
+          have rsa: "rsync_'' ta = rsync_'' t" and cea: "rsync_chunk_end_'' ta = rsync_chunk_end_'' t"
+            using tl_erase_rs[OF te] tl_erase_ce[OF te] by simp_all
+          have nl5: "1 \<le> unat (last_lit_'' u5)"
+            using ll5 ct by (simp add: length_cur_toks[symmetric])
+          have ce5: "rsync_chunk_end_'' u5 \<noteq> 0xFFFFFFFF \<Longrightarrow> rsync_'' u5 \<noteq> 0 \<and> unat (rsync_chunk_end_'' u5) < unat (strstart_'' u5)"
+            using cm lc rs5 rsa cea s5 p3 S1 unfolding lce_def S_def by auto
           show ?thesis
             unfolding r2
             apply simp
-            apply (rule runs_to_weaken[OF em_end_correct[OF d5 ih5 l2 flp5]])
+            apply (rule runs_to_weaken[OF em_end_correct[OF d5 ih5 l2 flp5 nl5 ce5]])
             using ap ds by auto
         qed
         done
@@ -1517,20 +1822,26 @@ definition lz_lit_pre :: "(int, lifted_globals) res_monad" where
      ct_tally' 0 lc
    }"
 
-definition lz_lit_end :: "int \<Rightarrow> 32 word \<Rightarrow> (int \<times> int \<times> 32 word, lifted_globals) res_monad" where
-  "lz_lit_end flush ml = do {
-     unless (flush = 0) (tl_flush flush);
+definition lz_lit_tail :: "int \<Rightarrow> 32 word \<Rightarrow> (int \<times> int \<times> 32 word, lifted_globals) res_monad" where
+  "lz_lit_tail flush ml = do {
+     df_rs_roll 1;
      modify (strstart_''_update (\<lambda>a. a + 1));
      modify (lookahead_''_update (\<lambda>a. a - 1));
      return (flush, 1, ml)
    }"
 
-lemma lz_lit1: "lz_lit fl 1 ml = do { flush \<leftarrow> lz_lit_pre; lz_lit_end flush ml }"
-  unfolding lz_lit_def lz_lit_pre_def lz_lit_end_def by (simp add: bind_assoc)
+definition lz_lit_end :: "int \<Rightarrow> 32 word \<Rightarrow> (int \<times> int \<times> 32 word, lifted_globals) res_monad" where
+  "lz_lit_end flush ml = do {
+     flush \<leftarrow> df_force flush;
+     unless (flush = 0) (tl_flush flush);
+     lz_lit_tail flush ml
+   }"
 
-lemma lz_lit0: "lz_lit fl 0 ml = do {
-     modify (strstart_''_update (\<lambda>a. a + 1)); modify (lookahead_''_update (\<lambda>a. a - 1)); return (fl, 1, ml) }"
-  unfolding lz_lit_def by (simp add: bind_assoc)
+lemma lz_lit1: "lz_lit fl 1 ml = do { flush \<leftarrow> lz_lit_pre; lz_lit_end flush ml }"
+  unfolding lz_lit_def lz_lit_pre_def lz_lit_end_def lz_lit_tail_def by (simp add: bind_assoc)
+
+lemma lz_lit0: "lz_lit fl 0 ml = do { flush \<leftarrow> lz_force0 fl; lz_lit_tail flush ml }"
+  unfolding lz_lit_def lz_lit_tail_def by (simp add: bind_assoc)
 
 lemma lit_pre_correct:
   fixes t :: lifted_globals
@@ -1566,7 +1877,7 @@ lemma lit_fin:
     and "u' \<equiv> lookahead_''_update (\<lambda>a. a - 1) (strstart_''_update (\<lambda>a. a + 1) u)"
   assumes m: "mem_inv inp u" and w: "win_inv inp off u" and tk: "tok_inv inp off bl u" and o: "out_inv bl u"
     and ok: "ins_ok u J (S + 1) (epad u)" and ihs: "ins_h_'' u = hsh u S" and L1: "1 \<le> L"
-    and Lc: "262 \<le> L \<or> eofile_'' u \<noteq> 0" and ll: "unat (last_lit_'' u) < 32767" and fl: "fl = 0 \<or> fl = 1"
+    and Lc: "262 \<le> L \<or> eofile_'' u \<noteq> 0" and ll: "unat (last_lit_'' u) < 32767" and fl: "fl = 0 \<or> fl = 1 \<or> fl = 2"
     and m258: "unat ml \<le> 258" and m2: "unat ml < 2 \<longrightarrow> L < 2"
     and mf: "3 \<le> unat ml \<longrightarrow> unat ml \<le> L \<and> 0 < M \<and> M < S \<and> S - M \<le> 32506 \<and> (\<forall>k < unat ml. wb u (M + k) = wb u (S + k))"
   shows "lz_mid inp fl 1 ml u'" "apos u' = apos u + 1" "dstc u' = dstc u"
@@ -1649,6 +1960,66 @@ proof -
   then show ?thesis unfolding apos_def using assms by simp
 qed
 
+lemma lit_tail_correct:
+  fixes u :: lifted_globals
+  defines "S \<equiv> unat (strstart_'' u)" and "L \<equiv> unat (lookahead_'' u)" and "M \<equiv> unat (match_start_'' u)"
+  assumes m: "mem_inv inp u" and w: "win_inv inp off u" and tk: "tok_inv inp off bl u" and o: "out_inv bl u"
+    and ok: "ins_ok u J (S + 1) (epad u)" and ihs: "ins_h_'' u = hsh u S" and L1: "1 \<le> L"
+    and Lc: "262 \<le> L \<or> eofile_'' u \<noteq> 0" and ll: "unat (last_lit_'' u) < 32767" and fl: "fl = 0 \<or> fl = 1 \<or> fl = 2"
+    and m258: "unat ml \<le> 258" and m2: "unat ml < 2 \<longrightarrow> L < 2"
+    and mf: "3 \<le> unat ml \<longrightarrow> unat ml \<le> L \<and> 0 < M \<and> M < S \<and> S - M \<le> 32506 \<and> (\<forall>k < unat ml. wb u (M + k) = wb u (S + k))"
+    and ceu: "rsync_chunk_end_'' u = 0xFFFFFFFF"
+  shows "lz_lit_tail fl ml \<bullet> u \<lbrace>\<lambda>r t'. r = Result (fl, 1, ml) \<and> lz_mid inp fl 1 ml t' \<and> apos t' = apos u + 1 \<and>
+    dstc t' = dstc u \<and> lce 1 t'\<rbrace>"
+proof -
+  note LF = lit_fin[OF m w tk o ok[unfolded S_def] ihs[unfolded S_def] L1[unfolded L_def] Lc[unfolded L_def] ll fl m258
+      m2[unfolded L_def] mf[unfolded S_def L_def M_def]]
+  have v8: "\<forall>j < 65536. IS_VALID(8 word) u (window_'' u +\<^sub>p int j)"
+    using m unfolding mem_inv_def by blast
+  have SL: "S + L \<le> 65536" using w unfolding win_inv_def S_def L_def by blast
+  have b: "unat (strstart_'' u) + unat (1::32 word) \<le> 65536" using SL L1 unfolding S_def by simp
+  show ?thesis
+    unfolding lz_lit_tail_def
+    apply (rule runs_to_bind)
+    apply (rule runs_to_weaken[OF df_rs_roll_correct[OF v8 b]])
+    subgoal premises p for r t3
+    proof -
+      have r: "r = Result ()" and rr: "rr_upd S (S + 1) u t3" and rz: "rsync_'' u = 0 \<longrightarrow> t3 = u"
+        using p unfolding S_def by simp_all
+      define X2 where "X2 = lookahead_''_update (\<lambda>a. a - 1) (strstart_''_update (\<lambda>a. a + 1) u)"
+      define X3 where "X3 = lookahead_''_update (\<lambda>a. a - 1) (strstart_''_update (\<lambda>a. a + 1) t3)"
+      have rs: "rs_eq X2 X3"
+        unfolding X2_def X3_def by (rule rs_eq_fun[OF rr_rs[OF rr]]) simp
+      note F = rs_frame[OF rs]
+      have lm: "lz_mid inp fl 1 ml X3" using lz_mid_rs[OF rs LF(1)[folded X2_def]] .
+      have ap: "apos X3 = apos u + 1" using LF(2)[folded X2_def] unfolding apos_def F .
+      have ds: "dstc X3 = dstc u" using LF(3)[folded X2_def] unfolding F .
+      have s3: "unat (strstart_'' X3) = S + 1"
+      proof -
+        have "strstart_'' t3 = strstart_'' u" using rr_upd_frame(6)[OF rr] .
+        then show ?thesis unfolding X3_def S_def using SL L1 unfolding S_def L_def by (simp add: unat_inc32)
+      qed
+      have lc: "lce 1 X3"
+      proof -
+        have "rsync_chunk_end_'' X3 = rsync_chunk_end_'' t3" "rsync_'' X3 = rsync_'' u"
+          unfolding X3_def using rr_upd_frame(16)[OF rr] by simp_all
+        moreover have "rsync_chunk_end_'' t3 \<noteq> 0xFFFFFFFF \<Longrightarrow> rsync_'' u \<noteq> 0 \<and> unat (rsync_chunk_end_'' t3) = S"
+        proof -
+          assume a: "rsync_chunk_end_'' t3 \<noteq> 0xFFFFFFFF"
+          have "rsync_'' u \<noteq> 0" using rz a ceu by auto
+          moreover have "S \<le> unat (rsync_chunk_end_'' t3) \<and> unat (rsync_chunk_end_'' t3) < S + 1"
+            using rr_upd_cases(2)[OF rr ceu] a by simp
+          ultimately show "rsync_'' u \<noteq> 0 \<and> unat (rsync_chunk_end_'' t3) = S" by simp
+        qed
+        ultimately show ?thesis unfolding lce_def using s3 by auto
+      qed
+      show ?thesis
+        unfolding r apply simp apply runs_to_vcg
+        using lm ap ds lc unfolding X3_def by simp_all
+    qed
+    done
+qed
+
 lemma lit_end_correct:
   fixes u :: lifted_globals
   defines "S \<equiv> unat (strstart_'' u)" and "L \<equiv> unat (lookahead_'' u)" and "M \<equiv> unat (match_start_'' u)"
@@ -1658,81 +2029,124 @@ lemma lit_end_correct:
     and fl: "(fl = 0 \<or> fl = 1) \<and> (unat (last_lit_'' u) = 32767 \<longrightarrow> fl = 1) \<and> (fl = 1 \<longrightarrow> 4096 \<le> unat (last_lit_'' u))"
     and m258: "unat ml \<le> 258" and m2: "unat ml < 2 \<longrightarrow> L < 2"
     and mf: "3 \<le> unat ml \<longrightarrow> unat ml \<le> L \<and> 0 < M \<and> M < S \<and> S - M \<le> 32506 \<and> (\<forall>k < unat ml. wb u (M + k) = wb u (S + k))"
-  shows "lz_lit_end fl ml \<bullet> u \<lbrace>\<lambda>r t'. \<exists>fl'. r = Result (fl', 1, ml) \<and> lz_mid inp fl' 1 ml t' \<and> apos u < apos t' \<and> dstc t' = dstc u\<rbrace>"
+    and nl: "1 \<le> unat (last_lit_'' u)"
+    and ce: "rsync_chunk_end_'' u \<noteq> 0xFFFFFFFF \<Longrightarrow> rsync_'' u \<noteq> 0 \<and> unat (rsync_chunk_end_'' u) < S"
+  shows "lz_lit_end fl ml \<bullet> u \<lbrace>\<lambda>r t'. \<exists>fl'. r = Result (fl', 1, ml) \<and> lz_mid inp fl' 1 ml t' \<and> apos u < apos t' \<and>
+    dstc t' = dstc u \<and> lce 1 t'\<rbrace>"
 proof -
   have lt: "unat (last_lit_'' u) \<le> 32767"
     using tk unfolding tok_inv_def blk_st_def by blast
-  have Sb: "unat (strstart_'' u) < 65536"
-    using w L1 unfolding win_inv_def L_def by auto
   show ?thesis
-  proof (cases "fl = 1")
-    case True
-    have n4: "4096 \<le> unat (last_lit_'' u)" using fl True by simp
-    show ?thesis
-      unfolding lz_lit_end_def True
-      apply simp
-      apply (rule runs_to_bind)
-      apply (rule runs_to_weaken[OF tl_flush2[OF m w tk o ok[unfolded S_def] Sb n4]])
-      subgoal premises p for r t2
-      proof -
-        obtain b where r: "r = Result ()"
-          and q: "mem_inv inp t2" "win_inv inp off t2" "tok_inv inp off (bl @ [b]) t2" "out_inv (bl @ [b]) t2"
-            "ins_ok t2 J (S + 1) (epad t2)" "match_start_'' t2 = match_start_'' u" "\<forall>i < 65536. wb t2 i = wb u i"
-            "unat (last_lit_'' t2) = 0" "strstart_'' t2 = strstart_'' u" "lookahead_'' t2 = lookahead_'' u"
-            "eofile_'' t2 = eofile_'' u" "src_pos_'' t2 = src_pos_'' u" "ins_h_'' t2 = ins_h_'' u" "dstc t2 = dstc u"
-          using p unfolding S_def by blast
-        have S2: "S + 2 < 65536" using w Lc L1 unfolding win_inv_def S_def L_def by auto
-        have wa: "S + L \<le> 65536" using w unfolding win_inv_def S_def L_def by blast
-        have hh2: "hsh t2 S = hsh u S" unfolding hsh_def using q(7) S2 by simp
-        have ih2: "ins_h_'' t2 = hsh t2 (unat (strstart_'' t2))"
-          using q(9,13) ihs hh2 unfolding S_def by simp
-        have mf2: "3 \<le> unat ml \<longrightarrow> unat ml \<le> unat (lookahead_'' t2) \<and> 0 < unat (match_start_'' t2) \<and>
-            unat (match_start_'' t2) < unat (strstart_'' t2) \<and> unat (strstart_'' t2) - unat (match_start_'' t2) \<le> 32506 \<and>
-            (\<forall>k < unat ml. wb t2 (unat (match_start_'' t2) + k) = wb t2 (unat (strstart_'' t2) + k))"
-        proof
-          assume m3: "3 \<le> unat ml"
-          then have a: "unat ml \<le> L" "0 < M" "M < S" "S - M \<le> 32506" "\<forall>k < unat ml. wb u (M + k) = wb u (S + k)"
-            using mf by blast+
-          have "\<forall>k < unat ml. wb t2 (M + k) = wb t2 (S + k)"
-            using a q(7) wa by simp
-          then show "unat ml \<le> unat (lookahead_'' t2) \<and> 0 < unat (match_start_'' t2) \<and>
-            unat (match_start_'' t2) < unat (strstart_'' t2) \<and> unat (strstart_'' t2) - unat (match_start_'' t2) \<le> 32506 \<and>
-            (\<forall>k < unat ml. wb t2 (unat (match_start_'' t2) + k) = wb t2 (unat (strstart_'' t2) + k))"
-            using a q(6,9,10) unfolding M_def S_def L_def by simp
+    unfolding lz_lit_end_def
+    apply (rule runs_to_bind)
+    apply (rule runs_to_weaken[OF df_force_exact])
+    subgoal premises pf for rf u'
+    proof -
+      obtain fl3 where rf: "rf = Result fl3"
+        and c: "if rsync_'' u \<noteq> 0 \<and> rsync_chunk_end_'' u < ulg_of_u32 (strstart_'' u)
+          then fl3 = 2 \<and> u' = rsync_chunk_end_''_update (\<lambda>_. 0xFFFFFFFF) u else fl3 = fl \<and> u' = u"
+        using pf by blast
+      have rs: "rs_eq u u'"
+        using c rs_eq_ce[of u] rs_eq_refl[of u] by (simp split: if_splits)
+      have ceu: "rsync_chunk_end_'' u' = 0xFFFFFFFF"
+      proof (cases "rsync_'' u \<noteq> 0 \<and> rsync_chunk_end_'' u < ulg_of_u32 (strstart_'' u)")
+        case True then show ?thesis using c by simp
+      next
+        case False
+        have "rsync_chunk_end_'' u = 0xFFFFFFFF"
+        proof (rule ccontr)
+          assume a: "rsync_chunk_end_'' u \<noteq> 0xFFFFFFFF"
+          then have "rsync_'' u \<noteq> 0" "unat (rsync_chunk_end_'' u) < unat (strstart_'' u)"
+            using ce unfolding S_def by simp_all
+          then show False
+            using False by (simp add: word_less_nat_alt unat_ucast_ulg)
         qed
-        have ok2: "ins_ok t2 J (unat (strstart_'' t2) + 1) (epad t2)" using q(5,9) unfolding S_def by simp
-        have c1: "1 \<le> unat (lookahead_'' t2)" "262 \<le> unat (lookahead_'' t2) \<or> eofile_'' t2 \<noteq> 0"
-          "unat (last_lit_'' t2) < 32767" "(1::int) = 0 \<or> (1::int) = 1" "unat ml < 2 \<longrightarrow> unat (lookahead_'' t2) < 2"
-          using L1 Lc q(8,10,11) m2 unfolding L_def by simp_all
-        have F1: "lz_mid inp 1 1 ml (lookahead_''_update (\<lambda>a. a - 1) (strstart_''_update (\<lambda>a. a + 1) t2))"
-          by (rule lit_fin(1)[OF q(1-4) ok2 ih2 c1(1-4) m258 c1(5) mf2])
-        have ap2: "apos u < apos (lookahead_''_update (\<lambda>a. a - 1) (strstart_''_update (\<lambda>a. a + 1) t2))"
-        proof -
-          have "apos t2 < apos (lookahead_''_update (\<lambda>a. a - 1) (strstart_''_update (\<lambda>a. a + 1) t2))"
-            by (rule apos_adv) (use c1(1) q(2) in \<open>auto simp: win_inv_def\<close>)
-          moreover have "apos t2 = apos u" unfolding apos_def using q(10,12) by simp
-          ultimately show ?thesis by simp
-        qed
-        have ds2: "dstc (lookahead_''_update (\<lambda>a. a - 1) (strstart_''_update (\<lambda>a. a + 1) t2)) = dstc u"
-          using q(14) by simp
-        show ?thesis
-          unfolding r apply simp apply runs_to_vcg
-          by (simp_all add: F1 ap2 ds2 q(14)[unfolded prod.inject])
+        then show ?thesis using c False by simp
       qed
-      done
-  next
-    case False
-    then have f0: "fl = 0" using fl by simp
-    have ll: "unat (last_lit_'' u) < 32767" using fl False lt by auto
-    have fl0: "(0::int) = 0 \<or> (0::int) = 1" by simp
-    note LF = lit_fin[OF m w tk o ok[unfolded S_def] ihs[unfolded S_def] L1[unfolded L_def] Lc[unfolded L_def] ll fl0 m258
-        m2[unfolded L_def] mf[unfolded S_def L_def M_def]]
-    have ap: "apos u < apos (lookahead_''_update (\<lambda>a. a - 1) (strstart_''_update (\<lambda>a. a + 1) u))"
-      by (rule apos_adv) (use L1 w in \<open>auto simp: L_def win_inv_def\<close>)
-    show ?thesis
-      unfolding lz_lit_end_def f0 apply simp apply runs_to_vcg
-      by (simp_all add: LF(1,3) ap)
-  qed
+      have f3: "fl3 = fl \<or> (fl3 = 2 \<and> rsync_'' u \<noteq> 0)"
+        using c by (auto split: if_splits)
+      note F = rs_frame[OF rs]
+      note RP = rs_parts[OF rs m]
+      have m': "mem_inv inp u'" and w': "win_inv inp off u'" and tk': "tok_inv inp off bl u'" and o': "out_inv bl u'"
+        using RP w tk o by simp_all
+      have ok': "ins_ok u' J (unat (strstart_'' u') + 1) (epad u')" using ok unfolding F S_def .
+      have ihs': "ins_h_'' u' = hsh u' (unat (strstart_'' u'))" using ihs unfolding F S_def .
+      have L1': "1 \<le> unat (lookahead_'' u')" and Lc': "262 \<le> unat (lookahead_'' u') \<or> eofile_'' u' \<noteq> 0"
+        and m2': "unat ml < 2 \<longrightarrow> unat (lookahead_'' u') < 2"
+        using L1 Lc m2 unfolding F L_def by simp_all
+      have mf': "3 \<le> unat ml \<longrightarrow> unat ml \<le> unat (lookahead_'' u') \<and> 0 < unat (match_start_'' u') \<and>
+          unat (match_start_'' u') < unat (strstart_'' u') \<and> unat (strstart_'' u') - unat (match_start_'' u') \<le> 32506 \<and>
+          (\<forall>k < unat ml. wb u' (unat (match_start_'' u') + k) = wb u' (unat (strstart_'' u') + k))"
+        using mf unfolding F S_def L_def M_def .
+      have Sb: "unat (strstart_'' u') < 65536"
+        using w' L1' unfolding win_inv_def by auto
+      have apu: "apos u' = apos u" unfolding apos_def F ..
+      show ?thesis
+      proof (cases "fl3 = 0")
+        case True
+        have ll': "unat (last_lit_'' u') < 32767" using fl f3 True lt unfolding F by auto
+        have fl0: "(0::int) = 0 \<or> (0::int) = 1 \<or> (0::int) = 2" by simp
+        note LT = lit_tail_correct[OF m' w' tk' o' ok' ihs' L1' Lc' ll' fl0 m258 m2' mf' ceu]
+        show ?thesis
+          unfolding rf apply (simp add: True)
+          apply (rule runs_to_weaken[OF LT])
+          using apu F by auto
+      next
+        case False
+        have f: "fl3 = 1 \<or> fl3 = 2" using fl f3 False by auto
+        have n1: "1 \<le> unat (last_lit_'' u')" using nl unfolding F .
+        have n4: "rsync_'' u' = 0 \<longrightarrow> 4096 \<le> unat (last_lit_'' u') \<and> fl3 - 1 = 0"
+          using fl f3 False unfolding F by auto
+        show ?thesis
+          unfolding rf apply (simp add: False)
+          apply (rule runs_to_bind)
+          apply (rule runs_to_weaken[OF tl_flush2[OF m' w' tk' o' ok' Sb n1 f n4]])
+          subgoal premises p for r t2
+          proof -
+            obtain bs where r: "r = Result ()"
+              and q: "mem_inv inp t2" "win_inv inp off t2" "tok_inv inp off (bl @ bs) t2" "out_inv (bl @ bs) t2"
+                "ins_ok t2 J (unat (strstart_'' u') + 1) (epad t2)" "match_start_'' t2 = match_start_'' u'" "\<forall>i < 65536. wb t2 i = wb u' i"
+                "unat (last_lit_'' t2) = 0" "strstart_'' t2 = strstart_'' u'" "lookahead_'' t2 = lookahead_'' u'"
+                "eofile_'' t2 = eofile_'' u'" "src_pos_'' t2 = src_pos_'' u'" "ins_h_'' t2 = ins_h_'' u'" "dstc t2 = dstc u'"
+                "rsync_chunk_end_'' t2 = rsync_chunk_end_'' u'"
+              using p by blast
+            have S2: "unat (strstart_'' u') + 2 < 65536" using w' Lc' L1' unfolding win_inv_def by auto
+            have wa: "unat (strstart_'' u') + unat (lookahead_'' u') \<le> 65536" using w' unfolding win_inv_def by blast
+            have hh2: "hsh t2 (unat (strstart_'' u')) = hsh u' (unat (strstart_'' u'))" unfolding hsh_def using q(7) S2 by simp
+            have ih2: "ins_h_'' t2 = hsh t2 (unat (strstart_'' t2))"
+              using q(9,13) ihs' hh2 by simp
+            have mf2: "3 \<le> unat ml \<longrightarrow> unat ml \<le> unat (lookahead_'' t2) \<and> 0 < unat (match_start_'' t2) \<and>
+                unat (match_start_'' t2) < unat (strstart_'' t2) \<and> unat (strstart_'' t2) - unat (match_start_'' t2) \<le> 32506 \<and>
+                (\<forall>k < unat ml. wb t2 (unat (match_start_'' t2) + k) = wb t2 (unat (strstart_'' t2) + k))"
+            proof
+              assume m3: "3 \<le> unat ml"
+              then have a: "unat ml \<le> unat (lookahead_'' u')" "0 < unat (match_start_'' u')" "unat (match_start_'' u') < unat (strstart_'' u')"
+                "unat (strstart_'' u') - unat (match_start_'' u') \<le> 32506"
+                "\<forall>k < unat ml. wb u' (unat (match_start_'' u') + k) = wb u' (unat (strstart_'' u') + k)"
+                using mf' by blast+
+              have "\<forall>k < unat ml. wb t2 (unat (match_start_'' u') + k) = wb t2 (unat (strstart_'' u') + k)"
+                using a q(7) wa by simp
+              then show "unat ml \<le> unat (lookahead_'' t2) \<and> 0 < unat (match_start_'' t2) \<and>
+                unat (match_start_'' t2) < unat (strstart_'' t2) \<and> unat (strstart_'' t2) - unat (match_start_'' t2) \<le> 32506 \<and>
+                (\<forall>k < unat ml. wb t2 (unat (match_start_'' t2) + k) = wb t2 (unat (strstart_'' t2) + k))"
+                using a q(6,9,10) by simp
+            qed
+            have ok2: "ins_ok t2 J (unat (strstart_'' t2) + 1) (epad t2)" using q(5,9) by simp
+            have c1: "1 \<le> unat (lookahead_'' t2)" "262 \<le> unat (lookahead_'' t2) \<or> eofile_'' t2 \<noteq> 0"
+              "unat (last_lit_'' t2) < 32767" "fl3 = 0 \<or> fl3 = 1 \<or> fl3 = 2" "unat ml < 2 \<longrightarrow> unat (lookahead_'' t2) < 2"
+              using L1' Lc' q(8,10,11) m2' f by auto
+            have ce2: "rsync_chunk_end_'' t2 = 0xFFFFFFFF" using q(15) ceu by simp
+            note LT = lit_tail_correct[OF q(1-4) ok2 ih2 c1(1-4) m258 c1(5) mf2 ce2]
+            have apt: "apos t2 = apos u" unfolding apos_def using q(10,12) apu unfolding apos_def by simp
+            show ?thesis
+              unfolding r apply simp
+              apply (rule runs_to_weaken[OF LT])
+              using apt q(14) F by auto
+          qed
+          done
+      qed
+    qed
+    done
 qed
 
 lemma lit_correct:
@@ -1740,20 +2154,34 @@ lemma lit_correct:
   defines "S \<equiv> unat (strstart_'' t)" and "L \<equiv> unat (lookahead_'' t)" and "M \<equiv> unat (match_start_'' t)"
   assumes m: "mem_inv inp t" and w: "win_inv inp off t" and ok: "ins_ok t J (S + 1) (epad t)"
     and tk: "tok_invp (nat ma) inp off bl t" and o: "out_inv bl t" and ihs: "ins_h_'' t = hsh t S" and L1: "1 \<le> L"
-    and Lc: "262 \<le> L \<or> eofile_'' t \<noteq> 0" and ll: "unat (last_lit_'' t) < 32767" and fl: "fl = 0 \<or> fl = 1"
+    and Lc: "262 \<le> L \<or> eofile_'' t \<noteq> 0" and ll: "unat (last_lit_'' t) < 32767" and fl: "fl = 0 \<or> fl = 1 \<or> fl = 2"
     and ma: "ma = 0 \<or> ma = 1" and m258: "unat ml \<le> 258" and m2: "unat ml < 2 \<longrightarrow> L < 2"
     and mf: "3 \<le> unat ml \<longrightarrow> unat ml \<le> L \<and> 0 < M \<and> M < S \<and> S - M \<le> 32506 \<and> (\<forall>k < unat ml. wb t (M + k) = wb t (S + k))"
-  shows "lz_lit fl ma ml \<bullet> t \<lbrace>\<lambda>r t'. \<exists>fl'. r = Result (fl', 1, ml) \<and> lz_mid inp fl' 1 ml t' \<and> apos t < apos t' \<and> dstc t' = dstc t\<rbrace>"
+    and lc: "lce ma t"
+  shows "lz_lit fl ma ml \<bullet> t \<lbrace>\<lambda>r t'. \<exists>fl'. r = Result (fl', 1, ml) \<and> lz_mid inp fl' 1 ml t' \<and> apos t < apos t' \<and>
+    dstc t' = dstc t \<and> lce 1 t'\<rbrace>"
 proof (cases "ma = 0")
   case True
   have tk0: "tok_inv inp off bl t" using tk True by simp
-  note LF = lit_fin[OF m w tk0 o ok[unfolded S_def] ihs[unfolded S_def] L1[unfolded L_def] Lc[unfolded L_def] ll fl m258
-      m2[unfolded L_def] mf[unfolded S_def L_def M_def]]
-  have ap: "apos t < apos (lookahead_''_update (\<lambda>a. a - 1) (strstart_''_update (\<lambda>a. a + 1) t))"
-    by (rule apos_adv) (use L1 w in \<open>auto simp: L_def win_inv_def\<close>)
+  have ce0: "rsync_chunk_end_'' t = 0xFFFFFFFF" using lc True unfolding lce_def by simp
+  note LT = lit_tail_correct[OF m w tk0 o ok[unfolded S_def] ihs[unfolded S_def] L1[unfolded L_def] Lc[unfolded L_def] ll fl m258
+      m2[unfolded L_def] mf[unfolded S_def L_def M_def] ce0]
+  have nc: "\<not> (rsync_'' t \<noteq> 0 \<and> rsync_chunk_end_'' t < ulg_of_u32 (strstart_'' t))"
+  proof -
+    have "S + L \<le> 65536" using w unfolding win_inv_def S_def L_def by blast
+    then have "unat (ulg_of_u32 (strstart_'' t)) < 4294967295"
+      unfolding S_def by (simp add: unat_ucast_ulg)
+    then show ?thesis using ce0 by (simp add: word_less_nat_alt)
+  qed
+  have f0: "lz_force0 fl \<bullet> t \<lbrace>\<lambda>r t'. r = Result fl \<and> t' = t\<rbrace>"
+    unfolding lz_force0_def using nc by runs_to_vcg
   show ?thesis
-    unfolding True lz_lit0 apply runs_to_vcg
-    by (simp_all add: LF(1,3) ap)
+    unfolding True lz_lit0
+    apply (rule runs_to_bind)
+    apply (rule runs_to_weaken[OF f0])
+    apply clarsimp
+    apply (rule runs_to_weaken[OF LT])
+    by auto
 next
   case False
   then have ma1: "ma = 1" using ma by simp
@@ -1845,10 +2273,14 @@ next
           (\<forall>k < unat ml. wb ta (unat (match_start_'' ta) + k) = wb ta (unat (strstart_'' ta) + k))"
           using a TF(4,5,10) unfolding M_def S_def L_def by simp
       qed
+      have nla: "1 \<le> unat (last_lit_'' ta)"
+        using ct by (simp add: length_cur_toks[symmetric])
+      have cea: "rsync_chunk_end_'' ta \<noteq> 0xFFFFFFFF \<Longrightarrow> rsync_'' ta \<noteq> 0 \<and> unat (rsync_chunk_end_'' ta) < unat (strstart_'' ta)"
+        using lc ma1 tl_erase_ce[OF te] tl_erase_rs[OF te] TF(4) unfolding lce_def by auto
       show ?thesis
         unfolding r
         apply simp
-        apply (rule runs_to_weaken[OF lit_end_correct[OF EC(1,2) tka EC(4) oka iha La(1,2) flp' m258 La(3) mfa]])
+        apply (rule runs_to_weaken[OF lit_end_correct[OF EC(1,2) tka EC(4) oka iha La(1,2) flp' m258 La(3) mfa nla cea]])
         using TF(4,5,7) tl_sel(9,10)[OF te] unfolding apos_def by auto
     qed
     done
@@ -1871,7 +2303,7 @@ proof -
   have rd: "rd_ok inp t' = rd_ok inp t"
     using lz_erase_crc[OF lz] by (intro rd_ok_cong[OF f(4)]) simp_all
   show "win_inv inp off t'" using wi unfolding win_inv_def f w rd .
-  show "tok_invp p inp off bl t'" using tk LF(2)[OF bs] LF(3)[OF bs] unfolding tok_invp_def f by simp
+  show "tok_invp p inp off bl t'" using tk LF(2)[OF bs] LF(3)[OF bs] lz_erase_rs[OF lz] unfolding tok_invp_def f by simp
   show "out_inv bl t'" using o LF(4) LF(5) unfolding out_inv_def by simp
   show "last_lit_'' t' = last_lit_'' t" "prev_length_'' t' = prev_length_'' t" using LS by simp_all
   show "epad t' = epad t" unfolding epad_def f ..
@@ -1905,12 +2337,12 @@ definition lzA_post :: "byte list \<Rightarrow> int \<Rightarrow> int \<Rightarr
         tok_invp (nat ma) inp off bl t2 \<and> out_inv bl t2 \<and> (3 \<le> unat ml \<longrightarrow> (\<exists>D. pm_ok inp off D (unat ml) pm t2))) \<and>
      ins_h_'' t2 = hsh t2 (unat (strstart_'' t2)) \<and> 1 \<le> unat (lookahead_'' t2) \<and>
      (262 \<le> unat (lookahead_'' t2) \<or> eofile_'' t2 \<noteq> 0) \<and> unat (last_lit_'' t2) < 32767 \<and>
-     (fl = 0 \<or> fl = 1) \<and> (ma = 0 \<or> ma = 1) \<and> prev_length_'' t2 = ml \<and> 2 \<le> unat ml \<and> unat ml \<le> 258 \<and>
+     (fl = 0 \<or> fl = 1 \<or> fl = 2) \<and> (ma = 0 \<or> ma = 1) \<and> prev_length_'' t2 = ml \<and> 2 \<le> unat ml \<and> unat ml \<le> 258 \<and>
      (3 \<le> unat ml \<longrightarrow> ma = 1) \<and> unat ml2 \<le> 258 \<and> (unat ml2 < 2 \<longrightarrow> unat (lookahead_'' t2) < 2) \<and>
      (3 \<le> unat ml2 \<and> unat ml < unat ml2 \<longrightarrow> unat ml2 \<le> unat (lookahead_'' t2) \<and> 0 < unat (match_start_'' t2) \<and>
        unat (match_start_'' t2) < unat (strstart_'' t2) \<and> unat (strstart_'' t2) - unat (match_start_'' t2) \<le> 32506 \<and>
        (\<forall>k < unat ml2. wb t2 (unat (match_start_'' t2) + k) = wb t2 (unat (strstart_'' t2) + k))) \<and>
-     apos t2 = apos t \<and> dstc t2 = dstc t"
+     apos t2 = apos t \<and> dstc t2 = dstc t \<and> lce ma t2"
 
 lemma lzA_correct:
   fixes t :: lifted_globals
@@ -1921,8 +2353,8 @@ proof -
   obtain off bl I where d: "dfi0p (nat ma) inp off bl I t"
     and pmo: "3 \<le> unat ml \<longrightarrow> (\<exists>D. pm_ok inp off D (unat ml) (match_start_'' t) t)"
     and ihs: "ih t" and Lc: "262 \<le> unat (lookahead_'' t) \<or> eofile_'' t \<noteq> 0" and ll: "unat (last_lit_'' t) < 32767"
-    and fl: "fl = 0 \<or> fl = 1" and ma: "ma = 0 \<or> ma = 1" and m258: "unat ml \<le> 258"
-    and mL0: "unat ml < 2 \<longrightarrow> lookahead_'' t = 0" and m3: "3 \<le> unat ml \<longrightarrow> ma = 1"
+    and fl: "fl = 0 \<or> fl = 1 \<or> fl = 2" and ma: "ma = 0 \<or> ma = 1" and m258: "unat ml \<le> 258"
+    and mL0: "unat ml < 2 \<longrightarrow> lookahead_'' t = 0" and m3: "3 \<le> unat ml \<longrightarrow> ma = 1" and lc: "lce ma t"
     using li unfolding lz_inv_def by blast
   have L1: "1 \<le> unat (lookahead_'' t)" using L0 by (simp add: Suc_le_eq unat_gt_0)
   have m2: "2 \<le> unat ml" using mL0 L0 by linarith
@@ -1954,7 +2386,7 @@ proof -
         "\<forall>i < 65536. pv t1 i = (if i = 32768 + unat H then S else if i = S mod 32768 then pv t (32768 + unat H) else pv t i)"
         "lz_erase t1 = lz_erase t" "wb t1 = wb t" "strstart_'' t1 = strstart_'' t" "lookahead_'' t1 = lookahead_'' t"
         "eofile_'' t1 = eofile_'' t" "block_start_'' t1 = block_start_'' t" "src_pos_'' t1 = src_pos_'' t"
-        "match_start_'' t1 = match_start_'' t"
+        "match_start_'' t1 = match_start_'' t" "rsync_chunk_end_'' t1 = rsync_chunk_end_'' t"
         using ip unfolding ins_post_def Let_def S_def[symmetric] H_def by blast+
       have S16: "S < 65536" using S2 unfolding S_def by (timed2 30 \<open>simp\<close>)
       have ok1: "ins_ok t1 (insert S I) (S + 1) (epad t)"
@@ -2038,9 +2470,15 @@ proof -
           have L2: "1 \<le> unat (lookahead_'' t2)" "262 \<le> unat (lookahead_'' t2) \<or> eofile_'' t2 \<noteq> 0"
             using L1 Lc f2(2,3) unfolding tp_def by simp_all
           have ll2: "unat (last_lit_'' t2) < 32767" using LP(5) ll unfolding tp_def by simp
+          have lc2: "lce ma t2"
+          proof -
+            have "rsync_chunk_end_'' t2 = rsync_chunk_end_'' t" "strstart_'' t2 = strstart_'' t" "rsync_'' t2 = rsync_'' t"
+              unfolding t2 t1'_def using q(6,12) lz_erase_rs[OF q(4)] by simp_all
+            then show ?thesis using lc unfolding lce_def by simp
+          qed
           have "lzA_post inp fl ma ml (match_start_'' t1) ml2 t t2"
             unfolding lzA_post_def
-            using LP(1-4) ok2 pm2 ih2 L2 ll2 fl ma plt2 m2 m258 m3 mo2 ap2 ds2 by blast
+            using LP(1-4) ok2 pm2 ih2 L2 ll2 fl ma plt2 m2 m258 m3 mo2 ap2 ds2 lc2 by blast
           then show ?thesis using r2 by (timed2 30 \<open>simp\<close>)
         qed
         done
@@ -2052,13 +2490,13 @@ subsection \<open>The loop body\<close>
 
 lemma lz_fill_correct:
   fixes t :: lifted_globals
-  assumes mi: "lz_mid inp fl ma ml t"
+  assumes mi: "lz_mid inp fl ma ml t" and lc: "lce ma t"
   shows "lz_fill \<bullet> t \<lbrace>\<lambda>r t'. r = Result () \<and> lz_inv inp fl ma ml t' \<and> apos t' = apos t \<and> dstc t' = dstc t\<rbrace>"
 proof -
   obtain off bl J where d: "dfi0p (nat ma) inp off bl J t"
     and pmo: "3 \<le> unat ml \<longrightarrow> (\<exists>D. pm_ok inp off D (unat ml) (match_start_'' t) t)"
     and ihs: "ih t" and l2: "2 \<le> unat (lookahead_'' t) \<or> eofile_'' t \<noteq> 0" and ll: "unat (last_lit_'' t) < 32767"
-    and rest: "fl = 0 \<or> fl = 1" "ma = 0 \<or> ma = 1" "unat ml \<le> 258" "3 \<le> unat ml \<longrightarrow> ma = 1"
+    and rest: "fl = 0 \<or> fl = 1 \<or> fl = 2" "ma = 0 \<or> ma = 1" "unat ml \<le> 258" "3 \<le> unat ml \<longrightarrow> ma = 1"
     and mL0: "unat ml < 2 \<longrightarrow> lookahead_'' t = 0"
     using mi unfolding lz_mid_def by blast
   have c: "True \<longrightarrow> (2 \<le> unat (lookahead_'' t) \<or> eofile_'' t \<noteq> 0) \<and> ih t" using l2 ihs by simp
@@ -2073,7 +2511,8 @@ proof -
         and lg: "unat (lookahead_'' t) \<le> unat (lookahead_'' t')" and es: "eofile_'' t \<noteq> 0 \<longrightarrow> t' = t"
         and ll': "last_lit_'' t' = last_lit_'' t" and ds: "dstc t' = dstc t"
         and msq: "strstart_'' t' - match_start_'' t' = strstart_'' t - match_start_'' t"
-        using p by simp_all
+        and lc': "lce ma t'"
+        using p lc by simp_all
       have pm': "3 \<le> unat ml \<longrightarrow> (\<exists>D. pm_ok inp off' D (unat ml) (match_start_'' t') t')"
       proof
         assume m3: "3 \<le> unat ml"
@@ -2095,7 +2534,7 @@ proof -
       have mL0': "unat ml < 2 \<longrightarrow> lookahead_'' t' = 0"
         using mL0 l2 es by auto
       have "lz_inv inp fl ma ml t'"
-        unfolding lz_inv_def using d' pm' ih' Lc ll ll' rest mL0' by auto
+        unfolding lz_inv_def using d' pm' ih' Lc ll ll' rest mL0' lc' by auto
       moreover have "apos t' = apos t"
         using dfi0p_apos(1)[OF d] dfi0p_apos(1)[OF d'] ab by simp
       ultimately show ?thesis using r ds by simp
@@ -2128,27 +2567,28 @@ proof -
         using ap unfolding lzA_post_def by blast
       have ihs: "ins_h_'' t2 = hsh t2 (unat (strstart_'' t2))" and L1: "1 \<le> unat (lookahead_'' t2)"
         and Lc: "262 \<le> unat (lookahead_'' t2) \<or> eofile_'' t2 \<noteq> 0" and ll: "unat (last_lit_'' t2) < 32767"
-        and fl: "fl = 0 \<or> fl = 1" and ma: "ma = 0 \<or> ma = 1" and pl: "prev_length_'' t2 = ml"
+        and fl: "fl = 0 \<or> fl = 1 \<or> fl = 2" and ma: "ma = 0 \<or> ma = 1" and pl: "prev_length_'' t2 = ml"
         and m2: "2 \<le> unat ml" and m258: "unat ml \<le> 258" and m3: "3 \<le> unat ml \<longrightarrow> ma = 1"
         and n258: "unat ml2 \<le> 258" and n2: "unat ml2 < 2 \<longrightarrow> unat (lookahead_'' t2) < 2"
         and nf: "3 \<le> unat ml2 \<and> unat ml < unat ml2 \<longrightarrow> unat ml2 \<le> unat (lookahead_'' t2) \<and> 0 < unat (match_start_'' t2) \<and>
           unat (match_start_'' t2) < unat (strstart_'' t2) \<and> unat (strstart_'' t2) - unat (match_start_'' t2) \<le> 32506 \<and>
           (\<forall>k < unat ml2. wb t2 (unat (match_start_'' t2) + k) = wb t2 (unat (strstart_'' t2) + k))"
-        and ap2: "apos t2 = apos t" and ds2: "dstc t2 = dstc t"
+        and ap2: "apos t2 = apos t" and ds2: "dstc t2 = dstc t" and lc2: "lce ma t2"
         using ap unfolding lzA_post_def by blast+
-      have Q: "\<And>v t3. (\<exists>fl' ma'. v = (fl', ma', snd (snd v)) \<and> lz_mid inp fl' ma' (snd (snd v)) t3) \<Longrightarrow>
+      have Q: "\<And>v t3. (\<exists>fl' ma'. v = (fl', ma', snd (snd v)) \<and> lz_mid inp fl' ma' (snd (snd v)) t3 \<and> lce ma' t3) \<Longrightarrow>
           apos t2 < apos t3 \<Longrightarrow> dstc t3 = dstc t2 \<Longrightarrow>
           (do { lz_fill; return v } \<bullet> t3 \<lbrace>\<lambda>r t'. \<forall>v'. r = Result v' \<longrightarrow> lz_inv inp (fst v') (fst (snd v')) (snd (snd v')) t' \<and>
             length inp - apos t' < length inp - apos t \<and> dstc t' = dstc t\<rbrace>)"
       proof -
         fix v t3
-        assume a: "\<exists>fl' ma'. v = (fl', ma', snd (snd v)) \<and> lz_mid inp fl' ma' (snd (snd v)) t3"
+        assume a: "\<exists>fl' ma'. v = (fl', ma', snd (snd v)) \<and> lz_mid inp fl' ma' (snd (snd v)) t3 \<and> lce ma' t3"
           and b: "apos t2 < apos t3" and c: "dstc t3 = dstc t2"
-        obtain fl' ma' where v: "v = (fl', ma', snd (snd v))" and mi: "lz_mid inp fl' ma' (snd (snd v)) t3" using a by blast
+        obtain fl' ma' where v: "v = (fl', ma', snd (snd v))" and mi: "lz_mid inp fl' ma' (snd (snd v)) t3"
+          and lc3: "lce ma' t3" using a by blast
         show "(do { lz_fill; return v } \<bullet> t3 \<lbrace>\<lambda>r t'. \<forall>v'. r = Result v' \<longrightarrow> lz_inv inp (fst v') (fst (snd v')) (snd (snd v')) t' \<and>
             length inp - apos t' < length inp - apos t \<and> dstc t' = dstc t\<rbrace>)"
           apply (rule runs_to_bind)
-          apply (rule runs_to_weaken[OF lz_fill_correct[OF mi]])
+          apply (rule runs_to_weaken[OF lz_fill_correct[OF mi lc3]])
           subgoal premises q for r4 t4
           proof -
             have r4: "r4 = Result ()" and li4: "lz_inv inp fl' ma' (snd (snd v)) t4" and a4: "apos t4 = apos t3"
@@ -2179,16 +2619,17 @@ proof -
           have p3': "3 \<le> unat ml" using p3 pl by simp
           obtain D where pd: "pm_ok inp off D (unat (prev_length_'' t2)) pm t2" using pmo p3' pl by auto
           have tk1: "tok_invp 1 inp off bl t2" using tk m3 p3' by simp
+          have lc1: "lce 1 t2" using lc2 m3 p3' by simp
           show ?thesis
-            apply (rule runs_to_weaken[OF emit_correct[OF m w ok tk1 o ihs L1 Lc ll p3 _ pd]])
+            apply (rule runs_to_weaken[OF emit_correct[OF m w ok tk1 o ihs L1 Lc ll p3 _ pd lc1]])
             subgoal using m258 pl by simp
             subgoal premises e for r3 t3
             proof -
               obtain fl' where r3: "r3 = Result (fl', 0, 2)" and mi: "lz_mid inp fl' 0 2 t3" and a3: "apos t2 < apos t3"
-                and d3: "dstc t3 = dstc t2" using e by blast
+                and d3: "dstc t3 = dstc t2" and lc3: "lce 0 t3" using e by blast
               have "\<exists>fl'' ma'. (fl', 0::int, 2::32 word) = (fl'', ma', snd (snd (fl', 0::int, 2::32 word))) \<and>
-                  lz_mid inp fl'' ma' (snd (snd (fl', 0::int, 2::32 word))) t3"
-                using mi by simp
+                  lz_mid inp fl'' ma' (snd (snd (fl', 0::int, 2::32 word))) t3 \<and> lce ma' t3"
+                using mi lc3 by simp
               note QQ = Q[OF this a3 d3]
               show ?thesis unfolding r3 using QQ by simp
             qed
@@ -2216,14 +2657,14 @@ proof -
               using nf n3 by blast
           qed
           show ?thesis
-            apply (rule runs_to_weaken[OF lit_correct[OF m w ok tk o ihs L1 Lc ll fl ma n258 n2 mf]])
+            apply (rule runs_to_weaken[OF lit_correct[OF m w ok tk o ihs L1 Lc ll fl ma n258 n2 mf lc2]])
             subgoal premises e for r3 t3
             proof -
               obtain fl' where r3: "r3 = Result (fl', 1, ml2)" and mi: "lz_mid inp fl' 1 ml2 t3" and a3: "apos t2 < apos t3"
-                and d3: "dstc t3 = dstc t2" using e by blast
+                and d3: "dstc t3 = dstc t2" and lc3: "lce 1 t3" using e by blast
               have "\<exists>fl'' ma'. (fl', 1::int, ml2) = (fl'', ma', snd (snd (fl', 1::int, ml2))) \<and>
-                  lz_mid inp fl'' ma' (snd (snd (fl', 1::int, ml2))) t3"
-                using mi by simp
+                  lz_mid inp fl'' ma' (snd (snd (fl', 1::int, ml2))) t3 \<and> lce ma' t3"
+                using mi lc3 by simp
               note QQ = Q[OF this a3 d3]
               show ?thesis unfolding r3 using QQ by simp
             qed
@@ -2272,7 +2713,7 @@ lemma lz_final_correct:
 proof -
   obtain off bl I where d: "dfi0p (nat ma) inp off bl I t"
     and Lc: "262 \<le> unat (lookahead_'' t) \<or> eofile_'' t \<noteq> 0" and ll: "unat (last_lit_'' t) < 32767"
-    and fl: "fl = 0 \<or> fl = 1" and ma: "ma = 0 \<or> ma = 1"
+    and fl: "fl = 0 \<or> fl = 1 \<or> fl = 2" and ma: "ma = 0 \<or> ma = 1"
     using li unfolding lz_inv_def by blast
   have e: "eofile_'' t \<noteq> 0" using Lc L0 by simp
   show ?thesis
@@ -2356,11 +2797,11 @@ subsection \<open>Correctness\<close>
 theorem deflate_lazy_correct:
   fixes t :: lifted_globals
   assumes d: "dfi0 inp off bl J t" and ihs: "ih t" and Lc: "262 \<le> unat (lookahead_'' t) \<or> eofile_'' t \<noteq> 0"
-    and ll: "unat (last_lit_'' t) < 32767"
+    and ll: "unat (last_lit_'' t) < 32767" and ce0: "rsync_chunk_end_'' t = 0xFFFFFFFF"
   shows "deflate_lazy \<bullet> t \<lbrace>\<lambda>r t'. (\<exists>x. r = Result x) \<and> df_res inp t' \<and> dstc t' = dstc t\<rbrace>"
 proof -
   have li: "lz_inv inp 0 0 2 t"
-    unfolding lz_inv_def using d ihs Lc ll by (auto intro!: exI[of _ off])
+    unfolding lz_inv_def lce_def using d ihs Lc ll ce0 by (auto intro!: exI[of _ off])
   show ?thesis
     unfolding deflate_lazy_def
     apply (rule runs_to_bind)

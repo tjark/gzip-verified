@@ -1,5 +1,5 @@
 theory Zip_Fill_Window
-  imports Zip_Ct_Tally
+  imports Zip_Rsync
 begin
 
 section \<open>The LZ77 part: \<open>read_buf\<close>, \<open>fill_window\<close>, \<open>lm_init\<close>, \<open>longest_match\<close>\<close>
@@ -248,8 +248,29 @@ qed
 
 subsection \<open>\<open>fill_window\<close>\<close>
 
+definition ce_slide :: "ulg \<Rightarrow> ulg" where
+  "ce_slide a = (if a \<noteq> 0xFFFFFFFF then a - 0x8000 else a)"
+
+lemma ce_upd_const: "rsync_chunk_end_''_update f s = rsync_chunk_end_''_update (\<lambda>_. f (rsync_chunk_end_'' s)) s"
+  by (cases s) simp
+
+lemma ce_upd_id: "rsync_chunk_end_'' s = c \<Longrightarrow> rsync_chunk_end_''_update (\<lambda>_. c) s = s"
+  by (cases s) auto
+
+lemma ce_slide_upd: "rsync_chunk_end_''_update ce_slide s =
+  (if rsync_chunk_end_'' s \<noteq> 0xFFFFFFFF then rsync_chunk_end_''_update (\<lambda>a. a - 0x8000) s else s)"
+  apply (cases "rsync_chunk_end_'' s = 0xFFFFFFFF")
+   apply (subst ce_upd_const, simp add: ce_slide_def ce_upd_id)
+  apply (subst (1 2) ce_upd_const, simp add: ce_slide_def)
+  done
+
+lemma ce_cond:
+  "condition (\<lambda>s. rsync_chunk_end_'' s \<noteq> 0xFFFFFFFF) (modify (rsync_chunk_end_''_update (\<lambda>a. a - 0x8000))) skip =
+   modify (rsync_chunk_end_''_update ce_slide)"
+  by (rule spec_monad_eqI) (auto simp: runs_to_iff ce_slide_upd)
+
 definition fw_slide :: "32 word \<Rightarrow> (32 word, lifted_globals) res_monad" where
-  "fw_slide mr = condition (\<lambda>s::lifted_globals. (0xFEFA::32 word) \<le> strstart_'' s) (do { n::32 word \<leftarrow> whileLoop (\<lambda>(n::32 word) s::lifted_globals. n < (0x8000::32 word)) (\<lambda>n::32 word. do { guard (\<lambda>s::lifted_globals. IS_VALID(8 word) s (window_'' s +\<^sub>p uint n)); guard (\<lambda>s::lifted_globals. IS_VALID(8 word) s (window_'' s +\<^sub>p uint (n + (0x8000::32 word)))); modify (\<lambda>s::lifted_globals. heap_w8_update (\<lambda>a::8 word ptr \<Rightarrow> 8 word. a(window_'' s +\<^sub>p uint n := a (window_'' s +\<^sub>p uint (n + (0x8000::32 word))))) s); return (n + 1) }) 0; modify (match_start_''_update (\<lambda>a::32 word. a - (0x8000::32 word))); modify (strstart_''_update (\<lambda>a::32 word. a - (0x8000::32 word))); guard (\<lambda>s::lifted_globals. 0 \<le> slide_lo + sint (block_start_'' s)); guard (\<lambda>s::lifted_globals. sint (block_start_'' s) \<le> slide_hi); modify (block_start_''_update (\<lambda>a::addr_bitsize signed word. a - 0x8000)); n::32 word \<leftarrow> whileLoop (\<lambda>(n::32 word) s::lifted_globals. n < (0x8000::32 word)) (\<lambda>n::32 word. do { guard (\<lambda>s::lifted_globals. IS_VALID(16 word) s (prev_'' s +\<^sub>p uint ((0x8000::32 word) + n))); m::32 word \<leftarrow> gets (\<lambda>s::lifted_globals. UCAST(16 \<rightarrow> 32) (heap_w16 s (prev_'' s +\<^sub>p uint ((0x8000::32 word) + n)))); modify (\<lambda>s::lifted_globals. heap_w16_update (\<lambda>h::16 word ptr \<Rightarrow> 16 word. h(prev_'' s +\<^sub>p uint ((0x8000::32 word) + n) := if (0x8000::32 word) \<le> m then UCAST(32 \<rightarrow> 16) (m - (0x8000::32 word)) else UCAST(32 \<rightarrow> 16) 0)) s); return (n + 1) }) 0; n::32 word \<leftarrow> whileLoop (\<lambda>(n::32 word) s::lifted_globals. n < (0x8000::32 word)) (\<lambda>n::32 word. do { guard (\<lambda>s::lifted_globals. IS_VALID(16 word) s (prev_'' s +\<^sub>p uint n)); m::32 word \<leftarrow> gets (\<lambda>s::lifted_globals. UCAST(16 \<rightarrow> 32) (heap_w16 s (prev_'' s +\<^sub>p uint n))); modify (\<lambda>s::lifted_globals. heap_w16_update (\<lambda>h::16 word ptr \<Rightarrow> 16 word. h(prev_'' s +\<^sub>p uint n := if (0x8000::32 word) \<le> m then UCAST(32 \<rightarrow> 16) (m - (0x8000::32 word)) else UCAST(32 \<rightarrow> 16) 0)) s); return (n + 1) }) 0; return (mr + (0x8000::32 word)) }) (return mr)"
+  "fw_slide mr = condition (\<lambda>s::lifted_globals. (0xFEFA::32 word) \<le> strstart_'' s) (do { n::32 word \<leftarrow> whileLoop (\<lambda>(n::32 word) s::lifted_globals. n < (0x8000::32 word)) (\<lambda>n::32 word. do { guard (\<lambda>s::lifted_globals. IS_VALID(8 word) s (window_'' s +\<^sub>p uint n)); guard (\<lambda>s::lifted_globals. IS_VALID(8 word) s (window_'' s +\<^sub>p uint (n + (0x8000::32 word)))); modify (\<lambda>s::lifted_globals. heap_w8_update (\<lambda>a::8 word ptr \<Rightarrow> 8 word. a(window_'' s +\<^sub>p uint n := a (window_'' s +\<^sub>p uint (n + (0x8000::32 word))))) s); return (n + 1) }) 0; modify (match_start_''_update (\<lambda>a::32 word. a - (0x8000::32 word))); modify (strstart_''_update (\<lambda>a::32 word. a - (0x8000::32 word))); modify (rsync_chunk_end_''_update ce_slide); guard (\<lambda>s::lifted_globals. 0 \<le> slide_lo + sint (block_start_'' s)); guard (\<lambda>s::lifted_globals. sint (block_start_'' s) \<le> slide_hi); modify (block_start_''_update (\<lambda>a::addr_bitsize signed word. a - 0x8000)); n::32 word \<leftarrow> whileLoop (\<lambda>(n::32 word) s::lifted_globals. n < (0x8000::32 word)) (\<lambda>n::32 word. do { guard (\<lambda>s::lifted_globals. IS_VALID(16 word) s (prev_'' s +\<^sub>p uint ((0x8000::32 word) + n))); m::32 word \<leftarrow> gets (\<lambda>s::lifted_globals. UCAST(16 \<rightarrow> 32) (heap_w16 s (prev_'' s +\<^sub>p uint ((0x8000::32 word) + n)))); modify (\<lambda>s::lifted_globals. heap_w16_update (\<lambda>h::16 word ptr \<Rightarrow> 16 word. h(prev_'' s +\<^sub>p uint ((0x8000::32 word) + n) := if (0x8000::32 word) \<le> m then UCAST(32 \<rightarrow> 16) (m - (0x8000::32 word)) else UCAST(32 \<rightarrow> 16) 0)) s); return (n + 1) }) 0; n::32 word \<leftarrow> whileLoop (\<lambda>(n::32 word) s::lifted_globals. n < (0x8000::32 word)) (\<lambda>n::32 word. do { guard (\<lambda>s::lifted_globals. IS_VALID(16 word) s (prev_'' s +\<^sub>p uint n)); m::32 word \<leftarrow> gets (\<lambda>s::lifted_globals. UCAST(16 \<rightarrow> 32) (heap_w16 s (prev_'' s +\<^sub>p uint n))); modify (\<lambda>s::lifted_globals. heap_w16_update (\<lambda>h::16 word ptr \<Rightarrow> 16 word. h(prev_'' s +\<^sub>p uint n := if (0x8000::32 word) \<le> m then UCAST(32 \<rightarrow> 16) (m - (0x8000::32 word)) else UCAST(32 \<rightarrow> 16) 0)) s); return (n + 1) }) 0; return (mr + (0x8000::32 word)) }) (return mr)"
 
 definition fw_read :: "32 word \<Rightarrow> (unit, lifted_globals) res_monad" where
   "fw_read mr = condition (\<lambda>s::lifted_globals. eofile_'' s = 0) (do { w::32 word \<leftarrow> gets (\<lambda>s::lifted_globals. strstart_'' s + lookahead_'' s); n::32 word \<leftarrow> read_buf' w mr; condition (\<lambda>s::lifted_globals. n = 0 \<or> n = - 1) (do { modify (eofile_''_update (\<lambda>old::32 signed word. 1)); guard (\<lambda>s::lifted_globals. IS_VALID(8 word) s (window_'' s +\<^sub>p uint (strstart_'' s + lookahead_'' s))); modify (\<lambda>s::lifted_globals. heap_w8_update (\<lambda>h::8 word ptr \<Rightarrow> 8 word. h(window_'' s +\<^sub>p uint (strstart_'' s + lookahead_'' s) := 0)) s); guard (\<lambda>s::lifted_globals. IS_VALID(8 word) s (window_'' s +\<^sub>p uint (strstart_'' s + lookahead_'' s + 1))); modify (\<lambda>s::lifted_globals. heap_w8_update (\<lambda>h::8 word ptr \<Rightarrow> 8 word. h(window_'' s +\<^sub>p uint (strstart_'' s + lookahead_'' s + 1) := 0)) s) }) (modify (lookahead_''_update (\<lambda>a::32 word. a + n))) }) skip"
@@ -270,7 +291,7 @@ lemma fill_window'_split: "fill_window' = do {
   more::32 word \<leftarrow> condition (\<lambda>s::lifted_globals. more = - 1) (return (0xFFFFFFFE::32 word)) (fw_slide more);
   fw_read more
 }"
-  unfolding fill_window'_def fw_slide_def fw_read_def window_size_def w2_unroll
+  unfolding fill_window'_def fw_slide_def fw_read_def window_size_def w2_unroll ce_cond
   by (simp add: bind_assoc)
 
 definition slide16 :: "16 word \<Rightarrow> 16 word" where
@@ -485,8 +506,8 @@ proof -
 qed
 
 definition slid :: "lifted_globals \<Rightarrow> lifted_globals \<Rightarrow> bool" where
-  "slid s t \<longleftrightarrow> (\<exists>h8 h16. t = (block_start_''_update (\<lambda>a. a - 0x8000) (strstart_''_update (\<lambda>a. a - 0x8000)
-      (match_start_''_update (\<lambda>a. a - 0x8000) (s\<lparr>heap_w8 := h8\<rparr>))))\<lparr>heap_w16 := h16\<rparr> \<and>
+  "slid s t \<longleftrightarrow> (\<exists>h8 h16. t = (block_start_''_update (\<lambda>a. a - 0x8000) (rsync_chunk_end_''_update ce_slide (strstart_''_update (\<lambda>a. a - 0x8000)
+      (match_start_''_update (\<lambda>a. a - 0x8000) (s\<lparr>heap_w8 := h8\<rparr>)))))\<lparr>heap_w16 := h16\<rparr> \<and>
      (\<forall>i < 32768. h8 (window_'' s +\<^sub>p int i) = heap_w8 s (window_'' s +\<^sub>p int (i + 32768))) \<and>
      (\<forall>p. (\<forall>i < 32768. p \<noteq> window_'' s +\<^sub>p int i) \<longrightarrow> h8 p = heap_w8 s p) \<and>
      (\<forall>i < 65536. h16 (prev_'' s +\<^sub>p int i) = slide16 (heap_w16 s (prev_'' s +\<^sub>p int i))) \<and>
@@ -509,8 +530,8 @@ lemma fw_slide_correct:
       and fr: "\<forall>p. (\<forall>i < 32768. p \<noteq> window_'' s +\<^sub>p int i) \<longrightarrow> h8 p = heap_w8 s p"
       and c: "0xFEFA \<le> strstart_'' s"
       using p by (timed 30 \<open>simp_all\<close>)
-    define u1 where "u1 = block_start_''_update (\<lambda>a. a - 0x8000) (strstart_''_update (\<lambda>a. a - 0x8000)
-      (match_start_''_update (\<lambda>a. a - 0x8000) (s\<lparr>heap_w8 := h8\<rparr>)))"
+    define u1 where "u1 = block_start_''_update (\<lambda>a. a - 0x8000) (rsync_chunk_end_''_update ce_slide (strstart_''_update (\<lambda>a. a - 0x8000)
+      (match_start_''_update (\<lambda>a. a - 0x8000) (s\<lparr>heap_w8 := h8\<rparr>))))"
     have v1: "\<forall>j < 65536. IS_VALID(16 word) u1 (prev_'' u1 +\<^sub>p int j)"
       using v16 unfolding u1_def by simp
     have bb2: "(32768::nat) + 32768 \<le> 65536"
@@ -618,8 +639,8 @@ lemma fw_slide_correct:
               ultimately show "h3 p = heap_w16 s p"
                 by simp
             qed
-            have teq: "t3 = (block_start_''_update (\<lambda>a. a - 0x8000) (strstart_''_update (\<lambda>a. a - 0x8000)
-                (match_start_''_update (\<lambda>a. a - 0x8000) (s\<lparr>heap_w8 := h8\<rparr>))))\<lparr>heap_w16 := h3\<rparr>"
+            have teq: "t3 = (block_start_''_update (\<lambda>a. a - 0x8000) (rsync_chunk_end_''_update ce_slide (strstart_''_update (\<lambda>a. a - 0x8000)
+                (match_start_''_update (\<lambda>a. a - 0x8000) (s\<lparr>heap_w8 := h8\<rparr>)))))\<lparr>heap_w16 := h3\<rparr>"
               unfolding t3 u2_def u1_def by (timed 30 \<open>simp\<close>)
             have "slid s t3"
               unfolding slid_def
@@ -636,10 +657,11 @@ lemma fw_slide_correct:
 definition fr_erase :: "lifted_globals \<Rightarrow> lifted_globals" where
   "fr_erase y = y\<lparr>heap_w8 := (\<lambda>_. 0), src_pos_'' := 0, lookahead_'' := 0, eofile_'' := 0,
      max_lazy_match_'' := 0, good_match_'' := 0, nice_match_'' := 0, max_chain_length_'' := 0,
-     crc_'' := 0, bytes_in_'' := 0\<rparr>"
+     crc_'' := 0, bytes_in_'' := 0, rsync_sum_'' := 0, rsync_chunk_end_'' := 0\<rparr>"
 
 definition fr_post :: "byte list \<Rightarrow> 32 word \<Rightarrow> lifted_globals \<Rightarrow> lifted_globals \<Rightarrow> bool" where
   "fr_post inp mr s t \<longleftrightarrow> fr_erase t = fr_erase s \<and> rd_ok inp t \<and>
+     rsync_chunk_end_'' t = rsync_chunk_end_'' s \<and> rsync_'' t = rsync_'' s \<and>
      (eofile_'' s \<noteq> 0 \<longrightarrow> t = s) \<and>
      (eofile_'' s = 0 \<longrightarrow> (let k = min (unat mr) (length inp - unat (src_pos_'' s));
         b = unat (strstart_'' s) + unat (lookahead_'' s); wl = (if k = 0 then 2 else k) in
@@ -862,8 +884,8 @@ proof -
     qed
     have src': "bytes_at u (src_'' u) inp"
     proof -
-      obtain h8 h16 where ueq: "u = (block_start_''_update (\<lambda>a. a - 0x8000) (strstart_''_update (\<lambda>a. a - 0x8000)
-          (match_start_''_update (\<lambda>a. a - 0x8000) (s\<lparr>heap_w8 := h8\<rparr>))))\<lparr>heap_w16 := h16\<rparr>"
+      obtain h8 h16 where ueq: "u = (block_start_''_update (\<lambda>a. a - 0x8000) (rsync_chunk_end_''_update ce_slide (strstart_''_update (\<lambda>a. a - 0x8000)
+          (match_start_''_update (\<lambda>a. a - 0x8000) (s\<lparr>heap_w8 := h8\<rparr>)))))\<lparr>heap_w16 := h16\<rparr>"
         and fr8: "\<forall>p. (\<forall>i < 32768. p \<noteq> window_'' s +\<^sub>p int i) \<longrightarrow> h8 p = heap_w8 s p"
         using sl unfolding slid_def by blast
       have "\<forall>j < length inp. \<forall>i < 32768. src_'' s +\<^sub>p int j \<noteq> window_'' s +\<^sub>p int i"

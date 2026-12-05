@@ -17,9 +17,9 @@ A small command-line driver around the interface in
 
 | Command | Effect |
 |---|---|
-| `harness c IN OUT [LEVEL [NAME [STAMP]]]` | compress `IN` into the gzip file `OUT` (`LEVEL` 1..9, default 1; stored file name `NAME`, `-` or none for no name; time stamp `STAMP`, default 0) |
+| `harness c IN OUT [LEVEL [NAME [STAMP]]]` | compress `IN` into the gzip file `OUT` (`LEVEL` 1..9, default 1, followed by `r` for `--rsyncable`, as in `6r`; stored file name `NAME`, `-` or none for no name; time stamp `STAMP`, default 0) |
 | `harness d IN OUT` | decompress the gzip file `IN` into `OUT` |
-| `harness r IN [LEVEL]` | round trip `IN`; exit status 0 iff the data comes back unchanged |
+| `harness r IN [LEVEL]` | round trip `IN` (`LEVEL` as for `c`); exit status 0 iff the data comes back unchanged |
 
 The decompressor exits with status 3 on invalid input.
 
@@ -39,10 +39,11 @@ sh run_tests.sh WORKDIR
 ```
 
 `WORKDIR` must contain the inputs, named `in.*` (for example `in.text`,
-`in.random`). For every input and every level 1..9 the script checks that
+`in.random`). For every input, every level 1..9, and without and with
+`--rsyncable`, the script checks that
 
-1. the C code's compressed output equals the output of `gzip -LEVEL -n`,
-   byte for byte,
+1. the C code's compressed output equals the output of
+   `gzip -LEVEL -n [--rsyncable]`, byte for byte,
 2. the C code decompresses Gzip's output back to the input, and
 3. the round trip through the C code alone gives back the input.
 
@@ -103,8 +104,9 @@ testing to check that the tests would notice a wrong change.
 
   Generators: `sizes`, `periodic`, `text`, `mixed`, `chains`, `literals`,
   `file` (files under `/usr`), `big` (30 to 120 MB) for compression at all
-  levels with a round trip; `name` for compression with a stored file name
-  and time stamp, compared with `gzip` on a file of that name and
+  levels, without and with `--rsyncable`, with a round trip; `name` for
+  compression with a stored file name, time stamp and random level and
+  `--rsyncable` setting, compared with `gzip` on a file of that name and
   modification time; `mutate` (Gzip output damaged in the DEFLATE data, the
   header or the trailer), `truncate`, `header` (random optional header
   fields: extra field, name, comment, header CRC, time stamp, XFL, OS; now

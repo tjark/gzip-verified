@@ -4,7 +4,8 @@
    process can serve many test cases.
 
    Request:  1 byte mode ('c' compress, 'n' compress with name and time
-             stamp, 'd' decompress), 1 byte level,
+             stamp, 'd' decompress), 1 byte level (plus 0x80 for
+             --rsyncable),
              4 bytes input length n, 4 bytes output capacity cap
              (little endian), then n bytes of input.
    Response: 4 bytes return value, 4 bytes overflow flag, 4 bytes output
@@ -91,7 +92,8 @@ int main (void)
     get (in, n);
     clear ();
     if (hd[0] == 'c') {
-      set_level (hd[1]);
+      set_level (hd[1] & 0x7f);
+      set_rsync (hd[1] >> 7);
       r = zip (in, n, out, cap, &w, NULL, 0);
     } else if (hd[0] == 'n') {
       unsigned long stamp;
@@ -101,7 +103,8 @@ int main (void)
       in[n] = 0;
       k = 4 + strlen ((char *) in + 4) + 1;
       if (k > n) die ("unterminated name");
-      set_level (hd[1]);
+      set_level (hd[1] & 0x7f);
+      set_rsync (hd[1] >> 7);
       r = zip (in + k, n - k, out, cap, &w, in + 4, stamp);
     } else {
       r = unzip (in, n, out, cap, &w);

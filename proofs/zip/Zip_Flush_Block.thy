@@ -360,8 +360,11 @@ definition fb_static :: "int \<Rightarrow> (unit, lifted_globals) res_monad" whe
 definition fb_dyn :: "int \<Rightarrow> int \<Rightarrow> (unit, lifted_globals) res_monad" where
   "fb_dyn eof max_blindex = (do { guard (\<lambda>s::lifted_globals. 0 \<le> (2147483652::int) + eof); guard (\<lambda>s::lifted_globals. eof \<le> (2147483643::int)); ret::unit \<leftarrow> send_bits' ((4::int) + eof) (3::int); guard (\<lambda>s::lifted_globals. 0 \<le> (2147483649::int) + sint (max_code_C (descs_'' s.[0]))); guard (\<lambda>s::lifted_globals. sint (max_code_C (descs_'' s.[0])) < INT_MAX); guard (\<lambda>s::lifted_globals. 0 \<le> (2147483649::int) + sint (max_code_C (descs_'' s.[1]))); guard (\<lambda>s::lifted_globals. sint (max_code_C (descs_'' s.[1])) < INT_MAX); guard (\<lambda>s::lifted_globals. 0 \<le> (2147483649::int) + max_blindex); guard (\<lambda>s::lifted_globals. max_blindex < INT_MAX); lcodes::int \<leftarrow> gets (\<lambda>s::lifted_globals. sint (max_code_C (descs_'' s.[0]) + 1)); dcodes::int \<leftarrow> gets (\<lambda>s::lifted_globals. sint (max_code_C (descs_'' s.[1]) + 1)); ret::unit \<leftarrow> send_all_trees' lcodes dcodes (max_blindex + 1); ret::unit \<leftarrow> compress_block' 0 (573::int); guard (\<lambda>s::lifted_globals. - LONG_MAX - 1 \<le> sint (compressed_len_'' s) + ll3_val (opt_len_'' s)); guard (\<lambda>s::lifted_globals. sint (compressed_len_'' s) + ll3_val (opt_len_'' s) \<le> LONG_MAX); modify (\<lambda>s::lifted_globals. compressed_len_''_update (\<lambda>a::64 signed word. a + ll3 (opt_len_'' s)) s) })"
 
+definition fb_pad :: "int \<Rightarrow> (unit, lifted_globals) res_monad" where
+  "fb_pad buf = do { guard (\<lambda>s::lifted_globals. - 1 \<le> INT_MAX); ret::unit \<leftarrow> send_bits' 0 (3::int); guard (\<lambda>s::lifted_globals. 0 \<le> (9223372036854775815::int) + sint (compressed_len_'' s + (3::64 signed word))); guard (\<lambda>s::lifted_globals. sint (compressed_len_'' s + (3::64 signed word)) \<le> (9223372036854775800::int)); guard (\<lambda>s::lifted_globals. 0 \<le> (9223372036854775811::int) + sint (compressed_len_'' s)); guard (\<lambda>s::lifted_globals. sint (compressed_len_'' s) \<le> (9223372036854775804::int)); modify (compressed_len_''_update (\<lambda>a::64 signed word. (0xA::64 signed word) + a && (0xFFFFFFFFFFFFFFF8::64 signed word))); copy_block' (u32_of_long (word_of_int buf)) 0 1 }"
+
 definition fb_tail :: "int \<Rightarrow> int \<Rightarrow> int \<Rightarrow> (int, lifted_globals) res_monad" where
-  "fb_tail buf pad eof = do { ret::unit \<leftarrow> init_block'; ret::unit \<leftarrow> condition (\<lambda>s::lifted_globals. eof \<noteq> 0) (do { ret::unit \<leftarrow> bi_windup'; guard (\<lambda>s::lifted_globals. 0 \<le> (9223372036854775815::int) + sint (compressed_len_'' s)); guard (\<lambda>s::lifted_globals. sint (compressed_len_'' s) \<le> (9223372036854775800::int)); modify (compressed_len_''_update (\<lambda>a::64 signed word. a + (7::64 signed word))) }) (do { ret::int \<leftarrow> condition (\<lambda>s::lifted_globals. pad \<noteq> 0) (do { guard (\<lambda>s::lifted_globals. - LONG_MAX - 1 \<le> sint (compressed_len_'' s) smod (8::int)); guard (\<lambda>s::lifted_globals. sint (compressed_len_'' s) smod (8::int) \<le> LONG_MAX); gets (\<lambda>s::lifted_globals. if compressed_len_'' s smod (8::64 signed word) \<noteq> 0 then 1 else 0) }) (return 0); unless (ret = 0) (do { guard (\<lambda>s::lifted_globals. - 1 \<le> INT_MAX); ret::unit \<leftarrow> send_bits' 0 (3::int); guard (\<lambda>s::lifted_globals. 0 \<le> (9223372036854775815::int) + sint (compressed_len_'' s + (3::64 signed word))); guard (\<lambda>s::lifted_globals. sint (compressed_len_'' s + (3::64 signed word)) \<le> (9223372036854775800::int)); guard (\<lambda>s::lifted_globals. 0 \<le> (9223372036854775811::int) + sint (compressed_len_'' s)); guard (\<lambda>s::lifted_globals. sint (compressed_len_'' s) \<le> (9223372036854775804::int)); modify (compressed_len_''_update (\<lambda>a::64 signed word. (0xA::64 signed word) + a && (0xFFFFFFFFFFFFFFF8::64 signed word))); copy_block' (u32_of_long (word_of_int buf)) 0 1 }) }); guard (\<lambda>s::lifted_globals. 0 \<le>s compressed_len_'' s); gets (\<lambda>s::lifted_globals. sint (compressed_len_'' s >> (3::nat))) }"
+  "fb_tail buf pad eof = do { ret::unit \<leftarrow> init_block'; ret::unit \<leftarrow> condition (\<lambda>s::lifted_globals. eof \<noteq> 0) (do { ret::unit \<leftarrow> bi_windup'; guard (\<lambda>s::lifted_globals. 0 \<le> (9223372036854775815::int) + sint (compressed_len_'' s)); guard (\<lambda>s::lifted_globals. sint (compressed_len_'' s) \<le> (9223372036854775800::int)); modify (compressed_len_''_update (\<lambda>a::64 signed word. a + (7::64 signed word))) }) (do { ret::int \<leftarrow> condition (\<lambda>s::lifted_globals. pad \<noteq> 0) (do { guard (\<lambda>s::lifted_globals. - LONG_MAX - 1 \<le> sint (compressed_len_'' s) smod (8::int)); guard (\<lambda>s::lifted_globals. sint (compressed_len_'' s) smod (8::int) \<le> LONG_MAX); gets (\<lambda>s::lifted_globals. if compressed_len_'' s smod (8::64 signed word) \<noteq> 0 then 1 else 0) }) (return 0); unless (ret = 0) (fb_pad buf) }); guard (\<lambda>s::lifted_globals. 0 \<le>s compressed_len_'' s); gets (\<lambda>s::lifted_globals. sint (compressed_len_'' s >> (3::nat))) }"
 
 lemma flush_block'_split: "flush_block' buf stored_len pad eof = do {
   guard (\<lambda>s::lifted_globals. last_flags_'' s < (0x1000::32 word));
@@ -377,7 +380,7 @@ lemma flush_block'_split: "flush_block' buf stored_len pad eof = do {
     (condition (\<lambda>s::lifted_globals. static_lenb = opt_lenb) (fb_static eof) (fb_dyn eof max_blindex));
   fb_tail buf pad eof
 }"
-  unfolding flush_block'_def fb_stored_def fb_static_def fb_dyn_def fb_tail_def by (rule refl)
+  unfolding flush_block'_def fb_stored_def fb_static_def fb_dyn_def fb_tail_def fb_pad_def by (rule refl)
 
 lemma cl_plus:
   fixes x :: "64 signed word"
@@ -592,6 +595,84 @@ theorem fb_stored_correct:
           unfolding cl3 cl2 sa using r0 r1 u u8i unfolding x_def cl1 by simp_all
         ultimately show ?thesis
           using m3 by simp
+      qed
+      done
+  qed
+  done
+
+text \<open>The empty stored block that \<open>flush_block\<close> appends to pad the output to a byte boundary
+  (\<open>--rsyncable\<close>).\<close>
+
+theorem fb_pad_correct:
+  fixes s :: lifted_globals
+  assumes bw: "bw_ok B s" and m: "omem_ok s"
+    and c: "0 \<le> sint (compressed_len_'' s)" "sint (compressed_len_'' s) \<le> 2 ^ 63 - 2 ^ 41"
+  shows "fb_pad buf \<bullet> s \<lbrace>\<lambda>r t. r = Result () \<and> bw_ok (B @ blk_bits (length B) 0 (Stored [])) t \<and>
+    cframe s t \<and> omem_ok t \<and> 0 \<le> sint (compressed_len_'' t) \<and>
+    sint (compressed_len_'' t) \<le> sint (compressed_len_'' s) + 10\<rbrace>"
+  unfolding fb_pad_def
+  apply runs_to_vcg
+  subgoal by (simp add: INT_MAX_def)
+  apply (rule runs_to_weaken[OF send_bits'_correct[OF bw m]])
+  subgoal by simp
+  subgoal by simp
+  subgoal by simp
+  subgoal by simp
+  apply (timed 20 \<open>clarsimp\<close>)
+  subgoal premises p for t1
+  proof -
+    have bw1: "bw_ok (B @ lsb_bits 3 0) t1" and f1: "bframe s t1" and m1: "omem_ok t1"
+      using p by simp_all
+    have cl1: "compressed_len_'' t1 = compressed_len_'' s"
+      by (rule bframe_cl_eq[OF f1])
+    define x where "x = compressed_len_'' t1"
+    have x0: "0 \<le> sint x" and x1: "sint x \<le> 2 ^ 63 - 2 ^ 41"
+      using c unfolding x_def cl1 by simp_all
+    have s3: "sint (x + 3) = sint x + 3"
+      using cl_plus[OF x0 x1, of 3] by simp
+    have r0: "0 \<le> sint (0xA + x && 0xFFFFFFFFFFFFFFF8)" and r1: "sint (0xA + x && 0xFFFFFFFFFFFFFFF8) \<le> sint x + 10"
+      using cl_round[OF x0 x1] by simp_all
+    define t2 where "t2 = compressed_len_''_update (\<lambda>a. 0xA + a && 0xFFFFFFFFFFFFFFF8) t1"
+    have bw2: "bw_ok (B @ lsb_bits 3 0) t2" and m2: "omem_ok t2"
+      unfolding t2_def using bw1 m1 by simp_all
+    define b where "b = unat (u32_of_long (word_of_int buf) :: 32 word)"
+    have w2: "win_ok t2 b 0"
+      by (simp add: win_ok_def)
+    have bn: "b + 0 < 2 ^ 32"
+      unfolding b_def using unat_lt2p[of "u32_of_long (word_of_int buf) :: 32 word"] by simp
+    have hdr: "lsb_bits 3 0 = lsb_bits 1 0 @ lsb_bits 2 0"
+      using lsb3[of 0 0] by simp
+    show ?thesis
+      apply runs_to_vcg
+      subgoal using s3 x0 x1 unfolding x_def by simp
+      subgoal using s3 x0 x1 unfolding x_def by simp
+      subgoal using x0 x1 unfolding x_def by simp
+      subgoal using x0 x1 unfolding x_def by simp
+      apply (fold t2_def)
+      apply (rule runs_to_weaken[OF copy_block'_correct[OF bw2 m2 w2 bn _ b_def[symmetric], of 0]])
+      subgoal by simp
+      subgoal by simp
+      apply (timed 20 \<open>clarsimp\<close>)
+      subgoal premises q for t3
+      proof -
+        have bw3: "bw_ok ((B @ lsb_bits 3 0) @ enc_stored (length B + 3) []) t3"
+          and f3: "bframe t2 t3" and m3: "omem_ok t3"
+          using q by (simp_all add: wbytes_def)
+        have cl3: "compressed_len_'' t3 = 0xA + x && 0xFFFFFFFFFFFFFFF8"
+          using bframe_cl_eq[OF f3] unfolding t2_def x_def by simp
+        have "bw_ok (B @ blk_bits (length B) 0 (Stored [])) t3"
+          using bw3 unfolding blk_bits_def hdr by simp
+        moreover have "cframe s t3"
+        proof -
+          have "cframe s t1"
+            by (rule bframe_cframe[OF f1])
+          then have "cframe s t2"
+            unfolding t2_def by simp
+          then show ?thesis
+            using cframe_trans bframe_cframe[OF f3] by blast
+        qed
+        ultimately show ?thesis
+          using m3 r0 r1 unfolding cl3 x_def cl1 by simp
       qed
       done
   qed
@@ -852,7 +933,8 @@ definition lz_sel :: "lifted_globals \<Rightarrow> _" where
      (src_'' y, src_len_'' y, src_pos_'' y, crc_'' y, bytes_in_'' y),
      (strstart_'' y, lookahead_'' y, block_start_'' y, match_start_'' y, prev_length_'' y, ins_h_'' y, eofile_'' y),
      heap_w16 y, (\<lambda>p. IS_VALID(8 word) y p), (\<lambda>p. IS_VALID(16 word) y p),
-     (length_code_'' y, dist_code_'' y, base_length_'' y, base_dist_'' y), heap_w32 y, (\<lambda>p. IS_VALID(32 word) y p))"
+     (length_code_'' y, dist_code_'' y, base_length_'' y, base_dist_'' y), heap_w32 y, (\<lambda>p. IS_VALID(32 word) y p),
+     (rsync_'' y, rsync_chunk_end_'' y))"
 
 definition dframe :: "lifted_globals \<Rightarrow> lifted_globals \<Rightarrow> bool" where
   "dframe s t \<longleftrightarrow> lz_sel t = lz_sel s \<and>
@@ -958,16 +1040,21 @@ lemma omem_ok_sel:
 lemma lz_sel_valid: "lz_sel t = lz_sel s \<Longrightarrow> IS_VALID(8 word) t p = IS_VALID(8 word) s p"
   by (simp add: lz_sel_def fun_eq_iff)
 
+definition fbt_out :: "lifted_globals \<Rightarrow> bool list \<Rightarrow> int \<Rightarrow> int \<Rightarrow> lifted_globals \<Rightarrow> bool" where
+  "fbt_out s B pad eof t \<longleftrightarrow>
+     (bw_ok (B @ (if eof \<noteq> 0 then replicate ((8 - length B mod 8) mod 8) False else [])) t \<and>
+      sint (compressed_len_'' t) = sint (compressed_len_'' s) + (if eof \<noteq> 0 then 7 else 0)) \<or>
+     (eof = 0 \<and> pad \<noteq> 0 \<and> bw_ok (B @ blk_bits (length B) 0 (Stored [])) t \<and>
+      0 \<le> sint (compressed_len_'' t) \<and> sint (compressed_len_'' t) \<le> sint (compressed_len_'' s) + 10)"
+
 theorem fb_tail_correct:
   fixes s :: lifted_globals
-  assumes bw: "bw_ok B s" and m: "omem_ok s" and ep: "eof \<noteq> 0 \<or> pad = 0"
+  assumes bw: "bw_ok B s" and m: "omem_ok s"
     and c: "0 \<le> sint (compressed_len_'' s)" "sint (compressed_len_'' s) \<le> 2 ^ 63 - 2 ^ 41"
-  shows "fb_tail buf pad eof \<bullet> s \<lbrace>\<lambda>r t. (\<exists>v. r = Result v) \<and>
-    bw_ok (B @ (if eof \<noteq> 0 then replicate ((8 - length B mod 8) mod 8) False else [])) t \<and> omem_ok t \<and>
+  shows "fb_tail buf pad eof \<bullet> s \<lbrace>\<lambda>r t. (\<exists>v. r = Result v) \<and> fbt_out s B pad eof t \<and> omem_ok t \<and>
     dframe s t \<and> blk_init t \<and> descs_'' t = descs_'' s \<and>
     (\<forall>i < 991. len_C (trees_'' t.[i]) = len_C (trees_'' s.[i]) \<and> code_C (trees_'' t.[i]) = code_C (trees_'' s.[i])) \<and>
     (\<forall>i < 991. \<not> dyn_sym i \<longrightarrow> freq_C (trees_'' t.[i]) = freq_C (trees_'' s.[i])) \<and>
-    sint (compressed_len_'' t) = sint (compressed_len_'' s) + (if eof \<noteq> 0 then 7 else 0) \<and>
     (eof \<noteq> 0 \<longrightarrow> bi_valid_'' t = 0)\<rbrace>"
   unfolding fb_tail_def
   apply (rule runs_to_bind, rule runs_to_weaken[OF init_block'_correct])
@@ -996,22 +1083,11 @@ theorem fb_tail_correct:
     have x0: "0 \<le> sint (compressed_len_'' t1)" and x1: "sint (compressed_len_'' t1) \<le> 2 ^ 63 - 2 ^ 41"
       using c unfolding cl1 by simp_all
     show ?thesis
-    proof (intro conjI impI)
-      assume e0: "eof \<noteq> 0"
-      show "do {
-        ret \<leftarrow> do {
-            ret \<leftarrow> bi_windup';
-            guard (\<lambda>s. 0 \<le> 9223372036854775815 + sint (compressed_len_'' s));
-            guard (\<lambda>s. sint (compressed_len_'' s) \<le> 9223372036854775800);
-            modify (compressed_len_''_update (\<lambda>a. a + 7))
-          };
-        guard (\<lambda>s. 0 \<le>s compressed_len_'' s);
-        gets (\<lambda>s. sint (compressed_len_'' s >> 3))
-      } \<bullet> t1 \<lbrace> \<lambda>r t. bw_ok (B @ replicate ((8 - length B mod 8) mod 8) False) t \<and>
-                     omem_ok t \<and> dframe s t \<and> blk_init t \<and> descs_'' t = descs_'' s \<and>
-                     (\<forall>i<991. len_C (trees_'' t.[i]) = len_C (trees_'' s.[i]) \<and> code_C (trees_'' t.[i]) = code_C (trees_'' s.[i])) \<and>
-                     (\<forall>i<991. \<not> dyn_sym i \<longrightarrow> freq_C (trees_'' t.[i]) = freq_C (trees_'' s.[i])) \<and>
-                     sint (compressed_len_'' t) = sint (compressed_len_'' s) + 7 \<and> bi_valid_'' t = 0 \<rbrace>"
+    proof (cases "eof = 0")
+      case False
+      show ?thesis
+        using False
+        apply simp
         apply (simp only: bind_assoc)
         apply (rule runs_to_bind, rule runs_to_weaken[OF bi_windup'_correct[OF bw1 m1]])
         apply (timed 20 \<open>clarsimp\<close>)
@@ -1038,42 +1114,53 @@ theorem fb_tail_correct:
           qed
           show ?thesis
             apply runs_to_vcg
-            using c bw2 m2 fr2 bs tr1 fq1 s7 bv2 unfolding cl2 by (simp_all add: word_sle_def)
+            using c bw2 m2 fr2 bs tr1 fq1 s7 bv2 False cl2 by (simp_all add: word_sle_def fbt_out_def)
         qed
         done
     next
-      assume e0: "eof = 0"
-      have p0: "pad = 0"
-        using ep e0 by simp
-      show "do {
-        ret \<leftarrow> do {
-            ret \<leftarrow> condition (\<lambda>s. pad \<noteq> 0)
-                    (do {
-                       guard (\<lambda>s. - LONG_MAX - 1 \<le> sint (compressed_len_'' s) smod 8);
-                       guard (\<lambda>s. sint (compressed_len_'' s) smod 8 \<le> LONG_MAX);
-                       gets (\<lambda>s. if compressed_len_'' s smod 8 \<noteq> 0 then 1 else 0)
-                     })
-                    (return 0);
-            unless (ret = 0) (do {
-                                guard (\<lambda>s. - 1 \<le> INT_MAX);
-                                ret \<leftarrow> send_bits' 0 3;
-                                guard (\<lambda>s. 0 \<le> 9223372036854775815 + sint (compressed_len_'' s + 3));
-                                guard (\<lambda>s. sint (compressed_len_'' s + 3) \<le> 9223372036854775800);
-                                guard (\<lambda>s. 0 \<le> 9223372036854775811 + sint (compressed_len_'' s));
-                                guard (\<lambda>s. sint (compressed_len_'' s) \<le> 9223372036854775804);
-                                modify (compressed_len_''_update (\<lambda>a. 0xA + a && 0xFFFFFFFFFFFFFFF8));
-                                copy_block' (u32_of_long (word_of_int buf)) 0 1
-                              })
-          };
-        guard (\<lambda>s. 0 \<le>s compressed_len_'' s);
-        gets (\<lambda>s. sint (compressed_len_'' s >> 3))
-      } \<bullet> t1 \<lbrace> \<lambda>r t. bw_ok B t \<and> omem_ok t \<and> dframe s t \<and> blk_init t \<and> descs_'' t = descs_'' s \<and>
-                     (\<forall>i<991. len_C (trees_'' t.[i]) = len_C (trees_'' s.[i]) \<and> code_C (trees_'' t.[i]) = code_C (trees_'' s.[i])) \<and>
-                     (\<forall>i<991. \<not> dyn_sym i \<longrightarrow> freq_C (trees_'' t.[i]) = freq_C (trees_'' s.[i])) \<and>
-                     compressed_len_'' t = compressed_len_'' s \<rbrace>"
-        unfolding p0
-        apply runs_to_vcg
-        using c bw1 m1 fr1 bi1 sel(9) tr1 fq1 unfolding cl1 by (simp_all add: word_sle_def)
+      case e0: True
+      show ?thesis
+      proof (cases "pad = 0")
+        case True
+        show ?thesis
+          using e0 True
+          apply simp
+          apply runs_to_vcg
+          using c bw1 m1 fr1 bi1 sel(9) tr1 fq1 cl1 by (simp_all add: word_sle_def fbt_out_def)
+      next
+        case p1: False
+        show ?thesis
+          using e0 p1
+          apply simp
+          apply runs_to_vcg
+          subgoal using smod_int_range[of 8 "sint (compressed_len_'' t1)"] by (auto simp: LONG_MAX_def)
+          subgoal using smod_int_range[of 8 "sint (compressed_len_'' t1)"] by (auto simp: LONG_MAX_def)
+          apply (rule runs_to_weaken[OF fb_pad_correct[OF bw1 m1 x0 x1]])
+          subgoal premises q for r t3
+          proof -
+            have cf: "cframe t1 t3" and r: "r = Result ()"
+              using q by simp_all
+            have e3: "cerase t3 = cerase t1"
+              using cf unfolding cframe_def by blast
+            have bs: "blk_init t3 \<and> descs_'' t3 = descs_'' s \<and> trees_'' t3 = trees_'' t1"
+            proof -
+              have "blk_init (cerase t3) = blk_init (cerase t1)" "descs_'' (cerase t3) = descs_'' (cerase t1)"
+                "trees_'' (cerase t3) = trees_'' (cerase t1)"
+                using e3 by simp_all
+              then show ?thesis
+                using bi1 sel(9) by (simp add: cerase_def berase_def blk_init_def)
+            qed
+            have fr3: "dframe s t3"
+              using dframe_trans[OF fr1 cframe_dframe[OF cf]] .
+            show ?thesis
+              unfolding r
+              apply simp
+              apply runs_to_vcg
+              using q bs fr3 tr1 fq1 e0 p1 cl1 by (simp_all add: word_sle_def fbt_out_def)
+          qed
+          apply runs_to_vcg
+          using c bw1 m1 fr1 bi1 sel(9) tr1 fq1 e0 cl1 by (simp_all add: word_sle_def fbt_out_def)
+      qed
     qed
   qed
   done
@@ -1464,11 +1551,16 @@ proof -
     by (simp add: word_le_def)
 qed
 
-definition fb_post :: "lifted_globals \<Rightarrow> bool list \<Rightarrow> int \<Rightarrow> ulg \<Rightarrow> int \<Rightarrow> lifted_globals \<Rightarrow> bool" where
-  "fb_post s B buf sl eof t \<longleftrightarrow> (\<exists>b. blk_ok b \<and>
+text \<open>The block \<open>b\<close> written by \<open>flush_block\<close>, followed by an empty stored block if \<open>x\<close>
+  (padding to a byte boundary for \<open>--rsyncable\<close>).\<close>
+
+definition fb_post :: "lifted_globals \<Rightarrow> bool list \<Rightarrow> int \<Rightarrow> ulg \<Rightarrow> int \<Rightarrow> int \<Rightarrow> lifted_globals \<Rightarrow> bool" where
+  "fb_post s B buf sl pad eof t \<longleftrightarrow> (\<exists>b x. blk_ok b \<and>
      (blk_toks b = cur_toks s \<or> (buf \<noteq> - 1 \<and> b = Stored (wbytes s (nat buf) (unat sl)))) \<and>
-     bw_ok (fb_bits B eof b) t \<and>
-     sint (compressed_len_'' t) \<le> sint (compressed_len_'' s) + 14 * int (toks_len (blk_toks b)) + 128) \<and>
+     (x \<longrightarrow> eof = 0 \<and> pad \<noteq> 0) \<and>
+     bw_ok (fb_bits B eof b @ (if x then blk_bits (length (fb_bits B eof b)) 0 (Stored []) else [])) t \<and>
+     sint (compressed_len_'' t) \<le> sint (compressed_len_'' s) + 14 * int (toks_len (blk_toks b)) + 128 +
+       (if x then 128 else 0)) \<and>
      omem_ok t \<and> dframe s t \<and> blk_init t \<and> tables_ok t \<and> static_ok t \<and> descs_ok t \<and>
      0 \<le> sint (compressed_len_'' t) \<and>
      (eof \<noteq> 0 \<longrightarrow> bi_valid_'' t = 0)"
@@ -1479,9 +1571,9 @@ lemma tail_step:
     and tb: "tables_ok u" and st: "static_ok u" and ds: "descs_ok u"
     and cu: "0 \<le> sint (compressed_len_'' u)"
       "sint (compressed_len_'' u) \<le> sint (compressed_len_'' s) + 14 * int (toks_len (blk_toks b)) + 121"
-    and cs: "sint (compressed_len_'' s) \<le> 2 ^ 63 - 2 ^ 50" and ep: "eof \<noteq> 0 \<or> pad = 0"
+    and cs: "sint (compressed_len_'' s) \<le> 2 ^ 63 - 2 ^ 50"
     and bo: "blk_ok b" and bt: "blk_toks b = cur_toks s \<or> (buf \<noteq> - 1 \<and> b = Stored (wbytes s (nat buf) (unat sl)))"
-  shows "fb_tail buf pad eof \<bullet> u \<lbrace>\<lambda>r t. (\<exists>v. r = Result v) \<and> fb_post s B buf sl eof t\<rbrace>"
+  shows "fb_tail buf pad eof \<bullet> u \<lbrace>\<lambda>r t. (\<exists>v. r = Result v) \<and> fb_post s B buf sl pad eof t\<rbrace>"
 proof -
   have tlb: "toks_len (blk_toks b) \<le> 2 ^ 44"
   proof (cases "blk_toks b = cur_toks s")
@@ -1514,12 +1606,34 @@ proof -
   then have cu1: "sint (compressed_len_'' u) \<le> 2 ^ 63 - 2 ^ 41"
     by simp
   show ?thesis
-    apply (rule runs_to_weaken[OF fb_tail_correct[OF bwu m ep cu(1) cu1]])
+    apply (rule runs_to_weaken[OF fb_tail_correct[OF bwu m cu(1) cu1]])
     apply (timed 20 \<open>clarsimp\<close>)
     subgoal premises p for t
     proof -
-      have bw: "bw_ok (fb_bits B eof b) t"
-        using p unfolding fb_bits_def Let_def by (cases "eof = 0") simp_all
+      have fo: "fbt_out u (B @ blk_bits (length B) (nat eof) b) pad eof t"
+        using p by simp
+      obtain x where bw: "bw_ok (fb_bits B eof b @ (if x then blk_bits (length (fb_bits B eof b)) 0 (Stored []) else [])) t"
+        and xc: "x \<longrightarrow> eof = 0 \<and> pad \<noteq> 0" and cl0: "0 \<le> sint (compressed_len_'' t)"
+        and cl: "sint (compressed_len_'' t) \<le> sint (compressed_len_'' u) + 7 + (if x then 10 else 0)"
+      proof -
+        consider (a) "bw_ok (B @ blk_bits (length B) (nat eof) b @
+              (if eof \<noteq> 0 then replicate ((8 - length (B @ blk_bits (length B) (nat eof) b) mod 8) mod 8) False else [])) t"
+            "sint (compressed_len_'' t) = sint (compressed_len_'' u) + (if eof \<noteq> 0 then 7 else 0)"
+          | (b) "eof = 0" "pad \<noteq> 0"
+            "bw_ok (B @ blk_bits (length B) (nat eof) b @ blk_bits (length (B @ blk_bits (length B) (nat eof) b)) 0 (Stored [])) t"
+            "0 \<le> sint (compressed_len_'' t)" "sint (compressed_len_'' t) \<le> sint (compressed_len_'' u) + 10"
+          using fo unfolding fbt_out_def by auto
+        then show ?thesis
+        proof cases
+          case a
+          show ?thesis
+            by (rule that[of False]) (use a cu(1) in \<open>simp_all add: fb_bits_def Let_def\<close>)
+        next
+          case b
+          show ?thesis
+            by (rule that[of True]) (use b in \<open>simp_all add: fb_bits_def Let_def\<close>)
+        qed
+      qed
       have fr2: "dframe u t"
         using p by simp
       have lz: "lz_sel t = lz_sel u"
@@ -1535,12 +1649,18 @@ proof -
         using st lc unfolding static_ok_def by simp
       have dst: "descs_ok t"
         using ds p unfolding descs_ok_def by simp
-      have cl: "sint (compressed_len_'' t) = sint (compressed_len_'' u) + (if eof \<noteq> 0 then 7 else 0)"
-        using p by simp
-      have clb: "sint (compressed_len_'' t) \<le> sint (compressed_len_'' s) + 14 * int (toks_len (blk_toks b)) + 128"
-        using cl cu by simp
+      have clb: "sint (compressed_len_'' t) \<le> sint (compressed_len_'' s) + 14 * int (toks_len (blk_toks b)) + 128 +
+          (if x then 128 else 0)"
+        using cl cu by (cases x) simp_all
+      have ex: "\<exists>b x. blk_ok b \<and>
+          (blk_toks b = cur_toks s \<or> (buf \<noteq> - 1 \<and> b = Stored (wbytes s (nat buf) (unat sl)))) \<and>
+          (x \<longrightarrow> eof = 0 \<and> pad \<noteq> 0) \<and>
+          bw_ok (fb_bits B eof b @ (if x then blk_bits (length (fb_bits B eof b)) 0 (Stored []) else [])) t \<and>
+          sint (compressed_len_'' t) \<le> sint (compressed_len_'' s) + 14 * int (toks_len (blk_toks b)) + 128 +
+            (if x then 128 else 0)"
+        using bo bt xc bw clb by blast
       show ?thesis
-        unfolding fb_post_def using bo bt bw p dframe_trans[OF fr fr2] tbt stt dst cl cu clb
+        unfolding fb_post_def using ex p dframe_trans[OF fr fr2] tbt stt dst cl0
         by (timed 30 \<open>auto\<close>)
     qed
     done
@@ -1603,10 +1723,10 @@ qed
 theorem flush_block'_correct:
   fixes s :: lifted_globals and buf :: int and sl :: ulg
   assumes pre: "fb_pre s" and bw: "bw_ok B s" and m: "omem_ok s"
-    and e: "0 \<le> eof" "eof \<le> 1" and ep: "eof \<noteq> 0 \<or> pad = 0"
+    and e: "0 \<le> eof" "eof \<le> 1"
     and c: "0 \<le> sint (compressed_len_'' s)" "sint (compressed_len_'' s) \<le> 2 ^ 63 - 2 ^ 50"
     and st: "buf \<noteq> - 1 \<Longrightarrow> 0 \<le> buf \<and> win_ok s (nat buf) (unat sl) \<and> nat buf + unat sl < 2 ^ 32 \<and> unat sl < 65536"
-  shows "flush_block' buf sl pad eof \<bullet> s \<lbrace>\<lambda>r t. (\<exists>v. r = Result v) \<and> fb_post s B buf sl eof t\<rbrace>"
+  shows "flush_block' buf sl pad eof \<bullet> s \<lbrace>\<lambda>r t. (\<exists>v. r = Result v) \<and> fb_post s B buf sl pad eof t\<rbrace>"
 proof -
   define s1 where "s1 = fl_st s"
   define n where "n = unat (last_lit_'' s)"
@@ -1947,7 +2067,7 @@ proof -
                 then show ?thesis
                   using sw A0(4) A1(4) F0 F1 by linarith
               qed
-              have Hst: "fb_stored buf sl eof \<bullet> t3 \<lbrace>\<lambda>Res v t. fb_tail buf pad eof \<bullet> t \<lbrace>\<lambda>r. fb_post s B buf sl eof\<rbrace>\<rbrace>"
+              have Hst: "fb_stored buf sl eof \<bullet> t3 \<lbrace>\<lambda>Res v t. fb_tail buf pad eof \<bullet> t \<lbrace>\<lambda>r. fb_post s B buf sl pad eof\<rbrace>\<rbrace>"
                 if bm: "buf \<noteq> - 1"
               proof -
                 have b0: "0 \<le> buf" and w: "win_ok s (nat buf) (unat sl)" and bn: "nat buf + unat sl < 2 ^ 32"
@@ -1980,7 +2100,6 @@ proof -
                            using q cl3 apply simp
                           using q cl3 uint_ge_0[of sl] apply (simp add: toks_len_map_Lit; linarith)
                          using c apply simp
-                        using ep apply simp
                        using bo apply simp
                       using bm apply simp
                       done
@@ -1993,7 +2112,7 @@ proof -
                 using tv unfolding ts buf_toks_def by simp
               have c3: "0 \<le> sint (compressed_len_'' t3)" "sint (compressed_len_'' t3) \<le> 2 ^ 63 - 2 ^ 42"
                 using c cl3 by simp_all
-              have Hsa: "fb_static eof \<bullet> t3 \<lbrace>\<lambda>Res v t. fb_tail buf pad eof \<bullet> t \<lbrace>\<lambda>r. fb_post s B buf sl eof\<rbrace>\<rbrace>"
+              have Hsa: "fb_static eof \<bullet> t3 \<lbrace>\<lambda>Res v t. fb_tail buf pad eof \<bullet> t \<lbrace>\<lambda>r. fb_post s B buf sl pad eof\<rbrace>\<rbrace>"
               proof -
                 have pre3: "cb_pre fixed_lit_lens fixed_dist_lens 634 922 t3"
                 proof (rule cb_preI[OF tb3 static_tree_ok[OF st3]])
@@ -2026,13 +2145,12 @@ proof -
                           using q cl3 apply simp
                          using q cl3 stb apply simp
                         using c apply simp
-                       using ep apply simp
                       using vts apply simp
                       done
                   qed
                   done
               qed
-              have Hdy: "fb_dyn eof mbi \<bullet> t3 \<lbrace>\<lambda>Res v t. fb_tail buf pad eof \<bullet> t \<lbrace>\<lambda>r. fb_post s B buf sl eof\<rbrace>\<rbrace>"
+              have Hdy: "fb_dyn eof mbi \<bullet> t3 \<lbrace>\<lambda>Res v t. fb_tail buf pad eof \<bullet> t \<lbrace>\<lambda>r. fb_post s B buf sl pad eof\<rbrace>\<rbrace>"
                 if ob: "(0xA + opt_len_'' t3 >> 3) < (0xA + static_len_'' t3 >> 3)"
               proof -
                 have osl: "uint (opt_len_'' t3) \<le> uint (static_len_'' t3)"
@@ -2184,7 +2302,6 @@ proof -
                           using q cl3 apply simp
                          using q cl3 stb osl apply simp
                         using c apply simp
-                       using ep apply simp
                       using vd apply simp
                       done
                   qed
