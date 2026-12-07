@@ -21,8 +21,11 @@ where level + RSYNC stands for --rsyncable:
            ('err', 'header')  the extracted code must return -1 (unsupported or
                           damaged header: gzip says not in gzip format, not
                           supported, or wrong header checksum)
+           ('err', 'eof') the extracted code must return 4 (gzip: unexpected
+                          end of file, T18)
            ('any',)       outcome not compared, only crashes and sanitizer
-                          errors count (gzip: unexpected end of file, T7)
+                          errors count (no longer generated; files saved before
+                          T18 used it for unexpected end of file)
 A hang (timeout) is a failure, except for ('any',) requests.
 """
 import os, pickle, random, select, struct, subprocess, sys, tempfile, time, zlib
@@ -82,7 +85,7 @@ def gz_decompress_expect(member):
     if any(m in err for m in GZ_REJECT):
         return ('err',), len(p.stdout)
     if 'unexpected end of file' in err:
-        return ('any',), len(p.stdout)
+        return ('err', 'eof'), len(p.stdout)
     if p.returncode == 0 or 'trailing garbage ignored' in err:
         return ('eq', p.stdout), len(p.stdout)
     return ('other', err.strip()), len(p.stdout)
@@ -167,6 +170,8 @@ def judge(res, exp):
             return 'gzip rejects, the extracted code accepts (%d bytes)' % len(out)
         if exp[1:] == ('header',) and ret != 0xffffffff:
             return 'gzip rejects the header, the extracted code returned %d, not -1' % ret
+        if exp[1:] == ('eof',) and ret != 4:
+            return 'gzip reports an unexpected end of file, the extracted code returned %d, not 4' % ret
         return None
     if ret != 0:
         return 'the extracted code returned %d, gzip succeeds' % ret

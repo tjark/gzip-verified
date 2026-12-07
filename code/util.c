@@ -21,7 +21,7 @@
    Modified by Tjark Weber in November and December 2026 for verification
    with Isabelle/AutoCorres2: the CRC and the buffer handling of Gzip
    1.15's util.c, with in-memory input and output, changed as described in
-   gzip.h, (T1) to (T17); the code marks each change with its number.  */
+   gzip.h, (T1) to (T18); the code marks each change with its number.  */
 
 #include "tailor.h"
 #include "gzip.h"
@@ -31,6 +31,7 @@
 const uch *src;
 ulg src_len;
 ulg src_pos;
+int src_eof;
 uch *dst;
 ulg dst_cap;
 ulg gz_dst_len;
@@ -76,7 +77,9 @@ int fill_inbuf (int eof_ok)
   if (insize == 0) {
     if (eof_ok)
       return EOF;
-    inbuf[0] = 0;   /* gzip would read its trailer here */
+    /* gzip: read_error, "unexpected end of file", and exit (T18) */
+    src_eof = 1;
+    inbuf[0] = 0;
     insize = 1;
   }
   inptr = 1;

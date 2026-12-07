@@ -33,7 +33,7 @@ qed
 
 lemma dec_state_e: "dec_state cs i os (inflate_e_''_update f y) = dec_state cs i os y"
   by (simp add: dec_state_def dec_ok_def la_def out_ok_def out_raw_def out_hist_def mem_ok_def valid_buf_def
-      src_ok_def bytes_at_def inb_ok_def inb_hist_def)
+      src_ok_def bytes_at_def inb_ok_def inb_hist_def eof_ok_def)
 
 lemma doe_e_eq:
   assumes "doe t = (doe s)\<lparr>inflate_e_'' := e\<rparr>"
@@ -101,7 +101,7 @@ subsection \<open>\<open>inflate_block\<close>\<close>
 
 lemma dec_statel_e [simp]: "dec_statel cs i os b k w (inflate_e_''_update f y) = dec_statel cs i os b k w y"
   by (simp add: dec_statel_def dec_okl_def dec_oklr_def la_def out_ok_def out_raw_def out_hist_def mem_ok_def valid_buf_def
-      src_ok_def bytes_at_def inb_ok_def inb_hist_def)
+      src_ok_def bytes_at_def inb_ok_def inb_hist_def eof_ok_def)
 
 lemma ctabs_ok_doe:
   assumes "doe t = doe y"
@@ -124,6 +124,7 @@ theorem inflate_block'_correct:
        else if ty = 2 then inflate_dynamic (bytes_bits cs) i2 else None) = Some (ts, i3)"
     and lz: "lz_decode ts os = Some os2" and room: "length os2 \<le> unat (dst_cap_'' s)"
     and us: "unat (huft_used_'' s) = used" "used \<le> 4000" and pv: "pool_valid s" and ct: "ctabs_ok s"
+    and eb: "i3 + 24 \<le> 8 * length cs"
   shows "inflate_block' \<bullet> s \<lbrace>\<lambda>r t. (r = Result 0 \<and> dec_state cs i3 os2 t \<and>
     ((inflate_e_'' t = 0) \<longleftrightarrow> fin = 0) \<and> dst_cap_'' t = dst_cap_'' s \<and> pool_valid t \<and> dst_'' t = dst_'' s \<and>
     ctabs_ok t)\<rbrace>"
@@ -285,7 +286,7 @@ proof -
                 case 2
                 have sp1: "inflate_codes fixed_lit_lens fixed_dist_lens (bytes_bits cs) i2 = Some (ts, i3)"
                   using dec 2 by simp
-                note FC = inflate_fixed'_correct[OF stu sp1 lz roomu usu us(2) pvu ctu]
+                note FC = inflate_fixed'_correct[OF stu sp1 lz roomu usu us(2) pvu ctu eb]
                 show ?thesis
                   apply (simp add: blk_dispatch_def tyv 2)
                   apply (rule runs_to_weaken[OF FC])
@@ -302,7 +303,7 @@ proof -
                 case 3
                 have sp2: "inflate_dynamic (bytes_bits cs) i2 = Some (ts, i3)"
                   using dec 3 by simp
-                note DC = inflate_dynamic'_correct[OF stu sp2 lz roomu usu us(2) pvu ctu]
+                note DC = inflate_dynamic'_correct[OF stu sp2 lz roomu usu us(2) pvu ctu eb]
                 show ?thesis
                   apply (simp add: blk_dispatch_def tyv 3)
                   apply (rule runs_to_weaken[OF DC])

@@ -125,7 +125,7 @@ rejects the header (wrong header checksum, unsupported method or flag,
 not in gzip format), it must return -1, as it must for input
 without a gzip magic number (`1f 8b`, or the old `1f 9e`) even when
 `gzip -d` reads it as a zip, pack, LZW or LZH file; if Gzip reports
-"unexpected end of file", only crashes count (change T7). Any hang is a
+"unexpected end of file", it must return 4 (change T18). Any hang is a
 failure, since `gzip_error` is unreachable.
 
 ## Caveats
@@ -135,9 +135,5 @@ failure, since `gzip_error` is unreachable.
   1.13 does not differ from 1.15 in the compressor or decompressor; on amd64
   it is built with `-DUNALIGNED_OK`, which selects the other variant of
   `longest_match`. Both variants give the same output.)
-- On truncated input, the C code supplies zero bytes where Gzip reports a
-  read error (see change T7 in the header of `../code/gzip.h`). On some truncated
-  streams the decompressor then loops forever, so run such inputs with a
-  timeout.
 - `harness.c` allocates the decompressor's window without initialising it
   (`difftest/batch.c` clears it).

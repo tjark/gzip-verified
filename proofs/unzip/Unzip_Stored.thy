@@ -56,14 +56,14 @@ qed
 lemma out_erase_sel2:
   assumes "out_erase t = out_erase s"
   shows "bb_'' t = bb_'' s" "bk_'' t = bk_'' s" "inptr_'' t = inptr_'' s" "insize_'' t = insize_'' s"
-    "src_pos_'' t = src_pos_'' s"
+    "src_pos_'' t = src_pos_'' s" "src_eof_'' t = src_eof_'' s"
 proof -
   have "bb_'' (out_erase t) = bb_'' (out_erase s)" "bk_'' (out_erase t) = bk_'' (out_erase s)"
     "inptr_'' (out_erase t) = inptr_'' (out_erase s)" "insize_'' (out_erase t) = insize_'' (out_erase s)"
-    "src_pos_'' (out_erase t) = src_pos_'' (out_erase s)"
+    "src_pos_'' (out_erase t) = src_pos_'' (out_erase s)" "src_eof_'' (out_erase t) = src_eof_'' (out_erase s)"
     using assms by simp_all
   then show "bb_'' t = bb_'' s" "bk_'' t = bk_'' s" "inptr_'' t = inptr_'' s" "insize_'' t = insize_'' s"
-    "src_pos_'' t = src_pos_'' s"
+    "src_pos_'' t = src_pos_'' s" "src_eof_'' t = src_eof_'' s"
     by (simp_all add: out_erase_def)
 qed
 

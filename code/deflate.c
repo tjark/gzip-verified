@@ -19,7 +19,7 @@
 
    Modified by Tjark Weber in November and December 2026 for verification
    with Isabelle/AutoCorres2: Gzip 1.15's deflate.c for compression levels
-   1 to 9, changed as described in gzip.h, (T1) to (T17); the code marks
+   1 to 9, changed as described in gzip.h, (T1) to (T18); the code marks
    each change with its number.  */
 
 #include "tailor.h"

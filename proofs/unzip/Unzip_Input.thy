@@ -40,11 +40,17 @@ definition fill_inv :: "byte list \<Rightarrow> lifted_globals \<Rightarrow> lif
      (\<forall>j<unat n. h (inbuf_'' s0 +\<^sub>p int j) = cs ! (unat (src_pos_'' s0) + j)) \<and>
      (\<forall>p. \<not> in_buf (inbuf_'' s0) 32768 p \<longrightarrow> h p = heap_w8 s0 p))"
 
-text \<open>The state after \<open>fill_inbuf\<close> when it returns the \<open>q\<close>-th byte.\<close>
+text \<open>
+  The state after \<open>fill_inbuf\<close> when it returns the \<open>q\<close>-th byte. Reading past the end of the
+  input sets \<open>src_eof\<close> (T18).
+\<close>
+
+definition eof_upd :: "byte list \<Rightarrow> nat \<Rightarrow> lifted_globals \<Rightarrow> 32 signed word" where
+  "eof_upd cs q s = (if length cs \<le> q then 1 else src_eof_'' s)"
 
 definition filled :: "byte list \<Rightarrow> nat \<Rightarrow> lifted_globals \<Rightarrow> lifted_globals \<Rightarrow> bool" where
   "filled cs q s t \<longleftrightarrow> (\<exists>h n sp.
-     t = s\<lparr>heap_w8 := h, insize_'' := n, inptr_'' := 1, src_pos_'' := sp\<rparr> \<and>
+     t = s\<lparr>heap_w8 := h, insize_'' := n, inptr_'' := 1, src_pos_'' := sp, src_eof_'' := eof_upd cs q s\<rparr> \<and>
      1 \<le> unat n \<and> unat n \<le> 32768 \<and>
      (\<forall>j<unat n. h (inbuf_'' s +\<^sub>p int j) = pbyte8 cs (q + j)) \<and>
      unat sp = min (length cs) (q + unat n) \<and> (length cs < q + unat n \<longrightarrow> unat n = 1) \<and>
@@ -94,12 +100,12 @@ lemma fill_inbuf'_correct:
         using ex t True slen by (simp add: word_less_nat_alt)
       then have q: "length cs \<le> q" "unat (src_pos_'' s) = length cs"
         using pos n by auto
-      have fl: "filled cs q s (s\<lparr>heap_w8 := h(inbuf_'' s := 0), insize_'' := 1, inptr_'' := 1,
-                             src_pos_'' := src_pos_'' s\<rparr>)"
+      have fl: "filled cs q s (s\<lparr>src_eof_'' := 1, heap_w8 := h(inbuf_'' s := 0), insize_'' := 1,
+                             inptr_'' := 1\<rparr>)"
         unfolding filled_def
         apply (rule exI[of _ "h(inbuf_'' s := 0)"], rule exI[of _ 1], rule exI[of _ "src_pos_'' s"])
         apply (intro conjI)
-        subgoal by simp
+        subgoal using q by (cases s) (simp add: eof_upd_def)
         subgoal by simp
         subgoal by simp
         subgoal using q by (simp add: pbyte8_def)
@@ -127,7 +133,7 @@ lemma fill_inbuf'_correct:
         apply (rule exI[of _ h], rule exI[of _ n],
                rule exI[of _ "src_pos_'' s + UCAST(32 \<rightarrow> addr_bitsize) n"])
         apply (intro conjI)
-        subgoal by simp
+        subgoal using q by (cases s) (simp add: eof_upd_def)
         subgoal using n0 by simp
         subgoal using n by simp
         subgoal using hv q n by (simp add: pbyte8_def)

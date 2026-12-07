@@ -22,7 +22,7 @@
    Modified by Tjark Weber in November and December 2026: the declarations
    of Gzip 1.15's gzip.h that the extracted code uses, together with the
    in-memory interface of zip and unzip, changed as described in (T1) to
-   (T17) below, which also lists the changes to the .c files.
+   (T18) below, which also lists the changes to the .c files.
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -93,7 +93,8 @@
          instead of file descriptors.  read_buf (file_read of zip.c) reads
          from the buffer src[0..src_len), flush_outbuf and flush_window
          append to dst[0..dst_cap).  fill_inbuf supplies zero bytes after
-         the end of the input, where gzip reports a read error and exits.
+         the end of the input, where gzip reports a read error and exits
+         (but see T18).
          unzip returns an error code where gzip exits or reports an error
          (see unzip).  The caller supplies zip's time stamp, which gzip's
          zip computes from time_stamp (0 if out of range), and the file
@@ -147,7 +148,15 @@
          one that UNALIGNED_OK selects.  For the verification, gzip_all.c
          defines GZ_BOTH_MATCHERS: both variants are compiled, and
          longest_match calls the one that the variable unaligned_ok
-         (set by set_unaligned_ok) selects, so that the proofs cover both.  */
+         (set by set_unaligned_ok) selects, so that the proofs cover both.
+   (T18) Where gzip reads past the end of its input, fill_inbuf calls
+         read_error, which exits ("unexpected end of file").  Here
+         fill_inbuf sets src_eof and supplies a zero byte (T7), and the
+         code stops soon after: inflate_codes returns at the start of its
+         loop and gzip_inflate after the current block, and unzip returns
+         4 after get_method, gzip_inflate and the trailer if src_eof is
+         set.  Without these checks, the zero bytes after a truncated
+         input could make unzip accept it or run forever.  */
 
 #ifndef GZIP_H
 #define GZIP_H
@@ -225,6 +234,7 @@ extern uch *hdr;   /* header bytes of get_method (T14) */
 extern const uch *src;
 extern ulg src_len;
 extern ulg src_pos;
+extern int src_eof;     /* input read past its end (T18) */
 extern uch *dst;
 extern ulg dst_cap;
 
@@ -250,8 +260,8 @@ int zip (const uch *in, ulg n, uch *out, ulg cap, struct gz_work *work,
 /* Decompress the gzip file in[0..n) (a single member) into out[0..cap), as
    "gzip -dc" does.  Returns 0 on success; -1 if the header is not
    supported; the error code of gzip_inflate (1, 2: invalid data; 3: out
-   of table memory), where gzip would exit; or 1 if the CRC or the length
-   in the trailer does not match.  The decompressed length is left in
+   of table memory), where gzip would exit; 4 if the input ends too early
+   (T18); or 1 if the CRC or the length in the trailer does not match.  The decompressed length is left in
    gz_dst_len (T7).  */
 int unzip (const uch *in, ulg n, uch *out, ulg cap, struct gz_work *work);
 

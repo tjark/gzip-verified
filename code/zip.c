@@ -19,7 +19,7 @@
 
    Modified by Tjark Weber in November and December 2026 for verification
    with Isabelle/AutoCorres2: zip and file_read (here read_buf) of Gzip
-   1.15's zip.c, changed as described in gzip.h, (T1) to (T17); the code
+   1.15's zip.c, changed as described in gzip.h, (T1) to (T18); the code
    marks each change with its number.  */
 
 #include "tailor.h"

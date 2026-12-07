@@ -136,14 +136,14 @@ lemma dec_statel_hbe:
 proof -
   have e: "dec_statel cs i os b k w (hbe x) = dec_statel cs i os b k w x" for x
     by (simp add: hbe_def dec_statel_def dec_okl_def dec_oklr_def la_def out_ok_def out_raw_def out_hist_def mem_ok_def
-        valid_buf_def src_ok_def bytes_at_def inb_ok_def inb_hist_def)
+        valid_buf_def src_ok_def bytes_at_def inb_ok_def inb_hist_def eof_ok_def)
   show ?thesis
     using e[of t] e[of y] assms by simp
 qed
 
 lemma dec_statel_hm [simp]: "dec_statel cs i os b k w (huft_m_''_update g y) = dec_statel cs i os b k w y"
   by (simp add: dec_statel_def dec_okl_def dec_oklr_def la_def out_ok_def out_raw_def out_hist_def mem_ok_def
-      valid_buf_def src_ok_def bytes_at_def inb_ok_def inb_hist_def)
+      valid_buf_def src_ok_def bytes_at_def inb_ok_def inb_hist_def eof_ok_def)
 
 lemma hbe_outcnt:
   assumes "hbe t = hbe y"
@@ -721,11 +721,12 @@ lemma codes_fin:
   assumes tabs: "ic_tabs lt dt Ll Ld tlb tdb (pool_of t)" and st: "dec_state cs j os t"
     and sp: "inflate_codes lt dt (bytes_bits cs) j = Some (ts, i')" and lz: "lz_decode ts os = Some os'"
     and room: "length os' \<le> unat (dst_cap_'' t)" and pv: "pool_valid t" and Ll: "Ll \<le> 16" and Ld: "Ld \<le> 16"
+    and eb: "i' + 24 \<le> 8 * length cs"
   shows "(do { ret \<leftarrow> liftE (inflate_codes' tlb tdb (int Ll) (int Ld)); throw (if ret \<noteq> 0 then 1 else 0) }
       :: (int, int, lifted_globals) exn_monad) \<bullet> t
     \<lbrace>\<lambda>r u. r = Exn 0 \<and> dec_state cs i' os' u \<and> dst_cap_'' u = dst_cap_'' t \<and> pool_valid u \<and> ble u = ble t\<rbrace>"
   apply runs_to_vcg
-  apply (rule runs_to_weaken[OF inflate_codes'_correct[OF tabs st sp lz room Ll Ld]])
+  apply (rule runs_to_weaken[OF inflate_codes'_correct[OF tabs st sp lz room Ll Ld eb]])
   subgoal premises p for r u
   proof -
     have r: "r = Result 0" and q: "dec_state cs i' os' u" "pool_of u = pool_of t" "dst_cap_'' u = dst_cap_'' t"
@@ -799,6 +800,7 @@ lemma dyn_dist_correct:
     and st: "dec_state cs j os y" and sp: "inflate_codes lt dt (bytes_bits cs) j = Some (ts, i')"
     and lz: "lz_decode ts os = Some os'" and room: "length os' \<le> unat (dst_cap_'' y)"
     and us: "unat (huft_used_'' y) \<le> 15190" and pv: "pool_valid y" and ct: "ctabs_ok y"
+    and eb: "i' + 24 \<le> 8 * length cs"
   shows "dyn_dist tlb (int Ll) nl nd \<bullet> y \<lbrace>\<lambda>r t.
     (r = Exn 0 \<and> dec_state cs i' os' t \<and> dst_cap_'' t = dst_cap_'' y \<and> pool_valid t \<and> ble t = ble y)\<rbrace>"
 proof -
@@ -865,7 +867,7 @@ proof -
       using room ctt by simp
     have sd: "sint (huft_m_'' t) = int Ld"
       unfolding hm(1) by (rule sint_of_nat_small) (use hm(2) in simp)
-    note cf = codes_fin[OF tabs stt sp lz roomt pvt Ll hm(2)]
+    note cf = codes_fin[OF tabs stt sp lz roomt pvt Ll hm(2) eb]
     show ?thesis
       apply (rule gets_bind_runs)+
       apply (simp only: sd)
@@ -951,6 +953,7 @@ lemma dyn_tail_correct:
     and st: "dec_state cs j os y" and sp: "inflate_codes lt dt (bytes_bits cs) j = Some (ts, i')"
     and lz: "lz_decode ts os = Some os'" and room: "length os' \<le> unat (dst_cap_'' y)"
     and us: "unat (huft_used_'' y) = u" "u \<le> 5317" and pv: "pool_valid y" and ct: "ctabs_ok y"
+    and eb: "i' + 24 \<le> 8 * length cs"
   shows "dyn_tail nl nd \<bullet> y \<lbrace>\<lambda>r t.
     (r = Exn 0 \<and> dec_state cs i' os' t \<and> dst_cap_'' t = dst_cap_'' y \<and> pool_valid t \<and> ble t = ble y)\<rbrace>"
 proof -
@@ -1022,7 +1025,7 @@ proof -
         using nl nd by simp_all
       have sd: "sint (huft_m_'' t) = int Ll"
         unfolding q1(3) by (rule sint_of_nat_small) (use q1(4) in simp)
-      note dd = dyn_dist_correct[OF dt' nd' hd tl vl' q1(4) stt sp lz roomt q1(6,7) cto]
+      note dd = dyn_dist_correct[OF dt' nd' hd tl vl' q1(4) stt sp lz roomt q1(6,7) cto eb]
       show ?thesis
         unfolding q1(1)
         apply (simp only: Result_eq_Result Result_neq_Exn simp_thms prod.case case_exception_or_result_Result)
@@ -1053,6 +1056,7 @@ theorem inflate_dynamic'_correct:
   assumes st: "dec_state cs i os s" and sp: "inflate_dynamic (bytes_bits cs) i = Some (ts, i')"
     and lz: "lz_decode ts os = Some os'" and room: "length os' \<le> unat (dst_cap_'' s)"
     and us: "unat (huft_used_'' s) = used" "used \<le> 4000" and pv: "pool_valid s" and ct: "ctabs_ok s"
+    and eb: "i' + 24 \<le> 8 * length cs"
   shows "inflate_dynamic' \<bullet> s \<lbrace>\<lambda>r t.
     (r = Result 0 \<and> dec_state cs i' os' t \<and> dst_cap_'' t = dst_cap_'' s \<and> pool_valid t \<and> ble t = ble s)\<rbrace>"
   using sp
@@ -1314,7 +1318,7 @@ proof (cases rule: inflate_dynamic_SomeE)
                                 using ctabs_ok_hbe[OF q1(2)] ctabs_ok_lerase[OF l5] ct by (simp add: y1_def)
                               have ctab8: "ctabs_ok t8"
                                 using ctabs_ok_lerase[OF l7] ct6 by (simp add: t8_def ctabs_ok_def tab16_def)
-                              note DT = dyn_tail_correct[OF lt8 dt8 nlb ndb hl' hd' st8 sp8 lz room8 us8 pv8 ctab8]
+                              note DT = dyn_tail_correct[OF lt8 dt8 nlb ndb hl' hd' st8 sp8 lz room8 us8 pv8 ctab8 eb]
                               show ?thesis
                                 unfolding r7
                                 apply (simp only: Result_eq_Result Result_neq_Exn simp_thms prod.case case_exception_or_result_Result)

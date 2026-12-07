@@ -6,41 +6,6 @@ section \<open>The whole decoder\<close>
 
 subsection \<open>The position in the bit stream never decreases\<close>
 
-lemma get_bits_pos: "get_bits bs i n = Some (v, j) \<Longrightarrow> j = i + n"
-  by (simp add: get_bits_def split: if_splits)
-
-lemma decode_sym_pos: "decode_sym ls bs i = Some (s, j) \<Longrightarrow> i \<le> j"
-  by (auto elim: decode_symE)
-
-lemma inflate_codes_pos:
-  assumes "inflate_codes lt dt bs i = Some y"
-  shows "i \<le> snd y"
-  apply (rule inflate_codes.raw_induct[where P = "\<lambda>lt dt bs i y. i \<le> snd y", OF _ assms])
-  subgoal premises p for f lt dt bs i y
-  proof -
-    obtain z where z: "decode_sym lt bs i = Some z" and r: "(case z of (s, i) \<Rightarrow>
-        if s < 256 then do { (ts, i) \<leftarrow> f lt dt bs i; Some (Lit (word_of_nat s) # ts, i) }
-        else if s = 256 then Some ([], i)
-        else if s < 286 then do {
-          (e, i) \<leftarrow> get_bits bs i (len_extra ! (s - 257));
-          (d, i) \<leftarrow> decode_sym dt bs i;
-          if d < 30 then do {
-            (e', i) \<leftarrow> get_bits bs i (dist_extra ! d);
-            (ts, i) \<leftarrow> f lt dt bs i;
-            Some (Copy (len_base ! (s - 257) + e) (dist_base ! d + e') # ts, i)
-          } else None
-        } else None) = Some y"
-      using p(2) by (auto simp: bind_eq_Some_conv)
-    obtain sy j where zj: "z = (sy, j)"
-      by (cases z)
-    have ij: "i \<le> j"
-      using decode_sym_pos z zj by blast
-    show ?thesis
-      using r ij unfolding zj
-      by (auto simp: bind_eq_Some_conv split: if_splits dest!: p(1) get_bits_pos decode_sym_pos)
-  qed
-  done
-
 lemma read_lens_pos:
   assumes "read_lens bt n bs i l acc = Some y"
   shows "i \<le> snd y"
@@ -204,7 +169,7 @@ lemma block_step:
   assumes st: "dec_state cs i os s"
     and ib: "inflate_blocks (bytes_bits cs) i = Some (ts, iE)" and lz: "lz_decode ts os = Some out"
     and room: "length out \<le> unat (dst_cap_'' s)" and us: "unat (huft_used_'' s) = 0" and pv: "pool_valid s"
-    and ct: "ctabs_ok s"
+    and ct: "ctabs_ok s" and eb: "iE + 24 \<le> 8 * length cs"
   shows "inflate_block' \<bullet> s \<lbrace>\<lambda>r t. (r = Result 0 \<and> dst_cap_'' t = dst_cap_'' s \<and>
     dst_'' t = dst_'' s \<and> pool_valid t \<and> ctabs_ok t \<and>
     (inflate_e_'' t = 0 \<longrightarrow> (\<exists>i' os' ts'. dec_state cs i' os' t \<and> inflate_blocks (bytes_bits cs) i' = Some (ts', iE) \<and>
@@ -252,7 +217,19 @@ proof (cases rule: inflate_blocks_SomeE)
        else if ty = 1 then inflate_codes fixed_lit_lens fixed_dist_lens (bytes_bits cs) i2
        else if ty = 2 then inflate_dynamic (bytes_bits cs) i2 else None) = Some (ts1, i3)"
     using 1(3) unfolding blk_dec_def .
-  note BC = inflate_block'_correct[OF st 1(1,2) dec l1 room2 us _ pv ct]
+  have i3E: "i3 \<le> iE"
+  proof (cases "fin = 1")
+    case True
+    then show ?thesis using l3 by simp
+  next
+    case False
+    then obtain ts2 where "inflate_blocks (bytes_bits cs) i3 = Some (ts2, iE)"
+      using l2 by blast
+    then show ?thesis by (auto dest: inflate_blocks_pos)
+  qed
+  have eb3: "i3 + 24 \<le> 8 * length cs"
+    using i3E eb by simp
+  note BC = inflate_block'_correct[OF st 1(1,2) dec l1 room2 us _ pv ct eb3]
   show ?thesis
     apply (rule runs_to_weaken[OF BC])
     subgoal by simp
@@ -327,9 +304,11 @@ proof -
     and pad: "length cs < q + m \<longrightarrow> m = 0"
     and hq: "unat (inptr_'' s) \<le> q"
     and hh: "\<forall>j<unat (inptr_'' s). heap_w8 s (inbuf_'' s +\<^sub>p int j) = pbyte8 cs (q - unat (inptr_'' s) + j)"
-    using ib by (simp_all add: inb_ok_def inb_hist_def Let_def m_def)
+    using ib by (simp_all add: inb_ok_def inb_hist_def eof_ok_def Let_def m_def)
   have rle: "r \<le> unat (inptr_'' s)"
     using la by (simp add: r_def)
+  have e0: "src_eof_'' s = 0"
+    using ib ql by (simp add: inb_ok_def eof_ok_def q_def)
   have q': "q - r = (i + 7) div 8"
     using div8_round_up[OF md] unfolding q_def r_def .
   have pr: "unat p = unat (inptr_'' s) - r"
@@ -338,7 +317,7 @@ proof -
     using ql by (simp add: q_def)
   let ?t = "s\<lparr>bk_'' := b, inptr_'' := p\<rparr>"
   have "inb_ok cs (q - r) ?t"
-    unfolding inb_ok_def inb_hist_def Let_def
+    unfolding inb_ok_def inb_hist_def eof_ok_def Let_def
   proof (intro conjI allI impI)
     show "unat (inptr_'' ?t) \<le> unat (insize_'' ?t)" "unat (insize_'' ?t) \<le> 32768"
       using ii pr by simp_all
@@ -382,6 +361,9 @@ proof -
     assume "j < unat (inptr_'' ?t)"
     then show "heap_w8 ?t (inbuf_'' ?t +\<^sub>p int j) = pbyte8 cs (q - r - unat (inptr_'' ?t) + j)"
       using hh pr rle hq by simp
+  next
+    show "(src_eof_'' ?t \<noteq> 0) = (length cs < q - r)"
+      using e0 qle by simp
   qed
   then show ?thesis
     using sok q' by (simp add: rd_ok_def)
@@ -516,14 +498,14 @@ qed
 
 lemma inb_ok_fresh_hu [simp]:
   "inb_ok cs q (fresh_''_update f s) = inb_ok cs q s" "inb_ok cs q (huft_used_''_update g s) = inb_ok cs q s"
-  by (simp_all add: inb_ok_def inb_hist_def)
+  by (simp_all add: inb_ok_def inb_hist_def eof_ok_def)
 
 lemma src_ok_fresh_hu [simp]:
   "src_ok cs (fresh_''_update f s) = src_ok cs s" "src_ok cs (huft_used_''_update g s) = src_ok cs s"
   by (simp_all add: src_ok_def bytes_at_def valid_buf_def)
 
 lemma rd_ok_fresh [simp]: "rd_ok cs q (fresh_''_update f s) = rd_ok cs q s"
-  by (simp add: rd_ok_def src_ok_def bytes_at_def valid_buf_def inb_ok_def inb_hist_def)
+  by (simp add: rd_ok_def src_ok_def bytes_at_def valid_buf_def inb_ok_def inb_hist_def eof_ok_def)
 
 lemma mem_ok_fresh [simp]: "mem_ok (fresh_''_update f s) = mem_ok s"
   by (simp add: mem_ok_def valid_buf_def)
@@ -611,7 +593,7 @@ lemma gzip_inflate_split:
      condition (\<lambda>s. r \<noteq> 0)
        (return r)
        (finally (do {
-          ret \<leftarrow> whileLoop (\<lambda>ret s. inflate_e_'' s = 0) (\<lambda>ret. gi_body) ();
+          ret \<leftarrow> whileLoop (\<lambda>ret s. inflate_e_'' s = 0 \<and> src_eof_'' s = 0) (\<lambda>ret. gi_body) ();
           gi_tail
         }))
    }"
@@ -634,8 +616,15 @@ proof -
   define LI where "LI = (\<lambda>(r :: (int option, unit) exception_or_result) (t :: lifted_globals).
     (\<forall>e. r \<noteq> Exn e) \<and>
     (\<forall>v. r = Result v \<longrightarrow> dst_cap_'' t = dst_cap_'' s \<and> dst_'' t = dst_'' s \<and> pool_valid t \<and> ctabs_ok t \<and>
-       (inflate_e_'' t = 0 \<longrightarrow> (\<exists>n. BW t n)) \<and>
+       src_eof_'' t = 0 \<and> (inflate_e_'' t = 0 \<longrightarrow> (\<exists>n. BW t n)) \<and>
        (inflate_e_'' t \<noteq> 0 \<longrightarrow> dec_state cs iE out t)))"
+  have ebE: "iE + 24 \<le> 8 * length cs"
+  proof -
+    have "iE \<le> 8 * ((iE + 7) div 8)"
+      by presburger
+    then show ?thesis
+      using ql by linarith
+  qed
   have post1: "LI (Result ()) t"
     if q: "dst_cap_'' t = dst_cap_'' s" "dst_'' t = dst_'' s" "pool_valid t" "ctabs_ok t"
       "inflate_e_'' t = 0 \<longrightarrow> (\<exists>i' os' ts'. dec_state cs i' os' t \<and> inflate_blocks (bytes_bits cs) i' = Some (ts', iE) \<and>
@@ -653,8 +642,24 @@ proof -
           lz_decode ts os = Some out \<and> n = iE - i"
         by blast
     qed
+    have z: "src_eof_'' t = 0"
+    proof (cases "inflate_e_'' t = 0")
+      case True
+      then obtain i' os' ts' where d: "dec_state cs i' os' t" "inflate_blocks (bytes_bits cs) i' = Some (ts', iE)"
+        using q(5) by blast
+      have "i' \<le> iE"
+        using inflate_blocks_pos[OF d(2)] by simp
+      then show ?thesis
+        using d(1) ebE by (intro dec_ok_eof0[of cs i']) (simp_all add: dec_state_def)
+    next
+      case False
+      then have "dec_state cs iE out t"
+        using q(6) by simp
+      then show ?thesis
+        using ebE by (intro dec_ok_eof0[of cs iE]) (simp_all add: dec_state_def)
+    qed
     show ?thesis
-      unfolding LI_def BW_def using q(1-4,6) a by simp
+      unfolding LI_def BW_def using q(1-4,6) a z by simp
   qed
   show ?thesis
     unfolding gzip_inflate_split
@@ -665,6 +670,7 @@ proof -
     subgoal by simp
     subgoal using pv by (simp add: pool_valid_def)
     subgoal using ct by (simp add: ctabs_ok_def tab16_def)
+    subgoal by (rule ebE)
     subgoal premises p for r t1
     proof -
       have q1: "r = Result 0" "dst_cap_'' t1 = dst_cap_'' s" "dst_'' t1 = dst_'' s" "pool_valid t1" "ctabs_ok t1"
@@ -713,7 +719,7 @@ proof -
             using pvt unfolding t0_def by (simp add: pool_valid_upd)
           have ct0: "ctabs_ok t0"
             using ctt unfolding t0_def by (simp add: ctabs_ok_def tab16_def)
-          note BS = block_step[OF st0 w(2,3) room0 us0 pv0 ct0]
+          note BS = block_step[OF st0 w(2,3) room0 us0 pv0 ct0 ebE]
           show ?thesis
             unfolding gi_body_def
             apply runs_to_vcg
@@ -838,18 +844,18 @@ qed
 lemma hd_frame_eq:
   assumes "hd_frame s t"
   shows "t = s\<lparr>heap_w8 := heap_w8 t, bb_'' := bb_'' t, bk_'' := bk_'' t, inptr_'' := inptr_'' t,
-    insize_'' := insize_'' t, src_pos_'' := src_pos_'' t, crc_'' := crc_'' t\<rparr>"
+    insize_'' := insize_'' t, src_pos_'' := src_pos_'' t, src_eof_'' := src_eof_'' t, crc_'' := crc_'' t\<rparr>"
 proof -
   have e: "(dec_erase t)\<lparr>crc_'' := 0\<rparr> = (dec_erase s)\<lparr>crc_'' := 0\<rparr>"
     using assms by (simp add: hd_frame_def)
   have "t = ((dec_erase t)\<lparr>crc_'' := 0\<rparr>)\<lparr>heap_w8 := heap_w8 t, bb_'' := bb_'' t, bk_'' := bk_'' t,
-      inptr_'' := inptr_'' t, insize_'' := insize_'' t, src_pos_'' := src_pos_'' t, crc_'' := crc_'' t\<rparr>"
+      inptr_'' := inptr_'' t, insize_'' := insize_'' t, src_pos_'' := src_pos_'' t, src_eof_'' := src_eof_'' t, crc_'' := crc_'' t\<rparr>"
     by (simp add: dec_erase_def)
   also have "\<dots> = ((dec_erase s)\<lparr>crc_'' := 0\<rparr>)\<lparr>heap_w8 := heap_w8 t, bb_'' := bb_'' t, bk_'' := bk_'' t,
-      inptr_'' := inptr_'' t, insize_'' := insize_'' t, src_pos_'' := src_pos_'' t, crc_'' := crc_'' t\<rparr>"
+      inptr_'' := inptr_'' t, insize_'' := insize_'' t, src_pos_'' := src_pos_'' t, src_eof_'' := src_eof_'' t, crc_'' := crc_'' t\<rparr>"
     unfolding e ..
   also have "\<dots> = s\<lparr>heap_w8 := heap_w8 t, bb_'' := bb_'' t, bk_'' := bk_'' t, inptr_'' := inptr_'' t,
-      insize_'' := insize_'' t, src_pos_'' := src_pos_'' t, crc_'' := crc_'' t\<rparr>"
+      insize_'' := insize_'' t, src_pos_'' := src_pos_'' t, src_eof_'' := src_eof_'' t, crc_'' := crc_'' t\<rparr>"
     by (simp add: dec_erase_def)
   finally show ?thesis .
 qed
@@ -867,7 +873,8 @@ lemma trailer_loop:
         c \<leftarrow> get_byte';
         guard (\<lambda>_. 0 \<le> i);
         return (Arrays.update buf (nat i) c, i + 1)
-      }) (buf0, 0) \<bullet> s \<lbrace>\<lambda>r t. \<exists>buf. r = Result (buf, 8) \<and> (\<forall>j<8. buf.[j] = cs ! (q + j)) \<and> dec_frame s t\<rbrace>"
+      }) (buf0, 0) \<bullet> s \<lbrace>\<lambda>r t. \<exists>buf. r = Result (buf, 8) \<and> (\<forall>j<8. buf.[j] = cs ! (q + j)) \<and> dec_frame s t \<and>
+        rd_ok cs (q + 8) t\<rbrace>"
 proof -
   define I where "I = (\<lambda>(buf :: 8 word[8], i :: int) (t :: lifted_globals). \<exists>k. i = int k \<and> k \<le> 8 \<and>
     rd_ok cs (q + k) t \<and> (\<forall>j<k. buf.[j] = cs ! (q + j)) \<and> dec_frame s t)"
@@ -941,11 +948,11 @@ proof -
     and tn: "take 4 (drop ((iE + 7) div 8 + 4) cs) = le32 (word_of_nat (length out))"
     using sp unfolding gunzip_def by (auto simp: bind_eq_Some_conv split: if_splits)
   define S1 where "S1 = s\<lparr>inbuf_'' := ib, window_'' := wd, huft_pool_'' := hpl, hdr_'' := hb, src_'' := inp,
-    src_len_'' := n, src_pos_'' := 0, dst_'' := outp, dst_cap_'' := cap, gz_dst_len_'' := 0,
+    src_len_'' := n, src_pos_'' := 0, src_eof_'' := 0, dst_'' := outp, dst_cap_'' := cap, gz_dst_len_'' := 0,
     gz_dst_overflow_'' := 0, inptr_'' := 0, insize_'' := 0, outcnt_'' := 0, bytes_out_'' := 0\<rparr>"
   have rd1: "rd_ok cs 0 S1"
     using src bufs unfolding S1_def
-    by (simp add: rd_ok_def src_ok_def inb_ok_def inb_hist_def bytes_at_def valid_buf_def not_in_buf_swap)
+    by (simp add: rd_ok_def src_ok_def inb_ok_def inb_hist_def eof_ok_def bytes_at_def valid_buf_def not_in_buf_swap)
   have hd1: "hdr_ok cs S1"
     using hdr unfolding S1_def by (simp add: hdr_ok_def)
   show ?thesis
@@ -961,7 +968,7 @@ proof -
       have rdt: "rd_ok cs h t" and frt: "hd_frame S1 t"
         using p by simp_all
       have te: "t = S1\<lparr>heap_w8 := heap_w8 t, bb_'' := bb_'' t, bk_'' := bk_'' t, inptr_'' := inptr_'' t,
-          insize_'' := insize_'' t, src_pos_'' := src_pos_'' t, crc_'' := crc_'' t\<rparr>"
+          insize_'' := insize_'' t, src_pos_'' := src_pos_'' t, src_eof_'' := src_eof_'' t, crc_'' := crc_'' t\<rparr>"
         by (rule hd_frame_eq[OF frt])
       have tf: "window_'' t = wd" "dst_'' t = outp" "dst_cap_'' t = cap" "inbuf_'' t = ib" "src_'' t = inp"
         "src_len_'' t = n" "gz_dst_len_'' t = 0" "gz_dst_overflow_'' t = 0" "outcnt_'' t = 0" "bytes_out_'' t = 0"
@@ -972,6 +979,10 @@ proof -
           arg_cong[OF te, of bytes_out_''] arg_cong[OF te, of huft_pool_''] arg_cong[OF te, of heap_typing]
           arg_cong[OF te, of heap_w16]
         by (simp_all add: S1_def)
+      have h8: "8 * h \<le> iE"
+        using inflate_blocks_pos[OF ibk] by simp
+      have e0: "src_eof_'' t = 0"
+        using rd_ok_eof0[OF rdt] h8 tl by simp
       define T where "T = t\<lparr>crc_'' := 0\<rparr>"
       have sokT: "src_ok cs T" and ibT: "inb_ok cs h T"
         using rdt by (simp_all add: rd_ok_def T_def)
@@ -994,6 +1005,8 @@ proof -
       have qlT: "(iE + 7) div 8 + 3 \<le> length cs"
         using tl by simp
       show ?thesis
+        apply (rule runs_to_condition)
+        subgoal using e0 by simp
         apply runs_to_vcg
         apply (rule runs_to_weaken[OF updcrc_null])
         apply clarsimp
@@ -1001,6 +1014,13 @@ proof -
         apply runs_to_vcg
         apply (rule runs_to_weaken[OF gzip_inflate'_correct[OF init pvT ibk lz roomT ctT qlT]])
         apply clarsimp
+        apply (rule runs_to_condition)
+        subgoal premises w for ta
+        proof -
+          have "src_eof_'' ta = 0"
+            using w tl by (intro rd_ok_eof0[of cs "(iE + 7) div 8"]) (simp_all add: T_def)
+          then show ?thesis using w by simp
+        qed
         apply runs_to_vcg
         subgoal using tf room cap by (simp add: LONG_MAX_def)
         subgoal using tf room cap by (simp add: LONG_MAX_def)
@@ -1025,6 +1045,8 @@ proof -
             proof -
               have b: "\<forall>j<8. buf.[j] = cs ! (q + j)" and fz: "dec_frame ta tb"
                 using z by simp_all
+              have e0b: "src_eof_'' tb = 0"
+                using z q8 by (intro rd_ok_eof0[of cs "q + 8"]) simp_all
               note tcq = trailer_check[OF b q8 tc[folded q_def] tn[folded q_def]]
               have er: "dec_erase tb = dec_erase ta"
                 using fz by (simp add: dec_frame_def)
@@ -1055,7 +1077,11 @@ proof -
                   unat_lt2p[of "cs ! (q + 5)"] by simp_all
               show ?thesis
                 apply runs_to_vcg
-                using tcs u gl lta ova ho crc tf by (simp_all add: getcrc'_def)
+                using tcs u gl lta ova ho crc tf e0b apply (simp_all add: getcrc'_def)
+                apply (rule runs_to_condition)
+                subgoal using e0b by simp
+                apply runs_to_vcg
+                using gl lta ova ho by simp_all
             qed
             done
         qed

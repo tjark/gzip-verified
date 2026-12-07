@@ -21,18 +21,29 @@ definition inb_hist :: "byte list \<Rightarrow> nat \<Rightarrow> lifted_globals
   "inb_hist cs q s \<longleftrightarrow> unat (inptr_'' s) \<le> q \<and>
      (\<forall>j<unat (inptr_'' s). heap_w8 s (inbuf_'' s +\<^sub>p int j) = pbyte8 cs (q - unat (inptr_'' s) + j))"
 
+text \<open>\<open>src_eof\<close> is set exactly when the input has been read past its end (T18).\<close>
+
+definition eof_ok :: "byte list \<Rightarrow> nat \<Rightarrow> lifted_globals \<Rightarrow> bool" where
+  "eof_ok cs q s \<longleftrightarrow> (src_eof_'' s \<noteq> 0 \<longleftrightarrow> length cs < q)"
+
+lemma eof_ok_in: "eof_ok cs q s \<Longrightarrow> src_eof_'' s = 0 \<Longrightarrow> q \<le> length cs"
+  by (auto simp: eof_ok_def)
+
+lemma eof_ok_zero: "eof_ok cs q s \<Longrightarrow> q \<le> length cs \<Longrightarrow> src_eof_'' s = 0"
+  by (auto simp: eof_ok_def)
+
 definition inb_ok :: "byte list \<Rightarrow> nat \<Rightarrow> lifted_globals \<Rightarrow> bool" where
   "inb_ok cs q s \<longleftrightarrow> unat (inptr_'' s) \<le> unat (insize_'' s) \<and> unat (insize_'' s) \<le> 32768 \<and>
      (let m = unat (insize_'' s) - unat (inptr_'' s) in
        (\<forall>j<m. heap_w8 s (inbuf_'' s +\<^sub>p int (unat (inptr_'' s) + j)) = pbyte8 cs (q + j)) \<and>
        unat (src_pos_'' s) = min (length cs) (q + m) \<and> (length cs < q + m \<longrightarrow> m = 0)) \<and>
-     inb_hist cs q s"
+     inb_hist cs q s \<and> eof_ok cs q s"
 
 text \<open>\<open>inb_ok\<close> only depends on the input counters and the input buffer.\<close>
 
 lemma inb_ok_cong:
   assumes ok: "inb_ok cs q s" and e: "inbuf_'' t = inbuf_'' s" "inptr_'' t = inptr_'' s"
-    "insize_'' t = insize_'' s" "src_pos_'' t = src_pos_'' s"
+    "insize_'' t = insize_'' s" "src_pos_'' t = src_pos_'' s" "src_eof_'' t = src_eof_'' s"
     and h: "\<forall>j<32768. heap_w8 t (inbuf_'' s +\<^sub>p int j) = heap_w8 s (inbuf_'' s +\<^sub>p int j)"
   shows "inb_ok cs q t"
 proof -
@@ -45,7 +56,7 @@ proof -
     if "j < unat (inptr_'' s)" for j
     using h[rule_format, of j] that le by simp
   show ?thesis
-    using ok le h1 h2 unfolding inb_ok_def inb_hist_def Let_def e by simp
+    using ok le h1 h2 unfolding inb_ok_def inb_hist_def eof_ok_def Let_def e by simp
 qed
 
 text \<open>
@@ -91,7 +102,7 @@ text \<open>Reading input changes only the bit buffer, the input buffer and its 
 
 definition dec_erase :: "lifted_globals \<Rightarrow> lifted_globals" where
   "dec_erase s = s\<lparr>heap_w8 := (\<lambda>_. 0), bb_'' := 0, bk_'' := 0, inptr_'' := 0, insize_'' := 0,
-                    src_pos_'' := 0\<rparr>"
+                    src_pos_'' := 0, src_eof_'' := 0\<rparr>"
 
 definition dec_frame :: "lifted_globals \<Rightarrow> lifted_globals \<Rightarrow> bool" where
   "dec_frame s t \<longleftrightarrow> dec_erase t = dec_erase s \<and>
@@ -217,21 +228,27 @@ proof -
   qed
   have hi: "inb_hist cs q t"
     using assms(1) by (simp add: inb_ok_def)
+  have eo0: "eof_ok cs q t"
+    using assms(1) by (simp add: inb_ok_def)
+  have "Suc q \<le> length cs"
+    using pad m0 by linarith
+  then have eo: "eof_ok cs (Suc q) (inptr_''_update (\<lambda>a. a + 1) t)"
+    using eo0 by (auto simp: eof_ok_def)
   have hist: "inb_hist cs (Suc q) (inptr_''_update (\<lambda>a. a + 1) t)"
-    unfolding inb_hist_def
+    unfolding inb_hist_def eof_ok_def
   proof (intro conjI allI impI)
     show "unat (inptr_'' (inptr_''_update (\<lambda>a. a + 1) t)) \<le> Suc q"
-      using hi i1 by (simp add: inb_hist_def)
+      using hi i1 by (simp add: inb_hist_def eof_ok_def)
   next
     fix j assume j: "j < unat (inptr_'' (inptr_''_update (\<lambda>a. a + 1) t))"
     have iq: "unat (inptr_'' t) \<le> q"
-      using hi by (simp add: inb_hist_def)
+      using hi by (simp add: inb_hist_def eof_ok_def)
     show "heap_w8 (inptr_''_update (\<lambda>a. a + 1) t) (inbuf_'' (inptr_''_update (\<lambda>a. a + 1) t) +\<^sub>p int j) =
         pbyte8 cs (Suc q - unat (inptr_'' (inptr_''_update (\<lambda>a. a + 1) t)) + j)"
     proof (cases "j < unat (inptr_'' t)")
       case True
       then show ?thesis
-        using hi i1 iq by (simp add: inb_hist_def)
+        using hi i1 iq by (simp add: inb_hist_def eof_ok_def)
     next
       case False
       then have "j = unat (inptr_'' t)"
@@ -266,7 +283,7 @@ proof -
     assume "length cs < Suc q + (unat (insize_'' (inptr_''_update (\<lambda>a. a + 1) t)) - unat (inptr_'' (inptr_''_update (\<lambda>a. a + 1) t)))"
     then show "unat (insize_'' (inptr_''_update (\<lambda>a. a + 1) t)) - unat (inptr_'' (inptr_''_update (\<lambda>a. a + 1) t)) = 0"
       using pad lt i1 by simp
-  qed (rule hist)
+  qed (rule hist, rule eo)
 qed
 
 text \<open>An empty input buffer is refilled by \<open>fill_inbuf\<close>.\<close>
@@ -277,32 +294,35 @@ lemma inb_ok_empty:
   using assms by (simp add: inb_ok_def Let_def word_less_nat_alt)
 
 lemma inb_ok_filled:
-  assumes "filled cs q t t1"
+  assumes "filled cs q t t1" and eo: "eof_ok cs q t"
   shows "inb_ok cs (Suc q) t1"
 proof -
-  obtain h n sp where t1: "t1 = t\<lparr>heap_w8 := h, insize_'' := n, inptr_'' := 1, src_pos_'' := sp\<rparr>"
+  obtain h n sp where t1: "t1 = t\<lparr>heap_w8 := h, insize_'' := n, inptr_'' := 1, src_pos_'' := sp,
+      src_eof_'' := eof_upd cs q t\<rparr>"
     and n: "1 \<le> unat n" "unat n \<le> 32768"
     and hv: "\<forall>j<unat n. h (inbuf_'' t +\<^sub>p int j) = pbyte8 cs (q + j)"
     and sp: "unat sp = min (length cs) (q + unat n)"
     and pad: "length cs < q + unat n \<longrightarrow> unat n = 1"
     using assms by (auto simp: filled_def)
+  have f: "heap_w8 t1 = h" "insize_'' t1 = n" "inptr_'' t1 = 1" "src_pos_'' t1 = sp"
+    "src_eof_'' t1 = eof_upd cs q t" "inbuf_'' t1 = inbuf_'' t"
+    unfolding t1 by simp_all
   show ?thesis
-    unfolding inb_ok_def Let_def t1
+    unfolding inb_ok_def Let_def f
   proof (intro conjI allI impI)
     fix j
-    assume "j < unat (insize_'' (t\<lparr>heap_w8 := h, insize_'' := n, inptr_'' := 1, src_pos_'' := sp\<rparr>)) -
-               unat (inptr_'' (t\<lparr>heap_w8 := h, insize_'' := n, inptr_'' := 1, src_pos_'' := sp\<rparr>))"
+    assume "j < unat n - unat (1 :: 32 word)"
     then have "Suc j < unat n" by simp
     then have "h (inbuf_'' t +\<^sub>p int (Suc j)) = pbyte8 cs (q + Suc j)"
       using hv by blast
-    then show "heap_w8 (t\<lparr>heap_w8 := h, insize_'' := n, inptr_'' := 1, src_pos_'' := sp\<rparr>)
-        (inbuf_'' (t\<lparr>heap_w8 := h, insize_'' := n, inptr_'' := 1, src_pos_'' := sp\<rparr>) +\<^sub>p
-         int (unat (inptr_'' (t\<lparr>heap_w8 := h, insize_'' := n, inptr_'' := 1, src_pos_'' := sp\<rparr>)) + j)) =
-        pbyte8 cs (Suc q + j)"
+    then show "h (inbuf_'' t +\<^sub>p int (unat (1 :: 32 word) + j)) = pbyte8 cs (Suc q + j)"
       by simp
   next
-    show "inb_hist cs (Suc q) (t\<lparr>heap_w8 := h, insize_'' := n, inptr_'' := 1, src_pos_'' := sp\<rparr>)"
-      using hv[rule_format, of 0] n by (simp add: inb_hist_def)
+    show "inb_hist cs (Suc q) t1"
+      using hv[rule_format, of 0] n by (simp add: inb_hist_def eof_ok_def f)
+  next
+    show "eof_ok cs (Suc q) t1"
+      using eo by (auto simp: eof_ok_def eof_upd_def f)
   qed (use n sp pad in auto)
 qed
 
@@ -317,13 +337,13 @@ lemma src_ok_upd [simp]:
 lemma inb_ok_upd [simp]:
   "inb_ok cs q (bb_''_update fb t) = inb_ok cs q t"
   "inb_ok cs q (bk_''_update f t) = inb_ok cs q t"
-  by (simp_all add: inb_ok_def inb_hist_def)
+  by (simp_all add: inb_ok_def inb_hist_def eof_ok_def)
 
 lemma src_ok_filled:
   assumes "src_ok cs t" "filled cs q t t1"
   shows "src_ok cs t1"
 proof -
-  obtain h n sp where t1: "t1 = t\<lparr>heap_w8 := h, insize_'' := n, inptr_'' := 1, src_pos_'' := sp\<rparr>"
+  obtain h n sp where t1: "t1 = t\<lparr>heap_w8 := h, insize_'' := n, inptr_'' := 1, src_pos_'' := sp, src_eof_'' := eof_upd cs q t\<rparr>"
     and fr: "\<forall>p. \<not> in_buf (inbuf_'' t) 32768 p \<longrightarrow> h p = heap_w8 t p"
     using assms(2) by (auto simp: filled_def)
   show ?thesis
@@ -367,6 +387,23 @@ lemma la_filled:
 
 lemma dec_ok_dec_okl: "dec_ok cs i s \<longleftrightarrow> dec_okl cs i (bb_'' s) (bk_'' s) s"
   by (simp add: dec_ok_def dec_okl_def dec_oklr_def)
+
+text \<open>Three bytes before the end of the input, \<open>src_eof\<close> is not set (T18).\<close>
+
+lemma dec_oklr_eof0:
+  assumes "dec_oklr cs i b k s" "i + 24 \<le> 8 * length cs"
+  shows "src_eof_'' s = 0"
+proof -
+  have "inb_ok cs ((i + unat k) div 8) s" "unat k \<le> 24"
+    using assms(1) by (simp_all add: dec_oklr_def)
+  moreover have "(i + unat k) div 8 \<le> length cs"
+    using assms(2) \<open>unat k \<le> 24\<close> by simp
+  ultimately show ?thesis
+    by (auto simp: inb_ok_def eof_ok_def)
+qed
+
+lemma dec_ok_eof0: "dec_ok cs i s \<Longrightarrow> i + 24 \<le> 8 * length cs \<Longrightarrow> src_eof_'' s = 0"
+  by (rule dec_oklr_eof0[of cs i "bb_'' s" "bk_'' s"]) (simp_all add: dec_ok_def dec_oklr_def)
 
 definition dec_framel :: "lifted_globals \<Rightarrow> lifted_globals \<Rightarrow> bool" where
   "dec_framel s t \<longleftrightarrow> dec_erase (t\<lparr>outcnt_'' := 0\<rparr>) = dec_erase (s\<lparr>outcnt_'' := 0\<rparr>) \<and>
@@ -418,7 +455,7 @@ lemma filled_outcnt: "filled cs q s t \<Longrightarrow> outcnt_'' t = outcnt_'' 
   by (auto simp: filled_def)
 
 lemma inb_ok_outcnt [simp]: "inb_ok cs q (outcnt_''_update f t) = inb_ok cs q t"
-  by (simp add: inb_ok_def inb_hist_def)
+  by (simp add: inb_ok_def inb_hist_def eof_ok_def)
 
 context gzip_all_global_addresses
 begin
@@ -497,6 +534,8 @@ theorem NEEDBITS_loop:
     qed
     have sok': "src_ok cs (t\<lparr>outcnt_'' := w\<rparr>)"
       using sok by simp
+    have eoq: "eof_ok cs q (t\<lparr>outcnt_'' := w\<rparr>)"
+      using ib by (simp add: inb_ok_def eof_ok_def)
     show ?thesis
       apply runs_to_vcg
       subgoal by (rule v)
@@ -528,7 +567,7 @@ theorem NEEDBITS_loop:
             apply (frule laF)
             apply (frule dec_erase_filled(1))
             apply (frule dec_erase_filled(2))
-            apply (frule inb_ok_filled)
+            apply (frule inb_ok_filled[OF _ eoq])
             apply (frule src_ok_filled[OF sok'])
             apply (frule filled_outcnt)
             using k15 bk8 kM nb md' q' dec_framel_filled[OF fr] by (auto simp: dec_oklr_def kn_def)
@@ -615,6 +654,8 @@ theorem NEEDBITS_loopg:
     qed
     have sok': "src_ok cs (t\<lparr>outcnt_'' := w\<rparr>)"
       using sok by simp
+    have eoq: "eof_ok cs q (t\<lparr>outcnt_'' := w\<rparr>)"
+      using ib by (simp add: inb_ok_def eof_ok_def)
     show ?thesis
       apply runs_to_vcg
       subgoal using k15 by (simp add: kn_def word_less_nat_alt)
@@ -648,7 +689,7 @@ theorem NEEDBITS_loopg:
             apply (frule laF)
             apply (frule dec_erase_filled(1))
             apply (frule dec_erase_filled(2))
-            apply (frule inb_ok_filled)
+            apply (frule inb_ok_filled[OF _ eoq])
             apply (frule src_ok_filled[OF sok'])
             apply (frule filled_outcnt)
             using k15 bk8 kM nb md' q' dec_framel_filled[OF fr] by (auto simp: dec_oklr_def kn_def)

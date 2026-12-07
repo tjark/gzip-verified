@@ -428,7 +428,7 @@ subsection \<open>Repeating a code length\<close>
 
 lemma dec_statel_ll [simp]: "dec_statel cs i os b k w (ll_''_update f y) = dec_statel cs i os b k w y"
   by (simp add: dec_statel_def dec_okl_def dec_oklr_def la_def out_ok_def out_raw_def out_hist_def mem_ok_def valid_buf_def
-      src_ok_def bytes_at_def inb_ok_def inb_hist_def)
+      src_ok_def bytes_at_def inb_ok_def inb_hist_def eof_ok_def)
 
 lemma rep_loop:
   fixes i0 :: int and j0 x :: "32 word" and s :: lifted_globals

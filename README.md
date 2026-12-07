@@ -31,7 +31,7 @@ of CRC-32 and length. The proofs use Isabelle/HOL and AutoCorres2.
 The code follows Gzip's source text, file by file. It was changed only where
 AutoCorres2's C parser needs it, or to make the code independent of files and
 the operating system. The header comment of [`gzip.h`](code/gzip.h) lists every
-change (T1 to T17) and argues that each one preserves behaviour; the code
+change (T1 to T18) and argues that each one preserves behaviour; the code
 marks each change with its number. The main changes are:
 
 - expressions with side effects are split into separate statements;
@@ -39,6 +39,8 @@ marks each change with its number. The main changes are:
 - file I/O becomes in-memory buffers, and the caller supplies the time stamp
   and the file name that `zip` stores in the header;
 - `unzip` reads a single gzip member, like `gzip -dc`;
+- where Gzip exits on reading past the end of its input, `unzip` returns
+  error 4 instead;
 - `huft_build` is split into helper functions.
 
 Gzip compiles the same compressor and decompressor code on all architectures
@@ -117,6 +119,19 @@ every gzip member `cs` that the specification accepts (`gunzip cs = Some (out, m
 not only the output of `zip`, including headers with the optional fields
 FEXTRA, FNAME, FCOMMENT and FHCRC.
 
+`unzip` is also verified on arbitrary input: `unzip'_total` in
+[`proofs/unzip/Unzip_Total.thy`](proofs/unzip/Unzip_Total.thy) shows that on
+any input `cs` it terminates without undefined behaviour, and that if it
+returns 0, the specification accepts `cs` with the same output. This needs an
+output buffer of at least 258 bytes per input bit plus slack
+(`258 * (8 * length cs + 2^20) <= cap`) and `cap <= 2^62`. Together with
+`unzip'_correct` and the bound `gunzip_length` (at most 258 output bytes per
+input bit), `unzip'_iff` shows that `unzip` returns 0 exactly when `gunzip`
+accepts the input, with the same output. The one exception is the old gzip
+magic number `1f 9e`, which Gzip accepts and RFC 1952 does not: for such input
+`unzip` may succeed although `gunzip` rejects it; `gunzip_gz` is the
+specification with both magic numbers, and `unzip'_total` is stated for it.
+
 The theorems hold for both variants of `longest_match`: they make no
 assumption about `unaligned_ok`, and `longest_match'_correct` in
 [`proofs/zip/Zip_Longest_Match_Unaligned.thy`](proofs/zip/Zip_Longest_Match_Unaligned.thy)
@@ -154,7 +169,7 @@ others. The proofs state sizes such as `n` and `cap` with the type `ulg`, C's
   valid encoding of its input, not that it produces Gzip's exact bytes. The
   tests in `test/` check that `zip` produces the same bytes as the system
   Gzip.
-- **That the C code matches Gzip.** The changes T1 to T17 and C1 to C4 (in
+- **That the C code matches Gzip.** The changes T1 to T18 and C1 to C4 (in
   `gnulib/crc.c`) are argued in comments and checked by the tests, not
   proved.
 - **Gzip's unaligned loads.** With `UNALIGNED_OK`, Gzip reads two bytes of
@@ -162,10 +177,12 @@ others. The proofs state sizes such as `n` and `cap` with the type `ulg`, C's
   such loads undefined, and the C parser's alignment guard rejects them.
   `deflate.c` assembles the 16-bit value from the two bytes instead (T13),
   and the proofs are about that.
-- **Invalid input to `unzip`.** The theorems are only about `unzip` on gzip
-  members that the specification accepts. On some truncated or corrupt
-  input, `fill_inbuf` (`util.c`) supplies zero bytes where Gzip would report
-  a read error, and the code may loop forever.
+- **Which error `unzip` returns on invalid input.** The theorems show that
+  `unzip` rejects every input that the specification rejects (apart from the
+  old magic number, see above), but not which nonzero code it returns. Where
+  Gzip reports an unexpected end of file, `fill_inbuf` (`util.c`) supplies
+  zero bytes and records the read in `src_eof`, and `unzip` returns 4 (T18);
+  the tests check this.
 - **The machine model.** The theorem is about AutoCorres2's translation of
   the C code for one target architecture, chosen by `L4V_ARCH`. That
   translation fixes the sizes of the C types and the semantics of the
@@ -233,7 +250,7 @@ Everything is in one session, `Gzip` (chapter `AFP`), defined in [`ROOT`](ROOT):
 | `code/` | the C code, in files named after Gzip's (`bits.c`, `trees.c`, `deflate.c`, `inflate.c`, `util.c`, `zip.c`, `unzip.c`, `gzip.c`, `gzip.h`, `tailor.h`), gnulib's CRC-32 in `gnulib/`, and the wrapper `gzip_all.c` |
 | `.` | AutoCorres2 translation of `gzip_all.c` ([`Gzip_C.thy`](Gzip_C.thy)) and the round trip theorem `zip_round_trip` ([`Gzip_Roundtrip.thy`](Gzip_Roundtrip.thy)) |
 | `proofs/spec/` | specification of DEFLATE (`Deflate_*`) and of the gzip format and CRC-32 (`Gzip_Spec`, `Gzip_Encode`, `Crc32_Slice`), independent of the C code, and its tests |
-| `proofs/unzip/` | the decompressor `unzip` (`Unzip_*`, header in `Unzip_Header`), with the models `Bit_Buffer` of the bit buffer and `Huft_*` of `huft_build`'s tables, and gnulib's CRC-32 (`Crc32_*`); main theorem `unzip'_correct` in `Unzip` |
+| `proofs/unzip/` | the decompressor `unzip` (`Unzip_*`, header in `Unzip_Header`), with the models `Bit_Buffer` of the bit buffer and `Huft_*` of `huft_build`'s tables, and gnulib's CRC-32 (`Crc32_*`); main theorems `unzip'_correct` in `Unzip` and `unzip'_total`, `unzip'_iff` in `Unzip_Total` (arbitrary input; `Huft_Safe`, `Huft_Total` and `Unzip_Total_*` for the parts) |
 | `proofs/zip/` | the compressor `zip` at all levels (`Zip_*`), with the models `Huffman_Tree` and `Length_Rle`; main theorem `zip'_correct` in `Zip` |
 | `document/` | `root.tex` and `root.bib` of the proof document |
 

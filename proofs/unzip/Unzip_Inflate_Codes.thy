@@ -4,6 +4,43 @@ begin
 
 section \<open>\<open>inflate_codes\<close>\<close>
 
+subsection \<open>The position in the bit stream never decreases\<close>
+
+lemma get_bits_pos: "get_bits bs i n = Some (v, j) \<Longrightarrow> j = i + n"
+  by (simp add: get_bits_def split: if_splits)
+
+lemma decode_sym_pos: "decode_sym ls bs i = Some (s, j) \<Longrightarrow> i \<le> j"
+  by (auto elim: decode_symE)
+
+lemma inflate_codes_pos:
+  assumes "inflate_codes lt dt bs i = Some y"
+  shows "i \<le> snd y"
+  apply (rule inflate_codes.raw_induct[where P = "\<lambda>lt dt bs i y. i \<le> snd y", OF _ assms])
+  subgoal premises p for f lt dt bs i y
+  proof -
+    obtain z where z: "decode_sym lt bs i = Some z" and r: "(case z of (s, i) \<Rightarrow>
+        if s < 256 then do { (ts, i) \<leftarrow> f lt dt bs i; Some (Lit (word_of_nat s) # ts, i) }
+        else if s = 256 then Some ([], i)
+        else if s < 286 then do {
+          (e, i) \<leftarrow> get_bits bs i (len_extra ! (s - 257));
+          (d, i) \<leftarrow> decode_sym dt bs i;
+          if d < 30 then do {
+            (e', i) \<leftarrow> get_bits bs i (dist_extra ! d);
+            (ts, i) \<leftarrow> f lt dt bs i;
+            Some (Copy (len_base ! (s - 257) + e) (dist_base ! d + e') # ts, i)
+          } else None
+        } else None) = Some y"
+      using p(2) by (auto simp: bind_eq_Some_conv)
+    obtain sy j where zj: "z = (sy, j)"
+      by (cases z)
+    have ij: "i \<le> j"
+      using decode_sym_pos z zj by blast
+    show ?thesis
+      using r ij unfolding zj
+      by (auto simp: bind_eq_Some_conv split: if_splits dest!: p(1) get_bits_pos decode_sym_pos)
+  qed
+  done
+
 lemma inflate_codes_SomeE:
   assumes "inflate_codes lt dt bs j = Some (ts, i')"
   obtains (lit) sy j1 ts3 where "decode_sym lt bs j = Some (sy, j1)" "sy < 256"
@@ -130,9 +167,9 @@ definition LIT :: "32 word \<Rightarrow> ulg \<Rightarrow> 32 word \<Rightarrow>
      return (b, k, w)
    }"
 
-definition ic_body :: "32 word \<Rightarrow> 32 word \<Rightarrow> int \<Rightarrow> int \<Rightarrow> ulg \<times> 32 word \<times> 32 word \<Rightarrow>
+definition ic_body0 :: "32 word \<Rightarrow> 32 word \<Rightarrow> int \<Rightarrow> int \<Rightarrow> ulg \<times> 32 word \<times> 32 word \<Rightarrow>
     (int + ulg \<times> 32 word \<times> 32 word, ulg \<times> 32 word \<times> 32 word, lifted_globals) exn_monad" where
-  "ic_body tz0 tz1 bl bd = (\<lambda>(b, k, w). do {
+  "ic_body0 tz0 tz1 bl bd = (\<lambda>(b, k, w). do {
      (b, e, k, t) \<leftarrow> DEC tz0 bl w b k;
      condition (\<lambda>s. e = 0x10)
        (liftE (LIT t b k w))
@@ -156,6 +193,20 @@ definition ic_body :: "32 word \<Rightarrow> 32 word \<Rightarrow> int \<Rightar
         })
    })"
 
+text \<open>The loop body starts with the check of \<open>src_eof\<close> (T18).\<close>
+
+definition ic_body :: "32 word \<Rightarrow> 32 word \<Rightarrow> int \<Rightarrow> int \<Rightarrow> ulg \<times> 32 word \<times> 32 word \<Rightarrow>
+    (int + ulg \<times> 32 word \<times> 32 word, ulg \<times> 32 word \<times> 32 word, lifted_globals) exn_monad" where
+  "ic_body tz0 tz1 bl bd = (\<lambda>(b, k, w). do {
+     condition (\<lambda>s. src_eof_'' s \<noteq> 0) (throw (Inl 1)) skip;
+     ic_body0 tz0 tz1 bl bd (b, k, w)
+   })"
+
+lemma runs_to_eof_skip:
+  assumes "src_eof_'' s = 0" "f \<bullet> s \<lbrace>Q\<rbrace>"
+  shows "(do { condition (\<lambda>s. src_eof_'' s \<noteq> 0) (throw x) skip; f }) \<bullet> s \<lbrace>Q\<rbrace>"
+  using assms by runs_to_vcg simp_all
+
 lemma inflate_codes_eq:
   "inflate_codes' tz0 tz1 bl bd = do {
      guard (\<lambda>s. bl < 17);
@@ -176,7 +227,7 @@ lemma inflate_codes_eq:
   unfolding inflate_codes'_def
   apply (simp only: NB_def[symmetric] DW_def[symmetric] cstep_def[symmetric])
   apply (simp only: DEC_bind COPY_bind)
-  apply (simp only: ic_body_def LIT_def)
+  apply (simp only: ic_body_def ic_body0_def LIT_def prod.case)
   done
 
 subsection \<open>Decoding with the tables\<close>
@@ -372,11 +423,11 @@ definition ic_post :: "byte list \<Rightarrow> nat list \<Rightarrow> nat list \
      (\<exists>b k w. r = Result (b, k, w) \<and> (\<exists>j' os1' ts'. dec_statel cs j' os1' b k w t \<and>
         inflate_codes lt dt (bytes_bits cs) j' = Some (ts', i') \<and> lz_decode ts' os1' = Some os' \<and> length ts' < n)))"
 
-lemma ic_step:
+lemma ic_step0:
   assumes tabs: "ic_tabs lt dt Ll Ld tz0 tz1 (pool_of s)" and st: "dec_statel cs j os1 b k w s"
     and sp: "inflate_codes lt dt (bytes_bits cs) j = Some (ts, i')" and lz: "lz_decode ts os1 = Some os'"
     and room: "length os' \<le> unat (dst_cap_'' s)" and Ll: "Ll \<le> 16" and Ld: "Ld \<le> 16"
-  shows "ic_body tz0 tz1 (int Ll) (int Ld) (b, k, w) \<bullet> s \<lbrace>ic_post cs lt dt i' os' (length ts) s\<rbrace>"
+  shows "ic_body0 tz0 tz1 (int Ll) (int Ld) (b, k, w) \<bullet> s \<lbrace>ic_post cs lt dt i' os' (length ts) s\<rbrace>"
   using sp
 proof (cases rule: inflate_codes_SomeE)
   case (lit sy j1 ts3)
@@ -385,7 +436,7 @@ proof (cases rule: inflate_codes_SomeE)
   have lv: "lit_v sy = (16, sy)"
     using lit(2) by (simp add: lit_v_def)
   show ?thesis
-    unfolding ic_body_def prod.case
+    unfolding ic_body0_def prod.case
     apply runs_to_vcg
     apply (rule runs_to_weaken[OF dec_lit[OF tabs st lit(1) sy Ll]])
     subgoal premises p for r u
@@ -432,7 +483,7 @@ next
   have lv: "lit_v 256 = (15, 256)"
     by (simp add: lit_v_def)
   show ?thesis
-    unfolding ic_body_def prod.case
+    unfolding ic_body0_def prod.case
     apply runs_to_vcg
     apply (rule runs_to_weaken[OF dec_lit[OF tabs st eob(1) sy Ll]])
     subgoal premises p for r u
@@ -475,7 +526,7 @@ next
     using copy(7) pbits_get_bits[of j3 "dist_extra ! d" cs]
     by (auto simp: get_bits_def split: if_splits)
   show ?thesis
-    unfolding ic_body_def prod.case
+    unfolding ic_body0_def prod.case
     apply runs_to_vcg
     apply (rule runs_to_weaken[OF dec_lit[OF tabs st copy(1) copy(3) Ll]])
     subgoal premises p for r u
@@ -675,6 +726,21 @@ next
     done
 qed
 
+lemma ic_step:
+  assumes tabs: "ic_tabs lt dt Ll Ld tz0 tz1 (pool_of s)" and st: "dec_statel cs j os1 b k w s"
+    and sp: "inflate_codes lt dt (bytes_bits cs) j = Some (ts, i')" and lz: "lz_decode ts os1 = Some os'"
+    and room: "length os' \<le> unat (dst_cap_'' s)" and Ll: "Ll \<le> 16" and Ld: "Ld \<le> 16"
+    and eb: "i' + 24 \<le> 8 * length cs"
+  shows "ic_body tz0 tz1 (int Ll) (int Ld) (b, k, w) \<bullet> s \<lbrace>ic_post cs lt dt i' os' (length ts) s\<rbrace>"
+proof -
+  have "j \<le> i'"
+    using inflate_codes_pos[OF sp] by simp
+  then have "src_eof_'' s = 0"
+    using st eb by (intro dec_oklr_eof0[of cs j b k s]) (auto simp: dec_statel_def dec_okl_def)
+  then show ?thesis
+    unfolding ic_body_def prod.case by (rule runs_to_eof_skip[OF _ ic_step0[OF tabs st sp lz room Ll Ld]])
+qed
+
 subsection \<open>The loop\<close>
 
 lemma pool_of_writeback [simp]: "pool_of (s\<lparr>outcnt_'' := w, bb_'' := b, bk_'' := k\<rparr>) = pool_of s"
@@ -684,6 +750,7 @@ theorem inflate_codes'_correct:
   assumes tabs: "ic_tabs lt dt Ll Ld tz0 tz1 (pool_of s)" and st: "dec_state cs i os s"
     and sp: "inflate_codes lt dt (bytes_bits cs) i = Some (ts, i')" and lz: "lz_decode ts os = Some os'"
     and room: "length os' \<le> unat (dst_cap_'' s)" and Ll: "Ll \<le> 16" and Ld: "Ld \<le> 16"
+    and eb: "i' + 24 \<le> 8 * length cs"
   shows "inflate_codes' tz0 tz1 (int Ll) (int Ld) \<bullet> s \<lbrace>\<lambda>r t. r = Result 0 \<and> dec_state cs i' os' t \<and>
     pool_of t = pool_of s \<and> dst_cap_'' t = dst_cap_'' s \<and> doe t = doe s\<rbrace>"
 proof -
@@ -740,7 +807,7 @@ proof -
         using room ct by simp
       show ?thesis
         unfolding v
-        apply (rule runs_to_weaken[OF ic_step[OF tabs' w(1-3) room' Ll Ld]])
+        apply (rule runs_to_weaken[OF ic_step[OF tabs' w(1-3) room' Ll Ld eb]])
         subgoal premises q for r u
         proof -
           have cu: "dst_cap_'' u = dst_cap_'' s" and du: "doe u = doe s"

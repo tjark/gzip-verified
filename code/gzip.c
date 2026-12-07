@@ -21,7 +21,7 @@
    Modified by Tjark Weber in November and December 2026 for verification
    with Isabelle/AutoCorres2: the global variables of Gzip 1.15's gzip.c
    that the code uses, and get_method for the gzip format, changed as
-   described in gzip.h, (T1) to (T17); the code marks each change with its
+   described in gzip.h, (T1) to (T18); the code marks each change with its
    number.  */
 
 #include "tailor.h"

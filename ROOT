@@ -51,6 +51,17 @@ session Gzip = AutoCorres2_Main +
     Unzip_Inflate_Block
     Unzip_Header
     Unzip
+    Huft_Total
+    Huft_Safe
+    Unzip_Huft_Total
+    Unzip_Huft_Safe
+    Unzip_Total_Decode
+    Unzip_Total_Codes
+    Unzip_Total_Dynamic
+    Unzip_Total_Block
+    Unzip_Total_Top
+    Unzip_Total_Header
+    Unzip_Total
 
     Zip_Output
     Zip_Gen_Codes

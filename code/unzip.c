@@ -19,7 +19,7 @@
 
    Modified by Tjark Weber in November and December 2026 for verification
    with Isabelle/AutoCorres2: unzip of Gzip 1.15's unzip.c for the gzip
-   format, changed as described in gzip.h, (T1) to (T17); the code marks
+   format, changed as described in gzip.h, (T1) to (T18); the code marks
    each change with its number.  */
 
 #include "tailor.h"
@@ -28,8 +28,9 @@
 /* unzip.c for the gzip format: read the header (get_method), inflate, and
    check the trailer.  Returns OK (0); -1 if the header is not supported
    (gzip: "not in gzip format" and others); the error code of gzip_inflate
-   (1, 2: invalid data; 3: out of table memory), where gzip exits; or ERROR
-   (1) for a crc or length error.  */
+   (1, 2: invalid data; 3: out of table memory), where gzip exits; 4 if the
+   input ends too early (gzip: "unexpected end of file"); or ERROR (1) for
+   a crc or length error.  */
 int unzip (const uch *in, ulg n, uch *out, ulg cap, struct gz_work *work)
 {
   off_t orig_bytes_out;
@@ -49,6 +50,7 @@ int unzip (const uch *in, ulg n, uch *out, ulg cap, struct gz_work *work)
   src = in;
   src_len = n;
   src_pos = 0;
+  src_eof = 0;
   dst = out;
   dst_cap = cap;
   gz_dst_len = 0;
@@ -60,6 +62,8 @@ int unzip (const uch *in, ulg n, uch *out, ulg cap, struct gz_work *work)
 
   {
     int method = get_method ();   /* gzip.c (T1) */
+    if (src_eof)                  /* gzip exits on reading past the end (T18) */
+      return 4;
     if (method < 0)
       return -1;
   }
@@ -71,6 +75,8 @@ int unzip (const uch *in, ulg n, uch *out, ulg cap, struct gz_work *work)
   /* Decompress */
   {
     int res = gzip_inflate ();
+    if (src_eof)                  /* T18 */
+      return 4;
     /* gzip exits here if res != 0: xalloc_die for 3, gzip_error otherwise */
     if (res != 0)
       return res;
@@ -85,6 +91,8 @@ int unzip (const uch *in, ulg n, uch *out, ulg cap, struct gz_work *work)
     uch c = get_byte ();   /* May cause an error if EOF.  */
     buf[i] = c;
   }
+  if (src_eof)                    /* T18 */
+    return 4;
   orig_crc = LG (buf, 0);
   orig_len = LG (buf, 4);
   len &= 0xffffffff;          /* compare modulo 2^32 */

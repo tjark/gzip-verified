@@ -14,6 +14,9 @@ text \<open>\<open>rd_ok cs q s\<close>: the input reader is at byte \<open>q\<c
 definition rd_ok :: "byte list \<Rightarrow> nat \<Rightarrow> lifted_globals \<Rightarrow> bool" where
   "rd_ok cs q s \<longleftrightarrow> src_ok cs s \<and> inb_ok cs q s"
 
+lemma rd_ok_eof0: "rd_ok cs q s \<Longrightarrow> q \<le> length cs \<Longrightarrow> src_eof_'' s = 0"
+  by (auto simp: rd_ok_def inb_ok_def eof_ok_def)
+
 theorem get_byte'_correct:
   assumes rd: "rd_ok cs q s"
   shows "get_byte' \<bullet> s \<lbrace>\<lambda>r t. r = Result (pbyte8 cs q) \<and> rd_ok cs (Suc q) t \<and> dec_frame s t\<rbrace>"
@@ -40,12 +43,14 @@ proof -
     proof -
       have sp: "unat (src_pos_'' s) = min (length cs) q"
         using inb_ok_empty[OF ib p] .
+      have eo: "eof_ok cs q s"
+        using ib by (simp add: inb_ok_def)
       show ?thesis
         apply runs_to_vcg
         apply (rule runs_to_weaken[OF fill_inbuf'_correct[OF sok sp]])
         apply clarsimp
         subgoal for t
-          using src_ok_filled[OF sok] inb_ok_filled dec_erase_filled(1,2)
+          using src_ok_filled[OF sok] inb_ok_filled[OF _ eo] dec_erase_filled(1,2)
           by (simp add: rd_ok_def dec_frame_def)
         done
     qed
@@ -128,7 +133,7 @@ lemma src_ok_crc [simp]: "src_ok cs (crc_''_update f s) = src_ok cs s"
   by (simp add: src_ok_def bytes_at_def valid_buf_def)
 
 lemma inb_ok_crc [simp]: "inb_ok cs q (crc_''_update f s) = inb_ok cs q s"
-  by (simp add: inb_ok_def inb_hist_def)
+  by (simp add: inb_ok_def inb_hist_def eof_ok_def)
 
 lemma rd_ok_crc [simp]: "rd_ok cs q (crc_''_update f s) = rd_ok cs q s"
   by (simp add: rd_ok_def)

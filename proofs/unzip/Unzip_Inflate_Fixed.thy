@@ -81,7 +81,7 @@ lemma dec_state_upd:
   "dec_state cs i os (huft_m_''_update g y) = dec_state cs i os y"
   "dec_state cs i os (huft_used_''_update h y) = dec_state cs i os y"
   by (simp_all add: dec_state_def dec_ok_def la_def out_ok_def out_raw_def out_hist_def mem_ok_def valid_buf_def
-      src_ok_def bytes_at_def inb_ok_def inb_hist_def)
+      src_ok_def bytes_at_def inb_ok_def inb_hist_def eof_ok_def)
 
 lemma dec_state_hbe:
   assumes "hbe t = hbe y"
@@ -89,7 +89,7 @@ lemma dec_state_hbe:
 proof -
   have e: "dec_state cs i os (hbe x) = dec_state cs i os x" for x
     by (simp add: hbe_def dec_state_def dec_ok_def la_def out_ok_def out_raw_def out_hist_def mem_ok_def
-        valid_buf_def src_ok_def bytes_at_def inb_ok_def inb_hist_def)
+        valid_buf_def src_ok_def bytes_at_def inb_ok_def inb_hist_def eof_ok_def)
   show ?thesis
     using e[of t] e[of y] assms by simp
 qed
@@ -328,6 +328,7 @@ theorem inflate_fixed'_correct:
     and sp: "inflate_codes fixed_lit_lens fixed_dist_lens (bytes_bits cs) i = Some (ts, i')"
     and lz: "lz_decode ts os = Some os'" and room: "length os' \<le> unat (dst_cap_'' s)"
     and us: "unat (huft_used_'' s) = used" "used \<le> 4000" and pv: "pool_valid s" and ct: "ctabs_ok s"
+    and eb: "i' + 24 \<le> 8 * length cs"
   shows "inflate_fixed' \<bullet> s \<lbrace>\<lambda>r t.
     (r = Result 0 \<and> dec_state cs i' os' t \<and> dst_cap_'' t = dst_cap_'' s \<and> pool_valid t \<and> ble t = ble s)\<rbrace>"
   unfolding inflate_fixed'_def
@@ -457,7 +458,7 @@ theorem inflate_fixed'_correct:
             qed
             have room2: "length os' \<le> unat (dst_cap_'' t2)"
               using room ok2(3) by simp
-            note IC = inflate_codes'_correct[OF tabs ok2(2) sp lz room2, of, simplified]
+            note IC = inflate_codes'_correct[OF tabs ok2(2) sp lz room2 _ _ eb, simplified]
             show ?thesis
               unfolding ok2(1)
               apply (simp add: ok(5) ok2(4))

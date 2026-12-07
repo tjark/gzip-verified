@@ -19,7 +19,7 @@
 
    Modified by Tjark Weber in November and December 2026 for verification
    with Isabelle/AutoCorres2: Gzip 1.15's inflate.c, changed as described
-   in gzip.h, (T1) to (T17); the code marks each change with its number.  */
+   in gzip.h, (T1) to (T18); the code marks each change with its number.  */
 
 #include "tailor.h"
 #include "gzip.h"
@@ -356,6 +356,8 @@ static int inflate_codes (unsigned tl, unsigned td, int bl, int bd)
   md = mask_bits[bd];
   for (;;)
   {
+    if (src_eof)       /* gzip has exited on reading past the end (T18) */
+      return 1;
     NEEDBITS((unsigned)bl)
     if ((e = huft_pool[t = tl + ((unsigned)b & ml)].e) > 16)
       do {
@@ -701,7 +703,7 @@ int gzip_inflate (void)
     huft_used = 0;   /* the pool is free (T5) */
     if ((r = inflate_block()) != 0)
       return r;
-  } while (!inflate_e);
+  } while (!inflate_e && !src_eof);   /* T18 */
 
   while (bk >= 8) {
     bk -= 8;
