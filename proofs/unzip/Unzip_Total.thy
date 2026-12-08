@@ -645,7 +645,7 @@ theorem unzip'_gen:
 proof -
   define S1 where "S1 = s\<lparr>inbuf_'' := ib, window_'' := wd, huft_pool_'' := hpl, hdr_'' := hb, src_'' := inp,
     src_len_'' := n, src_pos_'' := 0, src_eof_'' := 0, dst_'' := outp, dst_cap_'' := cap, gz_dst_len_'' := 0,
-    gz_dst_overflow_'' := 0, inptr_'' := 0, insize_'' := 0, outcnt_'' := 0, bytes_out_'' := 0\<rparr>"
+    gz_dst_overflow_'' := 0, outcnt_'' := 0, insize_'' := 0, inptr_'' := 0, bytes_in_'' := 0, bytes_out_'' := 0\<rparr>"
   have rd1: "rd_ok cs 0 S1"
     using src bufs unfolding S1_def
     by (simp add: rd_ok_def src_ok_def inb_ok_def inb_hist_def eof_ok_def bytes_at_def valid_buf_def not_in_buf_swap)

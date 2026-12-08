@@ -8,7 +8,7 @@ context gzip_all_global_addresses
 begin
 
 lemma trailer_loopT:
-  fixes buf0 :: "8 word[8]"
+  fixes buf0 :: "8 word[24]"
   assumes rd: "rd_ok cs q s"
   shows "whileLoop (\<lambda>(buf, i) s. i < 8)
      (\<lambda>(buf, i). do {
@@ -18,7 +18,7 @@ lemma trailer_loopT:
       }) (buf0, 0) \<bullet> s \<lbrace>\<lambda>r t. \<exists>buf. r = Result (buf, 8) \<and> (\<forall>j<8. buf.[j] = pbyte8 cs (q + j)) \<and> dec_frame s t \<and>
         rd_ok cs (q + 8) t\<rbrace>"
 proof -
-  define I where "I = (\<lambda>(buf :: 8 word[8], i :: int) (t :: lifted_globals). \<exists>k. i = int k \<and> k \<le> 8 \<and>
+  define I where "I = (\<lambda>(buf :: 8 word[24], i :: int) (t :: lifted_globals). \<exists>k. i = int k \<and> k \<le> 8 \<and>
     rd_ok cs (q + k) t \<and> (\<forall>j<k. buf.[j] = pbyte8 cs (q + j)) \<and> dec_frame s t)"
   show ?thesis
     apply (rule runs_to_whileLoop_res'[where I = I and R = "measure (\<lambda>((buf, i), t). nat (8 - i))"])
@@ -108,7 +108,7 @@ qed
 
 
 lemma trailer_conv:
-  fixes buf :: "8 word[8]"
+  fixes buf :: "8 word[24]"
   assumes b: "\<forall>j<8. buf.[j] = cs ! (q + j)" and ql: "q + 8 \<le> length cs"
     and xc: "SCAST(32 signed \<rightarrow> addr_bitsize) (UCAST(8 \<rightarrow> 32 signed) (buf.[0]) || (UCAST(8 \<rightarrow> 32 signed) (buf.[Suc 0]) << 8)) ||
       (SCAST(32 signed \<rightarrow> addr_bitsize) (UCAST(8 \<rightarrow> 32 signed) (buf.[2]) || (UCAST(8 \<rightarrow> 32 signed) (buf.[3]) << 8)) << 16) =

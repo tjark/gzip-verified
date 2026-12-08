@@ -193,7 +193,7 @@ definition ic_body0 :: "32 word \<Rightarrow> 32 word \<Rightarrow> int \<Righta
         })
    })"
 
-text \<open>The loop body starts with the check of \<open>src_eof\<close> (T18).\<close>
+text \<open>The loop body starts with the check of \<open>src_eof\<close> (T6).\<close>
 
 definition ic_body :: "32 word \<Rightarrow> 32 word \<Rightarrow> int \<Rightarrow> int \<Rightarrow> ulg \<times> 32 word \<times> 32 word \<Rightarrow>
     (int + ulg \<times> 32 word \<times> 32 word, ulg \<times> 32 word \<times> 32 word, lifted_globals) exn_monad" where

@@ -11,6 +11,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/types.h>
+#include <stdbool.h>
+/* What gzip.h needs from tailor.h, which conflicts with the system headers */
+#define near
+#define _GL_ATTRIBUTE_CONST __attribute__ ((__const__))
+#define _GL_ATTRIBUTE_PURE  __attribute__ ((__pure__))
 #include "../code/gzip.h"
 
 static struct gz_work w;

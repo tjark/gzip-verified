@@ -54,7 +54,7 @@ definition fill_inv :: "byte list \<Rightarrow> lifted_globals \<Rightarrow> lif
 
 text \<open>
   The state after \<open>fill_inbuf\<close> when it returns the \<open>q\<close>-th byte. Reading past the end of the
-  input sets \<open>src_eof\<close> (T18).
+  input sets \<open>src_eof\<close> (T6).
 \<close>
 
 definition eof_upd :: "byte list \<Rightarrow> nat \<Rightarrow> lifted_globals \<Rightarrow> 32 signed word" where

@@ -10,7 +10,7 @@
    Basis: GNU Gzip release 1.15 (2026-09-20), tag v1.15 of
    git://git.savannah.gnu.org/gzip.git, commit
    e6263160768c73f6117f3c1de78291a60f2cb796.  The CRC-32 is gnulib's
-   crc.c (gnulib/crc.c and gnulib/crc.h, see T14), at commit
+   crc.c (gnulib/crc.c and gnulib/crc.h, see T3), at commit
    331c8d065a8a753de71f084f068473ccd5e4c34a, Gzip 1.15's gnulib submodule.
 
    Copyright (C) 1997-1999, 2001, 2006-2007, 2009-2026 Free Software
@@ -22,7 +22,7 @@
    Modified by Tjark Weber in November and December 2026: the declarations
    of Gzip 1.15's gzip.h that the extracted code uses, together with the
    in-memory interface of zip and unzip, changed as described in (T1) to
-   (T18) below, which also lists the changes to the .c files.
+   (T16) below, which also lists the changes to the .c files.
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -39,12 +39,15 @@
 
    Configuration: any level (the global level of gzip.c), with or without
    --rsyncable (the global rsync of gzip.c), no DEBUG, no ASMV, no
-   FORCE_METHOD, no IBM_Z_DFLTCC,
-   no PKZIP_BUG_WORKAROUND, no SMALL_MEM, no MEDIUM_MEM, no MSDOS (so
-   near is empty and there is no MAXSEG_64K), INBUFSIZ = OUTBUFSIZ = 0x8000
-   (gzip allows any INBUFSIZ >= LIT_BUFSIZE).  UNALIGNED_OK is supported:
-   as in gzip's tailor.h, it is defined on RISC-V when the compiler defines
+   FORCE_METHOD, no FULL_SEARCH, no IBM_Z_DFLTCC, no PKZIP_BUG_WORKAROUND,
+   no SMALL_MEM, no MEDIUM_MEM, no MSDOS (so near is empty and there is no
+   MAXSEG_64K), INBUFSIZ = OUTBUFSIZ = 0x8000 (Gzip's default is 0x40000;
+   gzip allows any INBUFSIZ >= LIT_BUFSIZE, and the buffer sizes do not
+   change the output of zip or unzip).  UNALIGNED_OK is supported: as in
+   gzip's tailor.h, it is defined on RISC-V when the compiler defines
    __riscv_misaligned_fast, and it can be defined on the command line.
+   Code for other configurations (#ifdef DEBUG and so on) is omitted
+   without a marker; preprocessor defaults and checks are kept.
 
    Architectures: Gzip 1.15 compiles the same deflate.c, trees.c, bits.c,
    inflate.c and util.c on 32-bit ARM, ARM64, RISC-V 64 and x86-64.  The
@@ -57,96 +60,35 @@
    the CRC of at least 16 bytes with these instructions instead
    (gnulib/crc.c).
 
-   The code follows gzip's text.  All changes preserve behaviour; they are
-   needed because the C parser of AutoCorres2 only accepts a subset of C,
-   or they make the code independent of files and the operating system:
+   The code follows Gzip's text, including its comments and layout, and
+   marks each change with its number.  The changes fall into three
+   groups: T1-T7 fix the scope of the code (only zip and unzip, without
+   files, the operating system and the C library); T8-T12 keep its data
+   in global variables and caller-supplied buffers, which the proofs are
+   built on; and T13-T16 work around the subset of C that the C parser
+   and AutoCorres2 accept.  All changes preserve behaviour, except where
+   a rule states a difference (T5, T6, T12).
 
-   (T1)  The C parser rejects side effects on global variables inside
-         expressions, side effects in the right operand of && and || and
-         in the operands of ?:, the comma operator, chained assignments to
-         global variables and two assignments to one variable in the same
-         expression.  Such expressions are split into statements, and the
-         macros put_byte, put_short, pqremove, INSERT_STRING and NEEDBITS
-         (with GETBYTE and NEXTBYTE) became statements.  In longest_match,
-         the loop conditions "(cur_match = prev[...]) > limit &&
-         --chain_length != 0" and "*++scan == *++match && ..." became a
-         break and MATCH_STEP.
-   (T2)  Pointers into gzip's global arrays (window, prev/head, inbuf,
-         outbuf, the Huffman trees, the huft tables, the code lengths of
-         huft_build) became indices; AutoCorres2 fails on gzip's
-         head = prev + WSIZE.  The five ct_data trees share one array
-         trees[]; a "tree pointer" is the offset of the tree in it.
-         tree_desc pointers became an index into descs[].  NULL pointers
-         became -1 (buffers, NO_TREE) or 0 (huft).
-   (T3)  Locals whose address is taken became static globals (no recursion
-         or reentrancy): the code lengths ll (l of inflate_fixed, ll of
-         inflate_dynamic) and the output parameters *t, *m of huft_build
-         (huft_t, huft_m) and *e of inflate_block (inflate_e).
-   (T4)  Unions in ct_data and struct huft became plain structs: no field
-         is read after the other field of its union has been written.
-   (T5)  malloc/free for huft tables became a bump allocator over a
-         static pool that is reset before each block; huft_free is a
-         no-op.  An exhausted pool returns 3 like a failing malloc.
-   (T6)  memcpy/memzero became loops.  In inflate_codes, the memcpy fast
-         path is replaced by the byte-wise loop that gzip uses with DEBUG.
-   (T7)  File I/O: zip and unzip take the input and the output as buffers
-         instead of file descriptors.  read_buf (file_read of zip.c) reads
-         from the buffer src[0..src_len), flush_outbuf and flush_window
-         append to dst[0..dst_cap).  fill_inbuf supplies zero bytes after
-         the end of the input, where gzip reports a read error and exits
-         (but see T18).
-         unzip returns an error code where gzip exits or reports an error
-         (see unzip).  The caller supplies zip's time stamp, which gzip's
-         zip computes from time_stamp (0 if out of range), and the file
-         name to store, which gzip's zip computes with gzip_base_name
-         (NULL for no name, as for gzip -n or standard input).
-   (T8)  Code that only matters for set_file_type, statistics
-         (input_len, hufts), tracing and assertions is omitted.
-         gzip_error, which exits in gzip, loops.  Of gzip's input formats,
-         unzip handles the gzip format (get_method's first branch), with
-         any number of members, followed by nothing, zero bytes or
-         garbage, which gzip ignores with a warning; get_method returns -1
-         where gzip -d would decompress a zip file (as the first member) or
-         a pack, compress or lzh file (as any member).  unzip behaves like
-         gzip -dc: it is gzip.c's treat_stdin, with unzip.c's unzip for one
-         member (here unzip_member) and get_method, which takes whether
-         the member is the first one instead of counting the members in
-         part_nb.  It discards the stored file names and time stamps,
-         which gzip uses to name the output file and to set its time.
-   (T9)  The large buffers are not static arrays but supplied by the caller
-         in struct gz_work, like gzip's DYN_ALLOC configuration.
-         (The C parser is very slow on arrays with 64K elements.)
-   (T10) AutoCorres2 cannot handle huft_build as one function.  It is split
-         into helpers huft_sort (value table), huft_tables (create the
-         tables of a new code length) and huft_entry (enter one code); its
-         parameters and locals that the helpers use became static globals.
-   (T11) AutoCorres2 fails on the self-assignment wp = wp, which
-         flush_output(wp) at the end of gzip_inflate would produce.
-   (T12) The C parser turns a global variable that the program never
-         writes into a constant.  gzip's option parsing (gzip.c), which
-         sets level and rsync, is represented by set_level and set_rsync,
-         so that both are variables of the program state like in gzip.
-   (T13) With UNALIGNED_OK, longest_match (here longest_match_unaligned,
-         T17) reads two bytes of the window at a time as *(ush*)p.  Such
-         a load became USH_AT(i), which assembles the two bytes window[i],
-         window[i+1] in little-endian order (the byte order of all
-         architectures above).  The code only compares such values for
-         equality, which is the same in any byte order.
-   (T14) The CRC-32 is computed by gnulib's crc32_update (gnulib/crc.c,
-         adapted as described there).  get_method's local arrays magic and lenbuf
-         and discard_input_bytes's local c, whose addresses are passed to
-         updcrc, live in the caller-supplied buffer hdr (struct gz_work).
-   (T15) The C parser does not support compound literals: SH and LG of
-         gzip.h use casts, and take the array and an index.  memcmp became
-         comparisons.
-   (T16) System headers are replaced by the few declarations that the code
-         uses, in tailor.h; gnulib/crc.h also provides uint32_t and size_t.
-         Gzip's declarations of its modules are kept in this file, which
-         omits those that the extracted code does not use.  The code is
-         linked with gnulib's crc.c, as Gzip is.  The C parser translates
-         a single file, so for the verification gzip_all.c includes all
-         .c files and gnulib/crc.c.
-   (T17) Gzip's longest_match selects its UNALIGNED_OK variant with #ifdef
+   Scope and environment:
+
+   (T1)  Code for what zip and unzip do not do is omitted: set_file_type,
+         statistics (input_len, bytes_in and bytes_out where they are not
+         used, hufts), messages, tracing and assertions; storing a file
+         (zip never seeks: seekable() is 0), so the method output of
+         ct_init, flush_block's "*file_method = STORED" and gzip.c's
+         global method; and the input formats other than gzip.  unzip
+         handles the gzip format (get_method's first branch), with any
+         number of members, followed by nothing, zero bytes or garbage;
+         get_method returns -1 where gzip -d would decompress a zip file
+         (as the first member) or a pack, compress or lzh file (as any
+         member).  unzip behaves like gzip -dc: it is gzip.c's
+         treat_stdin, with unzip.c's unzip for one member (here
+         unzip_member) and get_method, which has no file descriptor and
+         tests first instead of part_nb == 1.  It discards the stored
+         file names and time stamps, which gzip uses to name the output
+         file and to set its time.  Variables that only the omitted code
+         shares (orig_crc and orig_len of unzip.c) became locals.
+   (T2)  Gzip's longest_match selects its UNALIGNED_OK variant with #ifdef
          inside the function.  Here each variant is a function of its own,
          longest_match_unaligned and longest_match_aligned, with the text
          of the corresponding #ifdef branches, and longest_match names the
@@ -154,57 +96,232 @@
          defines GZ_BOTH_MATCHERS: both variants are compiled, and
          longest_match calls the one that the variable unaligned_ok
          (set by set_unaligned_ok) selects, so that the proofs cover both.
-   (T18) Where gzip reads past the end of its input, fill_inbuf calls
-         read_error, which exits ("unexpected end of file").  Here
-         fill_inbuf sets src_eof and supplies a zero byte (T7), and the
-         code stops soon after: inflate_codes returns at the start of its
-         loop and gzip_inflate after the current block, and unzip returns
-         4 after get_method, gzip_inflate and the trailer if src_eof is
-         set.  Without these checks, the zero bytes after a truncated
-         input could make unzip accept it or run forever.  */
+   (T3)  Headers and declarations: system headers, config.h and the
+         gnulib headers are replaced by the few declarations that the
+         code uses (tailor.h), and gnulib/crc.h also provides uint32_t,
+         uint64_t and size_t.  Gzip's declarations of its modules are kept
+         in this file, which omits those of omitted code; BITS comes from
+         lzw.h.  Declarations shared between the files: input_eof and
+         get_method, static functions of gzip.c in Gzip, are external and
+         declared in this file, because unzip in unzip.c calls them;
+         likewise the functions get_byte and try_byte of gzip.c (T13), and
+         the pointer huft_pool of inflate.c (T12), which unzip sets.
+         struct huft moved from inflate.c to this file because struct
+         gz_work needs it.  The code is linked with gnulib's crc.c, as
+         Gzip is.  The C parser translates a single file, so for the
+         verification gzip_all.c includes all .c files and gnulib/crc.c.
+   (T4)  Calls of the C library became C code: memcpy and memzero became
+         loops (in inflate_codes, the memcpy fast path is replaced by the
+         byte-wise loop that gzip uses with DEBUG), and memcmp became
+         comparisons.
+   (T5)  Files and the process: zip and unzip take the input and the
+         output as buffers instead of file descriptors.  read_buf
+         (file_read of zip.c, and the function pointer read_buf of
+         bits.c) reads from the buffer src[0..src_len) into window and
+         cannot fail; flush_outbuf and flush_window append to
+         dst[0..dst_cap) and set gz_dst_overflow if it is full.  zip and
+         unzip do what clear_bufs does in gzip.  The caller supplies
+         zip's time stamp, which gzip's zip computes from time_stamp (0 if
+         out of range), and the file name to store, which gzip's zip
+         computes with gzip_base_name (NULL for no name, as for gzip -n
+         or standard input).  Where gzip exits or sets its exit status,
+         unzip returns an error code (see unzip), and gzip_error, which
+         exits in gzip, loops.  Differences: on trailing garbage gzip
+         warns and exits with status 2, and on a CRC or length error it
+         exits with status 1; unzip returns 0 and 1.
+   (T6)  Where gzip reads past the end of its input, fill_inbuf calls
+         flush_window and read_error, which exits ("unexpected end of
+         file").  Here fill_inbuf sets src_eof and supplies a zero byte,
+         and the code stops soon after: inflate_codes returns at the start
+         of its loop and gzip_inflate after the current block, and unzip
+         returns 4 after get_method, gzip_inflate and the trailer if
+         src_eof is set.  Without these checks, the zero bytes after a
+         truncated input could make unzip accept it or run forever.
+         Difference: the window is not flushed, so dst does not receive
+         the output that gzip writes before it exits.
+   (T7)  The C parser turns a global variable that the program never
+         writes into a constant.  gzip's option parsing (gzip.c), which
+         sets level and rsync, is represented by set_level and set_rsync,
+         so that both are variables of the program state like in gzip.
+         The GZIP environment variable (add_envopt of util.c) is not
+         read.
 
-#ifndef GZIP_H
+   Data in global variables and caller-supplied buffers:
+
+   (T8)  The large buffers are not static arrays but supplied by the caller
+         in struct gz_work, like gzip's DYN_ALLOC configuration.
+         (The C parser is very slow on arrays with 64K elements.)
+   (T9)  Pointers into gzip's global arrays (window, prev/head, inbuf,
+         outbuf, the Huffman trees, the huft tables, the code lengths of
+         huft_build) became indices of type unsigned (or long for
+         block_start); AutoCorres2 fails on gzip's head = prev + WSIZE.
+         The five ct_data trees share one array trees[]; a "tree pointer"
+         is the offset of the tree in it.  tree_desc pointers became an
+         index into descs[].  NULL pointers became -1 (buffers, NO_TREE)
+         or 0 (huft).  In longest_match_unaligned, the difference
+         strend - scan of two indices is unsigned and is -1 converted to
+         unsigned after a full-length match; (int) converts it back to -1
+         (implementation-defined in C; gcc and AutoCorres2 wrap around).
+   (T10) No address of a local variable is taken (AutoCorres2 would
+         allocate such locals on a stack in its heap model).  Such locals
+         became static globals (there is no recursion or reentrancy): the
+         code lengths ll (l of inflate_fixed, ll of inflate_dynamic) and
+         the output parameters *t, *m of huft_build (huft_t, huft_m) and
+         *e of inflate_block (inflate_e).  get_method's local arrays
+         magic and lenbuf and discard_input_bytes's local c, whose
+         addresses are passed to updcrc, live in the caller-supplied
+         buffer hdr (struct gz_work) instead.  SH and LG take an array and
+         an index, because unzip applies LG to its local array buf, where
+         LG (buf + 4) would take the address of buf.
+   (T11) Unions in ct_data and struct huft became plain structs: no field
+         is read after the other field of its union has been written.
+   (T12) malloc/free for huft tables became a bump allocator over a pool of
+         HUFT_POOL entries in the caller's buffer (T8), reset before each
+         block; huft_free is a no-op.  An exhausted pool returns 3 like a
+         failing malloc.  Difference: on some invalid input, huft_build
+         builds one oversized table for an incomplete code (up to 2^15+1
+         entries) before it returns 1; where Gzip's malloc succeeds and
+         Gzip reports invalid data (1), the pool may be exhausted and
+         unzip returns 3.  Valid input never needs more than the pool.
+
+   The C parser and AutoCorres2:
+
+   (T13) The C parser rejects these expressions: increments, decrements
+         and assignments of global variables inside expressions;
+         increments and decrements of array elements inside expressions;
+         side effects (also on local variables) in the operands of ?: and
+         in the right operand of && and ||; two assignments to one
+         variable in the same expression; chained assignments whose inner
+         target is a global variable; and the comma operator, except in
+         the third expression of a for statement.  A chained assignment
+         or an assignment inside an expression to memory through a
+         pointer (such as hdr[10]) is translated, but AutoCorres2's proof
+         of what the function modifies then fails, and AutoCorres2 fails
+         on the self-assignment of a global (wp = wp, which
+         flush_output(wp) at the end of gzip_inflate would produce).
+         (Function calls inside expressions, increments of local
+         variables and chained assignments to local variables and global
+         array elements are accepted.)  Such expressions are split into
+         statements, and the macros put_byte, put_short, put_long,
+         pqremove, INSERT_STRING, flush_output and NEEDBITS (with GETBYTE
+         and NEXTBYTE) became statements; the macros get_byte and
+         try_byte became functions (T3).  In longest_match, the loop
+         conditions "(cur_match = prev[...]) > limit && --chain_length
+         != 0" and "*++scan == *++match && ..." became a break and
+         MATCH_STEP, and "continue" became an if around the rest of the
+         loop body.
+   (T14) The C parser does not accept compound literals, _Static_assert
+         (static_assert) and string literals: put_short, put_long, SH and
+         LG use casts instead of compound literals, the static_asserts are
+         omitted, gzip_error has no message, and the magic strings
+         (GZIP_MAGIC, OLD_GZIP_MAGIC and the omitted formats' magic) are
+         written as bytes.  It reads a comment that starts with two
+         asterisks as an annotation, so gzip.c's BUFFER_ALIGNED is empty
+         instead of an empty comment.
+   (T15) With UNALIGNED_OK, longest_match (here longest_match_unaligned,
+         T2) reads two bytes of the window at a time as *(ush*)p, which C
+         leaves undefined at odd addresses and the C parser's alignment
+         guard rejects.  Such a load became USH_AT(i), which assembles the
+         two bytes window[i], window[i+1] in little-endian order (the byte
+         order of all architectures above).  The code only compares such
+         values for equality, which is the same in any byte order.
+   (T16) AutoCorres2 cannot handle huft_build as one function.  It is split
+         into helpers huft_sort (value table), huft_tables (create the
+         tables of a new code length) and huft_entry (enter one code); its
+         parameters and locals that the helpers use became static globals
+         (hb_*), and its local struct huft r one local of each helper
+         (fields of r that the code does not set are never read).  */
+
+#ifndef GZIP_H                  /* (T3) */
 #define GZIP_H
+
+/* (T3) voidp, __attribute__ and the system headers omitted, see tailor.h;
+   (T4)  memzero omitted */
 
 typedef unsigned char  uch;
 typedef unsigned short ush;
 typedef unsigned long  ulg;
 
+/* Return codes from gzip */
 #define OK      0
 #define ERROR   1
+/* (T1) WARNING omitted */
 
+/* Compression methods (see algorithm.doc) */
+/* (T1) the other methods and the global method omitted */
 #define DEFLATED    8
 
-#define HEADER_CRC   0x02 /* bit 1 set: CRC16 for the gzip header */
-#define EXTRA_FIELD  0x04 /* bit 2 set: extra field present */
-#define ORIG_NAME    0x08 /* bit 3 set: original file name present */
-#define COMMENT      0x10 /* bit 4 set: file comment present */
-#define ENCRYPTED    0x20 /* bit 5 set: file is encrypted */
-#define RESERVED     0xC0 /* bit 6,7:   reserved */
+/* To save memory for 16 bit systems, some arrays are overlaid between
+ * the various modules:
+ * deflate:  prev+head   window      d_buf  l_buf  outbuf
+ * unlzw:    tab_prefix  tab_suffix  stack  inbuf  outbuf
+ * inflate:              window             inbuf
+ * unpack:               window             inbuf  prefix_len
+ * unlzh:    left+right  window      c_table inbuf c_len
+ * For compression, input is done in window[]. For decompression, output
+ * is done in window except for unlzw.
+ */
 
-#define INBUFSIZ     0x8000
-#define INBUF_EXTRA  64
-#define OUTBUFSIZ    0x8000
-#define OUTBUF_EXTRA 2048
-#define DIST_BUFSIZE 0x8000
-#define WSIZE 0x8000
-#define BITS 16
+#ifndef INBUFSIZ
+#  ifdef SMALL_MEM
+#    define INBUFSIZ  0x2000  /* input buffer size */
+#  else
+#    define INBUFSIZ  0x8000  /* input buffer size (Gzip: 0x40000) */
+#  endif
+#endif
+#define INBUF_EXTRA  64     /* required by unlzw() */
 
-#define MIN_MATCH  3
-#define MAX_MATCH  258
-#define MIN_LOOKAHEAD (MAX_MATCH+MIN_MATCH+1)
-#define MAX_DIST  (WSIZE-MIN_LOOKAHEAD)
+#ifndef OUTBUFSIZ
+#  ifdef SMALL_MEM
+#    define OUTBUFSIZ   8192  /* output buffer size */
+#  else
+#    define OUTBUFSIZ 0x8000  /* output buffer size (Gzip: 0x40000) */
+#  endif
+#endif
+#define OUTBUF_EXTRA 2048   /* required by unlzw() */
 
-/* Huffman decoding table entry of inflate.c, without the union v (T4) */
+#ifndef DIST_BUFSIZE
+#  ifdef SMALL_MEM
+#    define DIST_BUFSIZE 0x2000 /* buffer for distances, see trees.c */
+#  else
+#    define DIST_BUFSIZE 0x8000 /* buffer for distances, see trees.c */
+#  endif
+#endif
+
+/* (T8) The definitions for DYN_ALLOC, without ALLOC and FREE */
+#  define EXTERN(type, array)  extern type * near array
+#  define DECLARE(type, array, size)  type * near array
+
+EXTERN(uch, inbuf);          /* input buffer */
+EXTERN(uch, outbuf);         /* output buffer */
+EXTERN(ush, d_buf);          /* buffer for distances, see trees.c */
+EXTERN(uch, window);         /* Sliding window and suffix table (unlzw) */
+#define tab_suffix window
+#ifndef MAXSEG_64K
+#  define tab_prefix prev    /* hash link (see deflate.c) */
+#  define HEAD(i) prev[WSIZE + (i)]  /* hash head (see deflate.c) (T9) */
+   EXTERN(ush, tab_prefix);  /* prefix code (see unlzw.c) */
+#endif
+
+extern uch *hdr;   /* (T10) header bytes of get_method */
+
+/* (T3, T8) struct huft of inflate.c, which struct gz_work needs.
+   Huffman code lookup table entry.
+   Valid extra bits are 0..13.  e == 15 is EOB (end of block), e == 16
+   means that n is a literal, 16 < e < 32 means that t is the index of
+   the next table, which codes e - 16 bits, and lastly e == 99 indicates
+   an unused code.  If a code with e == 99 is looked up, this implies an
+   error in the data.  (T11) The union v became the fields n and t.  */
 struct huft {
-  uch e;    /* number of extra bits or operation */
-  uch b;    /* number of bits in this code or subcode */
-  ush n;    /* literal, length base, or distance base */
-  ush t;    /* index of next level of table in huft_pool */
+  uch e;                /* number of extra bits or operation */
+  uch b;                /* number of bits in this code or subcode */
+  ush n;                /* literal, length base, or distance base */
+  ush t;                /* (T9, T12) index of next level of table in huft_pool */
 };
-#define HUFT_POOL 0x4000
+#define HUFT_POOL 0x4000 /* (T12) entries of huft_pool */
 
-/* Work space supplied by the caller (T9): inbuf[INBUFSIZ + INBUF_EXTRA],
+/* (T8) Work space supplied by the caller, like gzip's DYN_ALLOC
+   configuration: inbuf[INBUFSIZ + INBUF_EXTRA],
    outbuf[OUTBUFSIZ + OUTBUF_EXTRA], d_buf[DIST_BUFSIZE], window[2 * WSIZE],
    prev[1 << BITS], huft_pool[HUFT_POOL], hdr[HDR_SIZE]; unzip uses only
    inbuf, window, huft_pool and hdr.  */
@@ -219,67 +336,81 @@ struct gz_work {
   uch *hdr;
 };
 
-extern uch *inbuf;     /* input buffer */
-extern uch *outbuf;    /* output buffer */
-extern ush *d_buf;     /* buffer for distances, see trees.c */
-extern uch *window;    /* Sliding window and suffix table (unlzw) */
-extern ush *prev;      /* prev[0..WSIZE) and head[0..WSIZE) */
-#define HEAD(i) prev[WSIZE + (i)]     /* head = prev + WSIZE (T2) */
-
 extern unsigned insize; /* valid bytes in inbuf */
 extern unsigned inptr;  /* index of next byte to be processed in inbuf */
 extern unsigned outcnt; /* bytes in output buffer */
+extern int rsync;  /* deflate into rsyncable chunks */
+/* (T7) rsync is nonzero for gzip's option --rsyncable (default 0,
+   --no-rsyncable).  */
+void set_rsync (int r);
 
 extern off_t bytes_in;   /* number of input bytes */
 extern off_t bytes_out;  /* number of output bytes */
+/* (T1) header_bytes omitted */
 
-extern uch *hdr;   /* header bytes of get_method (T14) */
-
-/* In-memory input and output (T7) */
+/* (T5) In-memory input and output instead of ifd and ofd; (T1) ifname,
+   ofname, program_name, time_stamp and ifile_size omitted */
 extern const uch *src;
 extern ulg src_len;
 extern ulg src_pos;
-extern int src_eof;     /* input read past its end (T18) */
+extern int src_eof;     /* input read past its end (T6) */
 extern uch *dst;
 extern ulg dst_cap;
+extern ulg gz_dst_len;          /* (T5) */
+extern int gz_dst_overflow;     /* (T5) */
 
-/* Compression level 1..9 of zip, as gzip's option -1 .. -9 (default 6).
-   Other levels are an error (gzip_error, which does not return).  */
-extern int level;
+/* (T5) file_t and NO_FILE omitted */
+
+/* (T1, T14) the magic headers omitted */
+
+/* gzip flag byte */
+/* (T1) ASCII_FLAG omitted */
+#define HEADER_CRC   0x02 /* bit 1 set: CRC16 for the gzip header */
+#define EXTRA_FIELD  0x04 /* bit 2 set: extra field present */
+#define ORIG_NAME    0x08 /* bit 3 set: original file name present */
+#define COMMENT      0x10 /* bit 4 set: file comment present */
+#define ENCRYPTED    0x20 /* bit 5 set: file is encrypted */
+#define RESERVED     0xC0 /* bit 6,7:   reserved */
+
+/* (T1) the internal file attributes omitted */
+
+#ifndef WSIZE
+#  define WSIZE 0x8000     /* window size--must be a power of two, and */
+#endif                     /*  at least 32K for zip's deflate method */
+#  define BITS 16          /* (T3) from lzw.h: prev has 1 << BITS entries */
+
+#define MIN_MATCH  3
+#define MAX_MATCH  258
+/* The minimum and maximum match lengths */
+
+#define MIN_LOOKAHEAD (MAX_MATCH+MIN_MATCH+1)
+/* Minimum amount of lookahead, except at the end of the input file.
+ * See deflate.c for comments about the MIN_MATCH+1.
+ */
+
+#define MAX_DIST  (WSIZE-MIN_LOOKAHEAD)
+/* In order to simplify the code, particularly on 16 bit machines, match
+ * distances are limited to MAX_DIST instead of WSIZE.
+ */
+
+/* (T1) exit_code, quiet, test, to_stdout and save_orig_name omitted */
+extern int level;          /* compression level */
+/* (T7) Compression level 1..9 of zip, as gzip's option -1 .. -9 (default
+   6).  Other levels are an error (gzip_error, which does not return).  */
 void set_level (int n);
 
-/* Nonzero for gzip's option --rsyncable (default 0, --no-rsyncable).  */
-extern int rsync;
-void set_rsync (int r);
+/* (T3, T13) get_byte and try_byte are functions, see gzip.c below */
 
-/* Compress in[0..n) into a gzip file (RFC 1952) at out[0..cap), exactly
-   as "gzip -LEVEL" writes it for LEVEL = level, with --rsyncable if
-   rsync is nonzero and --no-rsyncable otherwise, for a file
-   with time stamp STAMP and base name NAME (a 0-terminated string, or
-   NULL to store no name, as gzip -n or gzip on standard input does).
-   Returns 0 (OK).  The compressed length is left in gz_dst_len;
-   gz_dst_overflow is set if the output did not fit into cap bytes (T7).  */
-int zip (const uch *in, ulg n, uch *out, ulg cap, struct gz_work *work,
-         const uch *name, ulg stamp);
-
-/* Decompress the gzip file in[0..n) into out[0..cap), as "gzip -dc" does:
-   member after member, ignoring trailing zero bytes or garbage after a
-   member.  Returns 0 on success; -1 if a header is not supported; the
-   error code of gzip_inflate (1, 2: invalid data; 3: out of table memory),
-   where gzip would exit; 4 if the input ends too early (T18); or 1 if the
-   CRC or the length in a trailer does not match.  The decompressed length is left in
-   gz_dst_len (T7).  */
-int unzip (const uch *in, ulg n, uch *out, ulg cap, struct gz_work *work);
-
-extern ulg gz_dst_len;
-extern int gz_dst_overflow;
-
-#define seekable()    0  /* force sequential output */
-
+/* put_byte is used for the compressed output, put_ubyte for the
+ * uncompressed output. However unlzw() uses window for its
+ * suffix table instead of its output buffer, so it does not use put_ubyte
+ * (to be cleaned up).
+ */
+/* (T13) put_byte; (T3) put_ubyte omitted */
 #define put_byte(c) {outbuf[outcnt] = (c); outcnt++; if (outcnt==OUTBUFSIZ) \
    flush_outbuf();}
 
-/* Output a 16 bit value, lsb first */
+/* Output a 16 bit value, lsb first (T13) */
 #define put_short(w) \
 { if (outcnt < OUTBUFSIZ-2) { \
     outbuf[outcnt] = (w) & 0xff; \
@@ -292,59 +423,86 @@ extern int gz_dst_overflow;
   } \
 }
 
-/* Output a 32 bit value to the bit stream, lsb first */
+/* Output a 32 bit value to the bit stream, lsb first (T13) */
 #define put_long(n) { \
     put_short((n) & 0xffff); \
     put_short ((ulg) (n) >> 16); \
 }
 
-/* Macros for getting two-byte and four-byte header values (T15) */
-#define SH(p, i) ((ush) (p)[i] | ((ush) (p)[(i) + 1] << 8))
+#define seekable()    0  /* force sequential output */
+/* (T1) translate_eol omitted */
+
+/* Macros for getting two-byte and four-byte header values (T10, T13) */
+#define SH(p, i) ((uch) (p)[i] | ((uch) (p)[(i) + 1] << 8))
 #define LG(p, i) ((ulg) (SH (p, i)) | ((ulg) (SH (p, (i) + 2)) << 16))
 
-/* in deflate.c */
-extern unsigned int prev_length;
-extern unsigned strstart;
-extern unsigned match_start;
-extern unsigned max_chain_length;
-extern unsigned good_match;
-extern long block_start;
-off_t gzip_deflate (int pack_level);
+/* (T1) Diagnostic functions (Assert, Trace) and WARN omitted */
+
+/* (T3) Declarations of omitted functions are omitted.  */
+
+        /* in zip.c: */
+/* (T5) Compress in[0..n) into a gzip file (RFC 1952) at out[0..cap),
+   exactly as "gzip -LEVEL" writes it for LEVEL = level, with --rsyncable
+   if rsync is nonzero and --no-rsyncable otherwise, for a file
+   with time stamp STAMP and base name NAME (a 0-terminated string, or
+   NULL to store no name, as gzip -n or gzip on standard input does).
+   Returns 0 (OK).  The compressed length is left in gz_dst_len;
+   gz_dst_overflow is set if the output did not fit into cap bytes.  */
+int zip (const uch *in, ulg n, uch *out, ulg cap, struct gz_work *work,
+         const uch *name, ulg stamp);
+extern int read_buf   (unsigned w, unsigned size);  /* (T5, T9) file_read */
+
+        /* in unzip.c */
+/* (T1) unzip_crc omitted */
+/* (T1, T5) Decompress the gzip file in[0..n) into out[0..cap), as
+   "gzip -dc" does: member after member, ignoring trailing zero bytes or
+   garbage after a member.  Returns 0 on success; -1 if a header is not
+   supported; the error code of gzip_inflate (1, 2: invalid data; 3: out of
+   table memory), where gzip would exit; 4 if the input ends too early
+   (T6); or 1 if the CRC or the length in a trailer does not match.  The
+   decompressed length is left in gz_dst_len; gz_dst_overflow is set if
+   the output did not fit into cap bytes (gz_dst_len is then cap).  On
+   trailing garbage, unzip returns 0 where gzip warns and exits with
+   status 2 (T1).  */
+int unzip (const uch *in, ulg n, uch *out, ulg cap, struct gz_work *work);
+
+        /* in gzip.c */
+/* (T3, T13) the macros get_byte and try_byte as functions; input_eof and
+   get_method are static in Gzip (T3: called by unzip in unzip.c) */
+extern uch get_byte   (void);
+extern int try_byte   (void);
+extern int input_eof  (void);
+extern int get_method (bool first);
+
+        /* in deflate.c */
+extern off_t gzip_deflate (int pack_level);
 #ifdef GZ_BOTH_MATCHERS
-void set_unaligned_ok (int u);
+extern void set_unaligned_ok (int u);  /* (T2) */
 #endif
 
-/* in trees.c */
-void ct_init (void);
-int  ct_tally (int dist, int lc);
-off_t flush_block (long buf, ulg stored_len, int pad, int eof);
+        /* in trees.c */
+extern void ct_init     (void);                  /* (T1) */
+extern int  ct_tally    (int dist, int lc);
+extern off_t flush_block (long buf, ulg stored_len, int pad, int eof); /* (T9) */
 
-/* in bits.c */
-void     bi_init (void);
-void     send_bits (int value, int length);
-unsigned bi_reverse (unsigned value, int length);
-void     bi_windup (void);
-void     copy_block (unsigned buf, unsigned len, int header);
+        /* in bits.c */
+extern void     bi_init    (void);               /* (T5) */
+extern void     send_bits  (int value, int length);
+extern unsigned bi_reverse (unsigned value, int length) _GL_ATTRIBUTE_CONST;
+extern void     bi_windup  (void);
+extern void     copy_block (unsigned buf, unsigned len, int header); /* (T9) */
+/* (T5) read_buf is a function, see zip.c above */
 
-/* in zip.c */
-unsigned read_buf (unsigned w, unsigned size);
+        /* in util.c: */
+extern ulg  updcrc        (const uch *s, unsigned n);
+extern ulg  getcrc        (void) _GL_ATTRIBUTE_PURE;
+extern int  fill_inbuf    (int eof_ok);
+extern void flush_outbuf  (void);
+extern void flush_window  (void);
+_Noreturn extern void gzip_error (void);         /* (T14) no message */
 
-/* in inflate.c */
-extern struct huft *huft_pool;
-int gzip_inflate (void);
-
-/* in gzip.c */
-uch get_byte (void);
-int try_byte (void);
-int input_eof (void);
-int get_method (int first);
-
-/* in util.c */
-ulg  updcrc (uch const *s, unsigned n);
-ulg  getcrc (void);
-int  fill_inbuf (int eof_ok);
-void flush_outbuf (void);
-void flush_window (void);
-void gzip_error (void);
+        /* in inflate.c */
+extern struct huft *huft_pool;                   /* (T3, T8, T12) */
+extern int gzip_inflate (void);
 
 #endif

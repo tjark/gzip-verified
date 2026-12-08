@@ -819,7 +819,7 @@ lemma lg_le32:
   by (rule bit_word_eqI) (auto simp: bit_simps dest: bit_imp_le_length split: nat_diff_split)
 
 lemma trailer_check:
-  fixes buf :: "8 word[8]"
+  fixes buf :: "8 word[24]"
   assumes b: "\<forall>j<8. buf.[j] = cs ! (q + j)" and ql: "q + 8 \<le> length cs"
     and tc: "take 4 (drop q cs) = le32 c" and tn: "take 4 (drop (q + 4) cs) = le32 l"
   shows "SCAST(32 signed \<rightarrow> addr_bitsize) (UCAST(8 \<rightarrow> 32 signed) (buf.[0]) || (UCAST(8 \<rightarrow> 32 signed) (buf.[Suc 0]) << 8)) ||
@@ -882,7 +882,7 @@ lemma len_eq_of_nat: "len_eq (ulg_of_u32 (word_of_nat n :: 32 word)) (int n)"
 subsection \<open>\<open>unzip\<close>: the decompressor\<close>
 
 lemma trailer_loop:
-  fixes buf0 :: "8 word[8]"
+  fixes buf0 :: "8 word[24]"
   assumes rd: "rd_ok cs q s" and ql: "q + 8 \<le> length cs"
   shows "whileLoop (\<lambda>(buf, i) s. i < 8)
      (\<lambda>(buf, i). do {
@@ -892,7 +892,7 @@ lemma trailer_loop:
       }) (buf0, 0) \<bullet> s \<lbrace>\<lambda>r t. \<exists>buf. r = Result (buf, 8) \<and> (\<forall>j<8. buf.[j] = cs ! (q + j)) \<and> dec_frame s t \<and>
         rd_ok cs (q + 8) t\<rbrace>"
 proof -
-  define I where "I = (\<lambda>(buf :: 8 word[8], i :: int) (t :: lifted_globals). \<exists>k. i = int k \<and> k \<le> 8 \<and>
+  define I where "I = (\<lambda>(buf :: 8 word[24], i :: int) (t :: lifted_globals). \<exists>k. i = int k \<and> k \<le> 8 \<and>
     rd_ok cs (q + k) t \<and> (\<forall>j<k. buf.[j] = cs ! (q + j)) \<and> dec_frame s t)"
   show ?thesis
     apply (rule runs_to_whileLoop_res'[where I = I and R = "measure (\<lambda>((buf, i), t). nat (8 - i))"])

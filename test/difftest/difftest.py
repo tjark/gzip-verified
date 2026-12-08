@@ -22,10 +22,10 @@ where level + RSYNC stands for --rsyncable:
                           damaged header: gzip says not in gzip format, not
                           supported, or wrong header checksum)
            ('err', 'eof') the extracted code must return 4 (gzip: unexpected
-                          end of file, T18)
+                          end of file, T6)
            ('any',)       outcome not compared, only crashes and sanitizer
                           errors count (no longer generated; files saved before
-                          T18 used it for unexpected end of file)
+                          T6 used it for unexpected end of file)
 A hang (timeout) is a failure, except for ('any',) requests.
 """
 import os, pickle, random, select, struct, subprocess, sys, tempfile, time, zlib

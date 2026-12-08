@@ -128,7 +128,7 @@ not in gzip format), it must return -1, as it must for input
 without a gzip magic number (`1f 8b`, or the old `1f 9e`) even when
 `gzip -d` reads it as a zip, pack, LZW or LZH file, and for a later member
 in pack, LZW or LZH format; if Gzip reports
-"unexpected end of file", it must return 4 (change T18). Any hang is a
+"unexpected end of file", it must return 4 (change T6). Any hang is a
 failure, since `gzip_error` is unreachable.
 
 ## Caveats

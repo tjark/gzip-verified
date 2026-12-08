@@ -38,24 +38,26 @@
 
    Changes, which preserve behaviour:
    (C1)  memcpy (&local_buf, buf, n) followed by le64toh became load_le,
-         which assembles the n bytes in little-endian order: the C parser
-         does not allow taking the address of a local variable.  In
-         crc32_update_no_xor_slice_by_n, gnulib leaves the bytes of
+         which assembles the n bytes in little-endian order: the
+         translated code contains no C library (memcpy, le64toh), and
+         AutoCorres2 cannot translate the call memcpy (&local_buf, ...).
+         In crc32_update_no_xor_slice_by_n, gnulib leaves the bytes of
          local_buf from n on uninitialised; load_le sets them to zero.
          The code only uses the n low bytes.
    (C2)  The bytes are read as unsigned char (gnulib reads them through
          memcpy, which copies them unchanged; buf[n] is only used in the
          omitted table-driven variant).
-   (C3)  The C parser rejects function calls inside expressions: the
-         result of crc32_update_no_xor is stored in a local before the
-         final XOR.  Loop variables are declared before the loops.
-   (C4)  The table-driven variant for !GL_CRC_SLICE_BY_8, the PCLMUL
+   (C3)  The table-driven variant for !GL_CRC_SLICE_BY_8, the PCLMUL
          dispatch, and the includes of config.h, endian.h and string.h
          are omitted.  */
 
+/* (C3) Instead of config.h: what crc.h uses */
+#define _GL_CONFIG_H_INCLUDED 1
+#define _GL_ATTRIBUTE_PURE __attribute__ ((__pure__))
+
 #include "crc.h"
 
-#include "crc-sliceby8.h"
+# include "crc-sliceby8.h"
 
 /*
  * When we calculate the CRC32 byte-by-byte we take the checksum
@@ -100,8 +102,7 @@ load_le (const char *buf, size_t num_bytes)
 {
   const unsigned char *p = (const unsigned char *) buf;
   uint64_t v = 0;
-  size_t i;
-  for (i = num_bytes; i > 0; i--)
+  for (size_t i = num_bytes; i > 0; i--)
     v = (v << 8) | p[i - 1];
   return v;
 }
@@ -110,8 +111,7 @@ static uint32_t
 crc32_update_no_xor_slice_by_8 (uint32_t crc, const char *buf)
 {
   uint64_t local_buf;
-  local_buf = load_le (buf, 8);
-  local_buf = local_buf ^ crc;
+  local_buf = load_le (buf, 8) ^ crc;       /* (C1) */
 
   uint32_t final_crc = crc32_sliceby8_table[0][(local_buf >> 56) & 0xFF]
                        ^ crc32_sliceby8_table[1][(local_buf >> 48) & 0xFF]
@@ -130,16 +130,14 @@ crc32_update_no_xor_slice_by_n (uint32_t crc, const char *buf,
                                 size_t num_bytes)
 {
   uint64_t local_buf;
-  size_t i;
-  local_buf = load_le (buf, num_bytes);
-  local_buf = local_buf ^ crc;
+  local_buf = load_le (buf, num_bytes) ^ crc;       /* (C1) */
 
   if (num_bytes >= 4)
     crc = 0;
   else
     crc = crc >> (num_bytes * 8);
 
-  for (i = 0; i < num_bytes; i++)
+  for (size_t i = 0; i < num_bytes; i++)
     {
       size_t shift_amount = ((num_bytes - i - 1) * 8);
       crc = crc ^ crc32_sliceby8_table[i][(local_buf >> shift_amount) & 0xFF];
@@ -172,8 +170,7 @@ crc32_no_xor (const char *buf, size_t len)
 uint32_t
 crc32_update (uint32_t crc, const char *buf, size_t len)
 {
-  uint32_t r = crc32_update_no_xor (crc ^ 0xffffffff, buf, len);   /* (C3) */
-  return r ^ 0xffffffff;
+  return crc32_update_no_xor (crc ^ 0xffffffff, buf, len) ^ 0xffffffff;
 }
 
 uint32_t

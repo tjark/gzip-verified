@@ -1353,7 +1353,7 @@ definition gm_other :: "(int, int, lifted_globals) exn_monad" where
      return (- 1)
    }"
 
-definition gm_trail :: "int \<Rightarrow> int \<Rightarrow> (int, int, lifted_globals) exn_monad" where
+definition gm_trail :: "8 word \<Rightarrow> int \<Rightarrow> (int, int, lifted_globals) exn_monad" where
   "gm_trail first imagic1 = condition (\<lambda>s. first \<noteq> 0)
      (throw (- 1))
      (do {

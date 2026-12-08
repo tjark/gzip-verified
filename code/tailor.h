@@ -21,14 +21,26 @@
    Modified by Tjark Weber in November and December 2026 for verification
    with Isabelle/AutoCorres2: the definitions of Gzip 1.15's tailor.h for
    Unix that the code uses, and the declarations of the system headers that
-   the code uses (T16).  */
+   the code uses (T3).  */
 
-#ifndef TAILOR_H
+/* The target dependent definitions should be defined here only.
+ * The target dependent functions should be defined in tailor.c.
+ */
+
+#ifndef TAILOR_H                /* (T3) */
 #define TAILOR_H
 
-/* Declarations of the system headers that the code uses (T16) */
+/* (T3) What config.h defines and the code uses: gnulib's attribute
+   macros, as with GCC, and _GL_CONFIG_H_INCLUDED, which gnulib's headers
+   check */
+#define _GL_CONFIG_H_INCLUDED 1
+#define _GL_ATTRIBUTE_CONST __attribute__ ((__const__))
+#define _GL_ATTRIBUTE_PURE  __attribute__ ((__pure__))
 
-#include "gnulib/crc.h"       /* uint32_t and size_t */
+/* (T3) Declarations of the system headers that the code uses, which
+   Gzip includes in gzip.h, gzip.c and the other .c files */
+
+#include "gnulib/crc.h"         /* uint32_t, uint64_t and size_t */
 
 typedef long long      off_t;  /* sys/types.h */
 
@@ -40,12 +52,18 @@ typedef long long      off_t;  /* sys/types.h */
 
 #define EOF (-1)               /* stdio.h */
 
-#define OS_CODE  0x03    /* Unix */
+/* (T3) Of Gzip's definitions, those for Unix that the code uses */
 
-#define near            /* not MSDOS */
+#  define near
 
 #if defined __riscv_misaligned_fast && !defined UNALIGNED_OK
 #  define UNALIGNED_OK
+#endif
+
+        /* Common defaults */
+
+#ifndef OS_CODE
+#  define OS_CODE  0x03  /* assume Unix */
 #endif
 
 #endif

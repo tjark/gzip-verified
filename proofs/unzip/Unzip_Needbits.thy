@@ -21,7 +21,7 @@ definition inb_hist :: "byte list \<Rightarrow> nat \<Rightarrow> lifted_globals
   "inb_hist cs q s \<longleftrightarrow> unat (inptr_'' s) \<le> q \<and>
      (\<forall>j<unat (inptr_'' s). heap_w8 s (inbuf_'' s +\<^sub>p int j) = pbyte8 cs (q - unat (inptr_'' s) + j))"
 
-text \<open>\<open>src_eof\<close> is set exactly when the input has been read past its end (T18).\<close>
+text \<open>\<open>src_eof\<close> is set exactly when the input has been read past its end (T6).\<close>
 
 definition eof_ok :: "byte list \<Rightarrow> nat \<Rightarrow> lifted_globals \<Rightarrow> bool" where
   "eof_ok cs q s \<longleftrightarrow> (src_eof_'' s \<noteq> 0 \<longleftrightarrow> length cs < q)"
@@ -395,7 +395,7 @@ lemma la_filled:
 lemma dec_ok_dec_okl: "dec_ok cs i s \<longleftrightarrow> dec_okl cs i (bb_'' s) (bk_'' s) s"
   by (simp add: dec_ok_def dec_okl_def dec_oklr_def)
 
-text \<open>Three bytes before the end of the input, \<open>src_eof\<close> is not set (T18).\<close>
+text \<open>Three bytes before the end of the input, \<open>src_eof\<close> is not set (T6).\<close>
 
 lemma dec_oklr_eof0:
   assumes "dec_oklr cs i b k s" "i + 24 \<le> 8 * length cs"

@@ -28,11 +28,14 @@ of CRC-32 and length. The proofs use Isabelle/HOL and AutoCorres2.
 
 ## The C code
 
-The code follows Gzip's source text, file by file. It was changed only where
-AutoCorres2's C parser needs it, or to make the code independent of files and
-the operating system. The header comment of [`gzip.h`](code/gzip.h) lists every
-change (T1 to T18) and argues that each one preserves behaviour; the code
-marks each change with its number. The main changes are:
+The code follows Gzip's source text file by file, with Gzip's comments and
+layout, so that `diff` against Gzip 1.15 shows the omitted parts and the
+changes. It was changed only where AutoCorres2's C parser needs it, to make
+the code independent of files, the operating system and the C library, or to
+keep all data in global variables and caller-supplied buffers. The header
+comment of [`gzip.h`](code/gzip.h) lists every change (T1 to T16) and argues
+that each one preserves behaviour, or states the difference; the code marks
+each change with its number. The main changes are:
 
 - expressions with side effects are split into separate statements;
 - pointers into Gzip's global arrays become array indices;
@@ -54,7 +57,7 @@ reports fast misaligned access (`__riscv_misaligned_fast`); a build may also
 define it on the command line, as Debian does on amd64.
 [`deflate.c`](code/deflate.c) contains both variants, as the functions
 `longest_match_aligned` and `longest_match_unaligned`, and selects them in
-the same way (T17). For the
+the same way (T2). For the
 verification, [`gzip_all.c`](code/gzip_all.c) compiles both, and
 `longest_match` calls the one that the variable `unaligned_ok` selects, so
 that the proofs cover both variants.
@@ -180,19 +183,24 @@ others. The proofs state sizes such as `n` and `cap` with the type `ulg`, C's
   valid encoding of its input, not that it produces Gzip's exact bytes. The
   tests in `test/` check that `zip` produces the same bytes as the system
   Gzip.
-- **That the C code matches Gzip.** The changes T1 to T18 and C1 to C4 (in
+- **That the C code matches Gzip.** The changes T1 to T16 and C1 to C3 (in
   `gnulib/crc.c`) are argued in comments and checked by the tests, not
-  proved.
+  proved. Where `unzip` behaves differently from `gzip -dc`, it is on
+  invalid or trailing input only: for some invalid Huffman codes it runs out
+  of table memory (error 3) where Gzip reports invalid data (T12); it returns
+  0 on trailing garbage, where Gzip exits with status 2 (T5); and on a
+  truncated input it does not write the partial output that Gzip writes
+  before it exits (T6).
 - **Gzip's unaligned loads.** With `UNALIGNED_OK`, Gzip reads two bytes of
   the window at once as `*(ush*)p`, at addresses that may be odd. C leaves
   such loads undefined, and the C parser's alignment guard rejects them.
-  `deflate.c` assembles the 16-bit value from the two bytes instead (T13),
+  `deflate.c` assembles the 16-bit value from the two bytes instead (T15),
   and the proofs are about that.
 - **Which error `unzip` returns on invalid input.** The theorems show that
   `unzip` rejects every input that the specification rejects, but not which
   nonzero code it returns. Where
   Gzip reports an unexpected end of file, `fill_inbuf` (`util.c`) supplies
-  zero bytes and records the read in `src_eof`, and `unzip` returns 4 (T18);
+  zero bytes and records the read in `src_eof`, and `unzip` returns 4 (T6);
   the tests check this.
 - **The machine model.** The theorem is about AutoCorres2's translation of
   the C code for one target architecture, chosen by `L4V_ARCH`. That

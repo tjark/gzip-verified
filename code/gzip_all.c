@@ -6,7 +6,7 @@
    the .c files separately, as Gzip's build does.
 
    GZ_BOTH_MATCHERS compiles both variants of longest_match, which
-   unaligned_ok selects (deflate.c, T17).  */
+   unaligned_ok selects (deflate.c, T2).  */
 
 #define GZ_BOTH_MATCHERS
 #include "util.c"

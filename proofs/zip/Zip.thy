@@ -179,19 +179,40 @@ lemma put_long_le32:
   unfolding le32_def
   by (simp add: upt_conv_Cons mask_consts; intro conjI; rule bit_word_eqI; auto simp: bit_simps)
 
-text \<open>A guarded read followed by \<open>put_byte\<close>.\<close>
+text \<open>\<open>put_long (getcrc ())\<close> reads the CRC for each byte (gzip.h's \<open>put_long\<close>).\<close>
 
-lemma guard_gets_PB:
-  fixes f :: "lifted_globals \<Rightarrow> 8 word" and K :: "8 word \<Rightarrow> ('a, lifted_globals) res_monad"
-  shows "((do { guard V; guard (\<lambda>s. IS_VALID(8 word) s (outbuf_'' s +\<^sub>p uint (outcnt_'' s)));
-         c \<leftarrow> gets f;
-         modify (\<lambda>s. heap_w8_update (\<lambda>a. a(outbuf_'' s +\<^sub>p uint (outcnt_'' s) := c)) s);
+lemma gets_crc_inline:
+  fixes K :: "('a, lifted_globals) res_monad" and G :: "lifted_globals \<Rightarrow> bool"
+    and P :: "lifted_globals \<Rightarrow> 8 word ptr" and f :: "ulg \<Rightarrow> 8 word"
+  shows "do { r \<leftarrow> gets getcrc'; guard G; modify (\<lambda>s. heap_w8_update (\<lambda>a. a(P s := f r)) s); K } =
+   do { guard G; modify (\<lambda>s. heap_w8_update (\<lambda>a. a(P s := f (getcrc' s))) s); K }"
+  by (rule spec_monad_eqI) (simp add: runs_to_iff)
+
+lemma gets_crc_PB:
+  fixes K :: "('a, lifted_globals) res_monad" and f :: "ulg \<Rightarrow> 8 word"
+  shows "do { r \<leftarrow> gets getcrc'; PB (\<lambda>s. f r); K } = do { PB (\<lambda>s. f (getcrc' s)); K }"
+    "do { r \<leftarrow> gets getcrc'; PB (\<lambda>s. f r) } = PB (\<lambda>s. f (getcrc' s))"
+  by (rule spec_monad_eqI; simp add: PB_def runs_to_iff)+
+
+text \<open>A guarded \<open>put_byte\<close> of a byte that is read from memory.\<close>
+
+lemma fast_slow: "SCAST(32 signed \<rightarrow> 16) (4 :: 32 signed word) = 4" "SCAST(32 signed \<rightarrow> 16) (2 :: 32 signed word) = 2"
+  by (simp_all add: scast_def)
+
+lemma hw8_self: "heap_w8_update (\<lambda>a. a(x := a q)) u = heap_w8_update (\<lambda>a. a(x := heap_w8 u q)) u"
+  by (cases u) simp
+
+lemma guard_PB_mem:
+  fixes q :: "8 word ptr" and K :: "('a, lifted_globals) res_monad"
+  shows "((do { guard (\<lambda>s. IS_VALID(8 word) s (outbuf_'' s +\<^sub>p uint (outcnt_'' s))); guard V;
+         modify (\<lambda>s. heap_w8_update (\<lambda>a. a(outbuf_'' s +\<^sub>p uint (outcnt_'' s) := a q)) s);
          modify (outcnt_''_update (\<lambda>a. a + 1));
          ret \<leftarrow> condition (\<lambda>s. outcnt_'' s = 0x8000) flush_outbuf' skip;
-         K c }) \<bullet> u \<lbrace>Q\<rbrace>) \<longleftrightarrow> (V u \<and> ((do { PB (\<lambda>s. f u); K (f u) }) \<bullet> u \<lbrace>Q\<rbrace>))"
-  by (simp add: PB_def runs_to_iff bind_assoc)
+         K }) \<bullet> u \<lbrace>Q\<rbrace>) \<longleftrightarrow> (V u \<and> ((do { PB (\<lambda>s. heap_w8 u q); K }) \<bullet> u \<lbrace>Q\<rbrace>))"
+  by (auto simp add: PB_def runs_to_iff bind_assoc hw8_self)
 
-text \<open>Writing the name and its terminating zero.\<close>
+text \<open>Writing the name and its terminating zero: Gzip's
+  \<open>do { put_byte (*p); } while (*p++);\<close>\<close>
 
 lemma name_loop:
   fixes t :: lifted_globals and nm :: "8 word ptr"
@@ -200,23 +221,21 @@ lemma name_loop:
       Suc (length name) < 2 ^ LENGTH(addr_bitsize) \<and> (\<forall>k \<le> length name. \<not> in_buf (outbuf_'' t) 32768 (nm +\<^sub>p int k) \<and>
          \<not> in_buf (dst_'' t) (unat (dst_cap_'' t)) (nm +\<^sub>p int k))"
   shows "unless bn
-     (do { guard (\<lambda>s. IS_VALID(8 word) s nm);
-           guard (\<lambda>s. IS_VALID(8 word) s (outbuf_'' s +\<^sub>p uint (outcnt_'' s)));
-           c \<leftarrow> gets (\<lambda>s. heap_w8 s nm);
-           modify (\<lambda>s. heap_w8_update (\<lambda>a. a(outbuf_'' s +\<^sub>p uint (outcnt_'' s) := c)) s);
+     (do { guard (\<lambda>s. IS_VALID(8 word) s (outbuf_'' s +\<^sub>p uint (outcnt_'' s)));
+           guard (\<lambda>s. IS_VALID(8 word) s nm);
+           modify (\<lambda>s. heap_w8_update (\<lambda>a. a(outbuf_'' s +\<^sub>p uint (outcnt_'' s) := a nm)) s);
            modify (outcnt_''_update (\<lambda>a. a + 1));
            ret \<leftarrow> condition (\<lambda>s. outcnt_'' s = 0x8000) flush_outbuf' skip;
-           whileLoop (\<lambda>(c, p) s. c \<noteq> 0)
-             (\<lambda>(c, p). do {
-                guard (\<lambda>s. IS_VALID(8 word) s p);
+           p \<leftarrow> whileLoop (\<lambda>p s. heap_w8 s p \<noteq> 0)
+             (\<lambda>p. do {
                 guard (\<lambda>s. IS_VALID(8 word) s (outbuf_'' s +\<^sub>p uint (outcnt_'' s)));
-                c \<leftarrow> gets (\<lambda>s. heap_w8 s p);
-                modify (\<lambda>s. heap_w8_update (\<lambda>a. a(outbuf_'' s +\<^sub>p uint (outcnt_'' s) := c)) s);
+                guard (\<lambda>s. IS_VALID(8 word) s (p +\<^sub>p 1));
+                modify (\<lambda>s. heap_w8_update (\<lambda>a. a(outbuf_'' s +\<^sub>p uint (outcnt_'' s) := a (p +\<^sub>p 1))) s);
                 modify (outcnt_''_update (\<lambda>a. a + 1));
                 ret \<leftarrow> condition (\<lambda>s. outcnt_'' s = 0x8000) flush_outbuf' skip;
-                return (c, p +\<^sub>p 1)
+                return (p +\<^sub>p 1)
               })
-             (c, nm +\<^sub>p 1);
+             nm;
            skip
          }) \<bullet> t
     \<lbrace>\<lambda>r t'. r = Result () \<and> ob_ok (ob @ (if nm = NULL then [] else name @ [0])) t' \<and> omem_ok t' \<and> oframe t t'\<rbrace>"
@@ -245,8 +264,6 @@ next
     ultimately show ?thesis
       by simp
   qed
-  define I where "I = (\<lambda>(c :: 8 word, q :: 8 word ptr) (u :: lifted_globals). \<exists>j \<le> length name.
-    q = nm +\<^sub>p int (Suc j) \<and> c = nb ! j \<and> ob_ok (ob @ take (Suc j) nb) u \<and> omem_ok u \<and> oframe t u)"
   have step: "(do { PB (\<lambda>s. nb ! j); K }) \<bullet> u \<lbrace>Q\<rbrace>"
     if "ob_ok (ob @ take j nb) u" "omem_ok u" "oframe t u" "j < length nb"
       "\<And>u'. ob_ok (ob @ take (Suc j) nb) u' \<Longrightarrow> omem_ok u' \<Longrightarrow> oframe t u' \<Longrightarrow> K \<bullet> u' \<lbrace>Q\<rbrace>" for u j K Q
@@ -269,65 +286,60 @@ next
     ultimately show ?thesis
       by (simp add: unat_of_nat_eq)
   qed
-  have pa: "nm +\<^sub>p int (Suc j) +\<^sub>p 1 = nm +\<^sub>p int (Suc (Suc j))" for j
-    using ptr_add_add8[of nm "int (Suc j)" 1] by simp
-  define I where "I = (\<lambda>(cq :: 8 word \<times> 8 word ptr) (u :: lifted_globals). \<exists>j \<le> length name.
-    snd cq = nm +\<^sub>p int (Suc j) \<and> fst cq = nb ! j \<and> ob_ok (ob @ take (Suc j) nb) u \<and> omem_ok u \<and> oframe t u)"
-  define W where "W = whileLoop (\<lambda>(c, p) s. c \<noteq> 0)
-             (\<lambda>(c, p). do {
-                guard (\<lambda>s. IS_VALID(8 word) s p);
+  have pa: "nm +\<^sub>p int j +\<^sub>p 1 = nm +\<^sub>p int (Suc j)" for j
+    using ptr_add_add8[of nm "int j" 1] by (simp add: add.commute)
+  define I where "I = (\<lambda>(q :: 8 word ptr) (u :: lifted_globals). \<exists>j \<le> length name.
+    q = nm +\<^sub>p int j \<and> ob_ok (ob @ take (Suc j) nb) u \<and> omem_ok u \<and> oframe t u)"
+  define W where "W = whileLoop (\<lambda>p s. heap_w8 s p \<noteq> 0)
+             (\<lambda>p. do {
                 guard (\<lambda>s. IS_VALID(8 word) s (outbuf_'' s +\<^sub>p uint (outcnt_'' s)));
-                c \<leftarrow> gets (\<lambda>s. heap_w8 s p);
-                modify (\<lambda>s. heap_w8_update (\<lambda>a. a(outbuf_'' s +\<^sub>p uint (outcnt_'' s) := c)) s);
+                guard (\<lambda>s. IS_VALID(8 word) s (p +\<^sub>p 1));
+                modify (\<lambda>s. heap_w8_update (\<lambda>a. a(outbuf_'' s +\<^sub>p uint (outcnt_'' s) := a (p +\<^sub>p 1))) s);
                 modify (outcnt_''_update (\<lambda>a. a + 1));
                 ret \<leftarrow> condition (\<lambda>s. outcnt_'' s = 0x8000) flush_outbuf' skip;
-                return (c, p +\<^sub>p 1)
+                return (p +\<^sub>p 1)
               })"
-  have loop: "W (nb ! 0, nm +\<^sub>p 1) \<bullet> u \<lbrace>\<lambda>r u'. \<exists>v. r = Result v \<and> ob_ok (ob @ nb) u' \<and> omem_ok u' \<and> oframe t u'\<rbrace>"
+  have loop: "W nm \<bullet> u \<lbrace>\<lambda>r u'. \<exists>v. r = Result v \<and> ob_ok (ob @ nb) u' \<and> omem_ok u' \<and> oframe t u'\<rbrace>"
     if "ob_ok (ob @ take (Suc 0) nb) u" "omem_ok u" "oframe t u" for u
     unfolding W_def
     apply (rule runs_to_whileLoop_res'[where I = I and
-          R = "measure (\<lambda>(cq, u). Suc (length nb) - unat (ptr_val (snd cq) - ptr_val nm))"])
+          R = "measure (\<lambda>(q, u). Suc (length nb) - unat (ptr_val q - ptr_val nm))"])
     subgoal by simp
     subgoal unfolding I_def using that by (intro exI[of _ 0]) simp
-    subgoal for cq u'
+    subgoal for q u'
     proof -
-      assume "I cq u'" and c0: "\<not> (case cq of (c, p) \<Rightarrow> \<lambda>s. c \<noteq> 0) u'"
-      then obtain j where j: "j \<le> length name" "fst cq = nb ! j" "ob_ok (ob @ take (Suc j) nb) u'" "omem_ok u'" "oframe t u'"
+      assume "I q u'" and c0: "\<not> heap_w8 u' q \<noteq> 0"
+      then obtain j where j: "j \<le> length name" "q = nm +\<^sub>p int j" "ob_ok (ob @ take (Suc j) nb) u'" "omem_ok u'" "oframe t u'"
         unfolding I_def by blast
       have "j = length name"
-        using c0 j(1,2) nbj by (cases cq) auto
+        using c0 j(1,2) nbj hv[OF j(5) j(1)] by simp
       then show ?thesis
         using j by (simp add: nb_def)
     qed
-    subgoal for cq u'
+    subgoal for q u'
     proof -
-      assume "I cq u'" and c1: "(case cq of (c, p) \<Rightarrow> \<lambda>s. c \<noteq> 0) u'"
-      then obtain j where j: "j \<le> length name" "snd cq = nm +\<^sub>p int (Suc j)" "fst cq = nb ! j"
+      assume "I q u'" and c1: "heap_w8 u' q \<noteq> 0"
+      then obtain j where j: "j \<le> length name" "q = nm +\<^sub>p int j"
         "ob_ok (ob @ take (Suc j) nb) u'" "omem_ok u'" "oframe t u'"
         unfolding I_def by blast
-      obtain c q where cq: "cq = (c, q)"
-        by (cases cq)
       have jl: "j < length name"
-        using c1 j(1,3) nbj cq by (cases "j = length name") auto
-      note H = hv[OF j(6), of "Suc j"]
+        using c1 j(1,2) nbj hv[OF j(5) j(1)] by (cases "j = length name") auto
+      note H = hv[OF j(5), of "Suc j"]
       show ?thesis
-        unfolding cq
-        apply (simp only: prod.case)
-        apply (subst guard_gets_PB)
+        apply (subst guard_PB_mem)
         apply (intro conjI)
-        subgoal using H jl j(2) cq by simp
-        apply (subgoal_tac "heap_w8 u' q = nb ! Suc j")
-         prefer 2 subgoal using H jl j(2) cq by simp
+        subgoal using H jl j(2) pa[of j] by simp
+        apply (subgoal_tac "heap_w8 u' (q +\<^sub>p 1) = nb ! Suc j")
+         prefer 2 subgoal using H jl j(2) pa[of j] by simp
         apply (simp only:)
         apply (rule step[of "Suc j"])
-        subgoal using j(4) H jl j(2) cq by simp
+        subgoal using j(3) by simp
+        subgoal by (rule j(4))
         subgoal by (rule j(5))
-        subgoal by (rule j(6))
         subgoal using jl by (simp add: nb_def)
         subgoal premises r for u''
           apply (simp add: runs_to_iff)
-          unfolding I_def using r jl j(2) cq H pv[of "Suc j"] pv[of "Suc (Suc j)"] pa[of j]
+          unfolding I_def using r jl j(2) pv[of j] pv[of "Suc j"] pa[of j]
           by (auto intro!: exI[of _ "Suc j"] simp: nb_def)
         done
     qed
@@ -336,14 +348,14 @@ next
     unfolding bnm False if_False when_def
     apply (subst runs_to_condition_iff)
     apply (simp only: False simp_thms if_True if_False)
-    apply (subst guard_gets_PB)
+    apply (subst guard_PB_mem)
     apply (intro conjI)
     subgoal using hv[OF oframe_refl, of 0] by simp
     apply (subgoal_tac "heap_w8 t nm = nb ! 0")
      prefer 2 subgoal using hv[OF oframe_refl, of 0] by simp
     apply (simp only:)
     apply (rule step[of 0])
-    subgoal using ob hv[OF oframe_refl, of 0] by simp
+    subgoal using ob by simp
     subgoal by (rule m)
     subgoal by simp
     subgoal by (simp add: nb_def)
@@ -351,7 +363,7 @@ next
       apply (fold W_def)
       apply (rule runs_to_bind)
       apply (rule runs_to_weaken[OF loop[OF p(2,3,4)]])
-      using hv[OF oframe_refl, of 0] by (auto simp: runs_to_iff nb_def)
+      by (auto simp: runs_to_iff nb_def)
     done
 qed
 
@@ -450,6 +462,9 @@ proof -
 qed
 
 lemma oerase_bytes_in: "oerase t' = oerase t \<Longrightarrow> bytes_in_'' t' = bytes_in_'' t"
+  by (rule oerase_keep) (simp_all add: oerase_def)
+
+lemma oerase_crc: "oerase t' = oerase t \<Longrightarrow> crc_'' t' = crc_'' t"
   by (rule oerase_keep) (simp_all add: oerase_def)
 
 text \<open>The output fields, which \<open>ct_init\<close> does not change.\<close>
@@ -561,7 +576,7 @@ proof -
     using nmo unfolding name_ok_def s1_def W_def bytes_at_def by simp
   show ?thesis
     unfolding zip'_def bi_init'_def cond3
-    apply (simp only: PB_bind PS_bind PB_def[symmetric] PS_def[symmetric] return_bind)
+    apply (simp only: gets_crc_inline gets_crc_PB PB_bind PS_bind PB_def[symmetric] PS_def[symmetric] return_bind)
     apply runs_to_vcg
     subgoal by (rule wv)
     apply (fold W_def)
@@ -656,7 +671,7 @@ proof -
             proof -
               have r: "r = Result ()" and obD0: "ob_ok (((H1 @ [UCAST(16 \<rightarrow> 8) (if level_'' tC = 1 then 4 else if level_'' tC = 9 then 2 else 0)]) @ [3]) @
                   (if nm = NULL then [] else name @ [0])) tD" and omD: "omem_ok tD" and fr2: "oframe u2 tD"
-                using pD pA by simp_all
+                using pD pA fast_slow unfolding FAST_def SLOW_def by (simp_all split: if_split_asm)
               have frD: "oframe tC tD"
                 using pD oframe_trans by blast
               have obD: "ob_ok pre tD"
@@ -714,10 +729,10 @@ proof -
                   show ?thesis
                     unfolding r5
                     apply (rule res_cont)
-                    apply (rule gets_bind)
                     apply (rule PS_bind_weak[OF ob5 om5 oframe_refl])
-                    apply simp
-                    apply (rule PS_bind_weak, assumption+, simp)
+                    subgoal by (drule oerase_crc) (simp add: getcrc'_def)
+                    apply (rule PS_bind_weak, assumption+)
+                    subgoal by (drule oerase_crc) (simp add: getcrc'_def)
                     apply (rule PS_bind_weak, assumption+)
                     subgoal by (drule oerase_bytes_in) simp
                     apply (rule PS_bind_weak, assumption+)
@@ -728,8 +743,10 @@ proof -
                     apply (rule return_runs)
                     subgoal premises pF for t6 t7 t8 t9 t10
                     proof -
-                      have f7: "oframe t5 t7" and f8: "oframe t5 t8"
-                        using pF by blast+
+                      have f6: "oframe t5 t6" and f7: "oframe t5 t7" and f8: "oframe t5 t8"
+                        using pF oframe_trans by blast+
+                      have c6: "crc_'' t6 = crc_'' t5"
+                        using oerase_crc f6 unfolding oframe_def by blast
                       have b8: "bytes_in_'' t7 = bytes_in_'' t5" "bytes_in_'' t8 = bytes_in_'' t5"
                         using oframe_ct(11)[OF f7] oframe_ct(11)[OF f8] by simp_all
                       have f10: "oframe t5 t10"
@@ -741,7 +758,7 @@ proof -
                           le32 (word_of_nat (length inp))"
                         unfolding ucast_scast_bytes_in bi5 by simp
                       have obG: "ob_ok G t10" and z10: "outcnt_'' t10 = 0"
-                        using pF b8 bw8 unfolding G_def put_long_le32[symmetric] getcrc'_def by simp_all
+                        using pF b8 bw8 c6 unfolding G_def put_long_le32[symmetric] getcrc'_def by simp_all
                       have o6: "gz_dst_overflow_'' t10 = 0 \<longrightarrow> unat (gz_dst_len_'' t10) = length G \<and>
                           (\<forall>j < length G. heap_w8 t10 (dst_'' t10 +\<^sub>p int j) = G ! j)"
                         "gz_dst_overflow_'' t10 \<noteq> 0 \<longrightarrow> unat (dst_cap_'' t10) < length G"
@@ -854,7 +871,7 @@ proof -
             proof -
               have r: "r = Result ()" and obD0: "ob_ok (((H1 @ [UCAST(16 \<rightarrow> 8) (if level_'' tC = 1 then 4 else if level_'' tC = 9 then 2 else 0)]) @ [3]) @
                   (if nm = NULL then [] else name @ [0])) tD" and omD: "omem_ok tD" and fr2: "oframe u2 tD"
-                using pD pA by simp_all
+                using pD pA fast_slow unfolding FAST_def SLOW_def by (simp_all split: if_split_asm)
               have frD: "oframe tC tD"
                 using pD oframe_trans by blast
               have obD: "ob_ok pre tD"
@@ -912,10 +929,10 @@ proof -
                   show ?thesis
                     unfolding r5
                     apply (rule res_cont)
-                    apply (rule gets_bind)
                     apply (rule PS_bind_weak[OF ob5 om5 oframe_refl])
-                    apply simp
-                    apply (rule PS_bind_weak, assumption+, simp)
+                    subgoal by (drule oerase_crc) (simp add: getcrc'_def)
+                    apply (rule PS_bind_weak, assumption+)
+                    subgoal by (drule oerase_crc) (simp add: getcrc'_def)
                     apply (rule PS_bind_weak, assumption+)
                     subgoal by (drule oerase_bytes_in) simp
                     apply (rule PS_bind_weak, assumption+)
@@ -926,8 +943,10 @@ proof -
                     apply (rule return_runs)
                     subgoal premises pF for t6 t7 t8 t9 t10
                     proof -
-                      have f7: "oframe t5 t7" and f8: "oframe t5 t8"
-                        using pF by blast+
+                      have f6: "oframe t5 t6" and f7: "oframe t5 t7" and f8: "oframe t5 t8"
+                        using pF oframe_trans by blast+
+                      have c6: "crc_'' t6 = crc_'' t5"
+                        using oerase_crc f6 unfolding oframe_def by blast
                       have b8: "bytes_in_'' t7 = bytes_in_'' t5" "bytes_in_'' t8 = bytes_in_'' t5"
                         using oframe_ct(11)[OF f7] oframe_ct(11)[OF f8] by simp_all
                       have f10: "oframe t5 t10"
@@ -939,7 +958,7 @@ proof -
                           le32 (word_of_nat (length inp))"
                         unfolding ucast_scast_bytes_in bi5 by simp
                       have obG: "ob_ok G t10" and z10: "outcnt_'' t10 = 0"
-                        using pF b8 bw8 unfolding G_def put_long_le32[symmetric] getcrc'_def by simp_all
+                        using pF b8 bw8 c6 unfolding G_def put_long_le32[symmetric] getcrc'_def by simp_all
                       have o6: "gz_dst_overflow_'' t10 = 0 \<longrightarrow> unat (gz_dst_len_'' t10) = length G \<and>
                           (\<forall>j < length G. heap_w8 t10 (dst_'' t10 +\<^sub>p int j) = G ! j)"
                         "gz_dst_overflow_'' t10 \<noteq> 0 \<longrightarrow> unat (dst_cap_'' t10) < length G"
