@@ -226,11 +226,11 @@ proof -
     by (simp add: gfr_def ble_def)
 qed
 
-lemma gfr_dec: "dec_erase t = dec_erase u \<Longrightarrow> gfr u t"
+lemma gfr_dec: "dec_erase (oerase t) = dec_erase (oerase u) \<Longrightarrow> gfr u t"
 proof -
-  assume "dec_erase t = dec_erase u"
+  assume "dec_erase (oerase t) = dec_erase (oerase u)"
   then have "doe t = doe u"
-    by (simp add: doe_def)
+    by (rule doe_oerase)
   then show "gfr u t"
     by (simp add: gfr_def ble_def)
 qed
@@ -250,7 +250,7 @@ theorem inflate_block'_correct:
     ctabs_ok t \<and> gfr s t)\<rbrace>"
 proof -
   define w where "w = outcnt_'' s"
-  have st0: "dec_statel cs obs i os (bb_'' s) (bk_'' s) w s" and oc: "outcnt_'' s = w"
+  have st0: "dec_statel cs obs i os (bb_'' s) (bk_'' s) w s" and oc: "outcnt_'' s = w \<or> src_eof_'' s \<noteq> 0 \<and> outcnt_'' s = 0"
     using st by (simp_all add: dec_state_statel w_def)
   have W1: "unat (1 :: 32 word) \<le> 16" and M1: "(1 :: 32 word) = mask (unat (1 :: 32 word))"
     and W2: "unat (2 :: 32 word) \<le> 16" and M3: "(3 :: 32 word) = mask (unat (2 :: 32 word))"
@@ -267,8 +267,8 @@ proof -
     subgoal premises p for r u1
     proof -
       obtain b1 k1 where r: "r = Result (b1, k1)" and mv1: "u32_of_ulg b1 AND 1 = (of_nat fin :: 32 word)" and f2: "fin < 2"
-        and st1: "dec_statel cs obs i1 os (b1 >> 1) (k1 - 1) w u1" and o1: "outcnt_'' u1 = w"
-        and e1: "dec_erase u1 = dec_erase s"
+        and st1: "dec_statel cs obs i1 os (b1 >> 1) (k1 - 1) w u1" and o1: "outcnt_'' u1 = w \<or> src_eof_'' u1 \<noteq> 0 \<and> outcnt_'' u1 = 0"
+        and e1: "dec_erase (oerase u1) = dec_erase (oerase s)"
         using p by auto
       define e where "e = UCAST(addr_bitsize \<rightarrow> 32 signed) b1 AND 1"
       have ee: "(e = 0) \<longleftrightarrow> fin = 0"
@@ -289,7 +289,7 @@ proof -
           by (metis unat_eq_zero)
       qed
       define u1' where "u1' = inflate_e_''_update (\<lambda>old. e) u1"
-      have st1': "dec_statel cs obs i1 os (b1 >> 1) (k1 - 1) w u1'" and o1': "outcnt_'' u1' = w"
+      have st1': "dec_statel cs obs i1 os (b1 >> 1) (k1 - 1) w u1'" and o1': "outcnt_'' u1' = w \<or> src_eof_'' u1' \<noteq> 0 \<and> outcnt_'' u1' = 0"
         using st1 o1 by (simp_all add: u1'_def)
       show ?thesis
         unfolding r
@@ -300,12 +300,21 @@ proof -
         subgoal premises p2 for r2 u2
         proof -
           obtain b2 k2 where r2: "r2 = Result (b2, k2)" and mv2: "u32_of_ulg b2 AND 3 = (of_nat ty :: 32 word)" and ty4: "ty < 4"
-            and st2: "dec_statel cs obs i2 os (b2 >> 2) (k2 - 2) w u2" and o2: "outcnt_'' u2 = w"
-            and e2: "dec_erase u2 = dec_erase u1'"
+            and st2: "dec_statel cs obs i2 os (b2 >> 2) (k2 - 2) w u2" and o2: "outcnt_'' u2 = w \<or> src_eof_'' u2 \<noteq> 0 \<and> outcnt_'' u2 = 0"
+            and e2: "dec_erase (oerase u2) = dec_erase (oerase u1')"
             using p2 by auto
           define u where "u = bk_''_update (\<lambda>old. k2 - 2) (bb_''_update (\<lambda>old. b2 >> 2) u2)"
+          have e20: "src_eof_'' u2 = 0"
+          proof -
+            have "i2 \<le> i3"
+              using dec inflate_stored_pos inflate_codes_pos inflate_dynamic_pos by (fastforce split: if_splits)
+            then show ?thesis
+              using st2 eb by (intro dec_oklr_eof0[of cs i2 "b2 >> 2" "k2 - 2" u2]) (auto simp: dec_statel_def dec_okl_def)
+          qed
+          have o2': "outcnt_'' u2 = w"
+            using o2 e20 by simp
           have e7: "u2\<lparr>outcnt_'' := w\<rparr> = u2"
-            by (simp add: o2[symmetric])
+            by (simp add: o2'[symmetric])
           have stu: "dec_state cs obs i2 os u"
             using statel_writeback[OF st2] unfolding u_def by (subst (asm) e7) simp
           have du0: "doe u = (doe s)\<lparr>inflate_e_'' := e\<rparr>"
@@ -313,11 +322,11 @@ proof -
             have "doe u = doe u2"
               by (simp add: u_def doe_def dec_erase_def out_erase_def)
             also have "\<dots> = doe u1'"
-              by (rule doe_dec[OF e2])
+              by (rule doe_oerase[OF e2])
             also have "\<dots> = inflate_e_''_update (\<lambda>_. e) (doe u1)"
               unfolding u1'_def by (rule doe_e)
             also have "\<dots> = inflate_e_''_update (\<lambda>_. e) (doe s)"
-              using doe_dec[OF e1] by simp
+              using doe_oerase[OF e1] by simp
             finally show ?thesis
               by simp
           qed

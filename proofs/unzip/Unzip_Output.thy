@@ -31,16 +31,19 @@ definition out_hist :: "byte list \<Rightarrow> lifted_globals \<Rightarrow> boo
 text \<open>
   \<open>out_raw obs os s\<close>: \<open>obs\<close> is the output of the earlier members, already in \<open>dst\<close>; the output of
   the current member so far is \<open>os\<close>: its first part was flushed to \<open>dst\<close> after \<open>obs\<close>, the last
-  \<open>outcnt\<close> bytes are still in the window. Everything fits into \<open>dst\<close>.
+  \<open>outcnt\<close> bytes are still in the window. Everything fits into \<open>dst\<close>. The part about \<open>dst\<close>
+  holds until the input is read past its end: then \<open>fill_inbuf\<close> flushes the window, like Gzip
+  before it exits, and nothing is written afterwards (T6).
 \<close>
 
 definition out_raw :: "byte list \<Rightarrow> byte list \<Rightarrow> lifted_globals \<Rightarrow> bool" where
   "out_raw obs os s \<longleftrightarrow> unat (outcnt_'' s) \<le> 32768 \<and> unat (outcnt_'' s) \<le> length os \<and>
-     gz_dst_overflow_'' s = 0 \<and> length obs + length os \<le> unat (dst_cap_'' s) \<and> out_hist os s \<and>
-     (let d = length os - unat (outcnt_'' s) in
-       unat (gz_dst_len_'' s) = length obs + d \<and>
-       (\<forall>j<length obs + d. heap_w8 s (dst_'' s +\<^sub>p int j) = (obs @ os) ! j) \<and>
-       sint (bytes_out_'' s) = int (length obs + d) \<and> crc_of (crc_'' s) (take d os))"
+     length obs + length os \<le> unat (dst_cap_'' s) \<and> out_hist os s \<and>
+     (src_eof_'' s = 0 \<longrightarrow> gz_dst_overflow_'' s = 0 \<and>
+       (let d = length os - unat (outcnt_'' s) in
+         unat (gz_dst_len_'' s) = length obs + d \<and>
+         (\<forall>j<length obs + d. heap_w8 s (dst_'' s +\<^sub>p int j) = (obs @ os) ! j) \<and>
+         sint (bytes_out_'' s) = int (length obs + d) \<and> crc_of (crc_'' s) (take d os)))"
 
 text \<open>Between calls, the window is not full, and \<open>fresh\<close> says whether nothing was flushed yet.\<close>
 
@@ -148,8 +151,15 @@ begin
 
 text \<open>Flushing appends the unflushed window bytes to \<open>dst\<close>.\<close>
 
-theorem flush_window'_correct:
-  assumes raw: "out_raw obs os s" and mem: "mem_ok s"
+text \<open>After the input was read past its end, \<open>flush_window\<close> writes nothing (T6).\<close>
+
+lemma flush_window'_eof:
+  assumes "src_eof_'' s \<noteq> 0"
+  shows "flush_window' \<bullet> s \<lbrace>\<lambda>r t. t = s\<lparr>outcnt_'' := 0\<rparr>\<rbrace>"
+  unfolding flush_window'_def using assms by runs_to_vcg simp_all
+
+theorem flush_window'_correct0:
+  assumes raw: "out_raw obs os s" and mem: "mem_ok s" and E: "src_eof_'' s = 0"
   shows "flush_window' \<bullet> s \<lbrace>\<lambda>r t. outcnt_'' t = 0 \<and> out_erase t = out_erase s \<and> fresh_'' t = fresh_'' s \<and>
       unat (gz_dst_len_'' t) = length obs + length os \<and>
       (\<forall>j<length obs + length os. heap_w8 t (dst_'' s +\<^sub>p int j) = (obs @ os) ! j) \<and>
@@ -161,7 +171,7 @@ proof -
   have W: "?W \<le> 32768" "?W \<le> length os" and cap: "length ?N \<le> unat (dst_cap_'' s)"
     and dl: "unat (gz_dst_len_'' s) = ?D" and dv: "\<forall>j<?D. heap_w8 s (dst_'' s +\<^sub>p int j) = ?N ! j"
     and bo: "sint (bytes_out_'' s) = int ?D" and cr: "crc_of (crc_'' s) (take ?d os)"
-    using raw by (simp_all add: out_raw_def Let_def)
+    using raw E by (simp_all add: out_raw_def Let_def)
   have cap32: "unat (dst_cap_'' s) < 2 ^ LENGTH(addr_bitsize)"
     using unat_lt2p[of "dst_cap_'' s"] by simp
   have cap62: "unat (dst_cap_'' s) \<le> 2 ^ 62"
@@ -208,10 +218,7 @@ proof -
     show ?thesis
       unfolding flush_window'_def
       apply runs_to_vcg
-      subgoal using False by simp
-      subgoal using False by simp
-      subgoal using False by simp
-      subgoal using False by simp
+      apply ((simp add: False E; fail)+)
       apply (rule runs_to_weaken[OF updcrc'_correct[where p = "window_'' s" and s = s and n = "outcnt_'' s"]])
       subgoal using vw by simp
       unfolding cc
@@ -368,6 +375,36 @@ proof -
   qed
 qed
 
+
+text \<open>Both cases: the facts about \<open>dst\<close> hold if the input was not read past its end.\<close>
+
+theorem flush_window'_correct:
+  assumes raw: "out_raw obs os s" and mem: "mem_ok s"
+  shows "flush_window' \<bullet> s \<lbrace>\<lambda>r t. outcnt_'' t = 0 \<and> out_erase t = out_erase s \<and> fresh_'' t = fresh_'' s \<and>
+      (\<forall>p. \<not> in_buf (dst_'' s) (unat (dst_cap_'' s)) p \<longrightarrow> heap_w8 t p = heap_w8 s p) \<and>
+      src_eof_'' t = src_eof_'' s \<and>
+      (src_eof_'' s = 0 \<longrightarrow> unat (gz_dst_len_'' t) = length obs + length os \<and>
+        (\<forall>j<length obs + length os. heap_w8 t (dst_'' s +\<^sub>p int j) = (obs @ os) ! j) \<and>
+        sint (bytes_out_'' t) = int (length obs + length os) \<and> crc_of (crc_'' t) os)\<rbrace>"
+proof (cases "src_eof_'' s = 0")
+  case True
+  have e: "src_eof_'' t = src_eof_'' s" if "out_erase t = out_erase s" for t
+    using arg_cong[OF that, of src_eof_''] by (simp add: out_erase_def)
+  show ?thesis
+    apply (rule runs_to_weaken[OF flush_window'_correct0[OF raw mem True]])
+    subgoal for r t
+      apply (elim conjE)
+      apply (frule e)
+      apply (intro conjI impI)
+             apply assumption+
+      done
+    done
+next
+  case False
+  show ?thesis
+    by (rule runs_to_weaken[OF flush_window'_eof[OF False]]) (use False in \<open>simp add: out_erase_def\<close>)
+qed
+
 end
 
 lemma out_hist_put:
@@ -477,11 +514,14 @@ proof -
   have raw: "out_raw obs os s" and W: "?W < 32768"
     and fr1: "fresh_'' s \<noteq> 0 \<longrightarrow> length os = ?W" and fr0: "fresh_'' s = 0 \<longrightarrow> 32768 + ?W \<le> length os"
     using ok by (simp_all add: out_ok_def)
-  have Wl: "?W \<le> length os" and h: "out_hist os s" and ovf: "gz_dst_overflow_'' s = 0"
+  have Wl: "?W \<le> length os" and h: "out_hist os s"
+    using raw by (simp_all add: out_raw_def Let_def)
+  have ovf: "gz_dst_overflow_'' s = 0"
     and dl: "unat (gz_dst_len_'' s) = length obs + (length os - ?W)"
     and dv: "\<forall>j<length obs + (length os - ?W). heap_w8 s (dst_'' s +\<^sub>p int j) = (obs @ os) ! j"
     and bo: "sint (bytes_out_'' s) = int (length obs + (length os - ?W))" and cr: "crc_of (crc_'' s) (take (length os - ?W) os)"
-    using raw by (simp_all add: out_raw_def Let_def)
+    if E: "src_eof_'' s = 0"
+    using raw E by (simp_all add: out_raw_def Let_def)
   have vw: "valid_buf s (window_'' s) 32768"
     using mem by (simp add: mem_ok_def)
   have "IS_VALID(8 word) s (window_'' s +\<^sub>p int ?W)"
@@ -509,6 +549,7 @@ proof -
       by blast
   qed
   have dv1: "\<forall>j<length obs + (length os - ?W). heap_w8 s1 (dst_'' s +\<^sub>p int j) = (obs @ os) ! j"
+    if E: "src_eof_'' s = 0"
   proof (intro allI impI)
     fix j assume j: "j < length obs + (length os - ?W)"
     then have "j < unat (dst_cap_'' s)"
@@ -516,26 +557,28 @@ proof -
     then have "dst_'' s +\<^sub>p int j \<noteq> window_'' s +\<^sub>p uint (outcnt_'' s)"
       using wd by blast
     then show "heap_w8 s1 (dst_'' s +\<^sub>p int j) = (obs @ os) ! j"
-      using dv j by (simp add: s1_def)
+      using dv[OF E] j by (simp add: s1_def)
   qed
   have sel1: "gz_dst_overflow_'' s1 = gz_dst_overflow_'' s" "dst_'' s1 = dst_'' s"
     "dst_cap_'' s1 = dst_cap_'' s" "gz_dst_len_'' s1 = gz_dst_len_'' s" "window_'' s1 = window_'' s"
-    "fresh_'' s1 = fresh_'' s"
+    "fresh_'' s1 = fresh_'' s" "src_eof_'' s1 = src_eof_'' s"
     by (simp_all add: s1_def)
   have raw1: "out_raw obs (os @ [c]) s1"
     unfolding out_raw_def Let_def
-    apply (simp add: w1 ovf h1 dl sel1)
+    apply (simp add: w1 h1 sel1)
     apply (intro conjI allI impI)
     subgoal using W by simp
     subgoal using Wl by simp
     subgoal using room by simp
+    subgoal using ovf by simp
+    subgoal using dl by simp
     subgoal for j
     proof -
-      assume j: "j < length obs + (length os - unat (outcnt_'' s))"
+      assume E: "src_eof_'' s = 0" and j: "j < length obs + (length os - unat (outcnt_'' s))"
       then have jl: "j < length (obs @ os)" by simp
       have "(obs @ os @ [c]) ! j = (obs @ os) ! j"
         using nth_append[of "obs @ os" "[c]" j] jl by simp
-      then show ?thesis using dv1 j by simp
+      then show ?thesis using dv1[OF E] j by simp
     qed
     subgoal using bo by (simp add: s1_def)
     subgoal using cr by (simp add: s1_def)
@@ -571,12 +614,16 @@ proof -
     subgoal premises p for r t
       proof -
         have full: "outcnt_'' s = 0x7FFF" and t0: "outcnt_'' t = 0" and er: "out_erase t = out_erase s2"
-          and ft: "fresh_'' t = fresh_'' s2" and dlt: "unat (gz_dst_len_'' t) = length obs + length (os @ [c])"
-          and dvt: "\<forall>j<length obs + length (os @ [c]). heap_w8 t (dst_'' s2 +\<^sub>p int j) = (obs @ os @ [c]) ! j"
+          and ft: "fresh_'' t = fresh_'' s2"
           and ht: "\<forall>p. \<not> in_buf (dst_'' s2) (unat (dst_cap_'' s2)) p \<longrightarrow> heap_w8 t p = heap_w8 s2 p"
-          and rr: "r = Result ()" and bot: "sint (bytes_out_'' t) = int (length obs + length (os @ [c]))"
-          and crt: "crc_of (crc_'' t) (os @ [c])"
+          and rr: "r = Result ()" and et: "src_eof_'' t = src_eof_'' s2"
           using p by simp_all
+        have dlt: "unat (gz_dst_len_'' t) = length obs + length (os @ [c])"
+          and dvt: "\<forall>j<length obs + length (os @ [c]). heap_w8 t (dst_'' s2 +\<^sub>p int j) = (obs @ os @ [c]) ! j"
+          and bot: "sint (bytes_out_'' t) = int (length obs + length (os @ [c]))"
+          and crt: "crc_of (crc_'' t) (os @ [c])"
+          if E: "src_eof_'' t = 0"
+          using p E et by simp_all
         note sel = out_erase_sel[OF er]
         have sel2: "window_'' s2 = window_'' s" "dst_'' s2 = dst_'' s" "dst_cap_'' s2 = dst_cap_'' s"
           "gz_dst_overflow_'' s2 = gz_dst_overflow_'' s" "outcnt_'' s2 = outcnt_'' s1"
@@ -611,7 +658,7 @@ proof -
         qed
         have ok: "out_ok obs (os @ [c]) t"
           unfolding out_ok_def out_raw_def Let_def
-          using t0 sel sel2 ovf room hist dlt dvt ft W1 Wl bot crt by (simp add: s2_def)
+          using t0 sel sel2 ovf room hist dlt dvt ft W1 Wl bot crt et sel1 by (simp add: s2_def)
         have fr: "out_frame s t"
           unfolding out_frame_def
         proof (intro conjI allI impI)
@@ -752,6 +799,716 @@ proof -
     subgoal using frh by (simp add: h_def)
     done
 qed
+
+end
+
+
+section \<open>Reading input inside the decoder\<close>
+
+text \<open>
+  When the decoder reads past the end of the input, \<open>fill_inbuf\<close> flushes the window (T6). That
+  changes the output fields and \<open>dst\<close>, but nothing else: \<open>dec_framef\<close>.
+\<close>
+
+definition oerase :: "lifted_globals \<Rightarrow> lifted_globals" where
+  "oerase s = s\<lparr>outcnt_'' := 0, gz_dst_len_'' := 0, crc_'' := 0, bytes_out_'' := 0\<rparr>"
+
+definition dec_framef :: "lifted_globals \<Rightarrow> lifted_globals \<Rightarrow> bool" where
+  "dec_framef s t \<longleftrightarrow> dec_erase (oerase t) = dec_erase (oerase s) \<and>
+     (\<forall>p. \<not> in_buf (inbuf_'' s) 32768 p \<and> \<not> in_buf (dst_'' s) (unat (dst_cap_'' s)) p \<longrightarrow> heap_w8 t p = heap_w8 s p) \<and>
+     (src_eof_'' s \<noteq> 0 \<longrightarrow> src_eof_'' t \<noteq> 0)"
+
+lemma dec_framef_refl [simp]: "dec_framef s s"
+  by (simp add: dec_framef_def)
+
+lemma dec_framef_sel:
+  assumes "dec_erase (oerase t) = dec_erase (oerase s)"
+  shows "inbuf_'' t = inbuf_'' s" "window_'' t = window_'' s" "dst_'' t = dst_'' s" "dst_cap_'' t = dst_cap_'' s"
+    "src_'' t = src_'' s" "src_len_'' t = src_len_'' s" "fresh_'' t = fresh_'' s" "huft_pool_'' t = huft_pool_'' s"
+  using arg_cong[OF assms, of inbuf_''] arg_cong[OF assms, of window_''] arg_cong[OF assms, of dst_'']
+    arg_cong[OF assms, of dst_cap_''] arg_cong[OF assms, of src_''] arg_cong[OF assms, of src_len_'']
+    arg_cong[OF assms, of fresh_''] arg_cong[OF assms, of huft_pool_'']
+  by (simp_all add: dec_erase_def oerase_def)
+
+lemma dec_erase_oerase_eq:
+  assumes "dec_erase t = dec_erase s"
+  shows "dec_erase (oerase t) = dec_erase (oerase s)"
+proof -
+  have c: "dec_erase (oerase x) = oerase (dec_erase x)" for x
+    by (cases x) (simp add: dec_erase_def oerase_def)
+  show ?thesis
+    by (simp only: c assms)
+qed
+
+lemma dec_framel_framef:
+  assumes "dec_framel s t"
+  shows "dec_framef s t"
+proof -
+  have e: "dec_erase (t\<lparr>outcnt_'' := 0\<rparr>) = dec_erase (s\<lparr>outcnt_'' := 0\<rparr>)"
+    and h: "\<forall>p. \<not> in_buf (inbuf_'' s) 32768 p \<longrightarrow> heap_w8 t p = heap_w8 s p"
+    and m: "src_eof_'' s \<noteq> 0 \<longrightarrow> src_eof_'' t \<noteq> 0"
+    using assms by (simp_all add: dec_framel_def)
+  have c: "dec_erase (oerase x) = (dec_erase (x\<lparr>outcnt_'' := 0\<rparr>))\<lparr>gz_dst_len_'' := 0, crc_'' := 0, bytes_out_'' := 0\<rparr>" for x
+    by (cases x) (simp add: dec_erase_def oerase_def)
+  have "dec_erase (oerase t) = dec_erase (oerase s)"
+    unfolding c by (simp only: e)
+  then show ?thesis
+    using h m by (simp add: dec_framef_def)
+qed
+
+lemma dec_framef_trans:
+  assumes "dec_framef s t" "dec_framef t u"
+  shows "dec_framef s u"
+proof -
+  have e: "dec_erase (oerase t) = dec_erase (oerase s)"
+    using assms(1) by (simp add: dec_framef_def)
+  note sel = dec_framef_sel[OF e]
+  show ?thesis
+    using assms sel by (auto simp: dec_framef_def)
+qed
+
+lemma mem_ok_erase: "mem_ok (dec_erase (oerase x)) = mem_ok x"
+  by (simp add: mem_ok_def valid_buf_def dec_erase_def oerase_def)
+
+lemma mem_ok_framef: "mem_ok s \<Longrightarrow> dec_framef s t \<Longrightarrow> mem_ok t"
+  by (metis dec_framef_def mem_ok_erase)
+
+text \<open>\<open>out_raw\<close> (at the decoder's window position \<open>w\<close>) survives reading input.\<close>
+
+lemma out_raw_framel:
+  assumes raw: "out_raw obs os (s\<lparr>outcnt_'' := w\<rparr>)" and mem: "mem_ok s" and fr: "dec_framel s t"
+  shows "out_raw obs os (t\<lparr>outcnt_'' := w\<rparr>)"
+proof -
+  have e: "dec_erase (t\<lparr>outcnt_'' := 0\<rparr>) = dec_erase (s\<lparr>outcnt_'' := 0\<rparr>)"
+    and ht: "\<forall>p. \<not> in_buf (inbuf_'' s) 32768 p \<longrightarrow> heap_w8 t p = heap_w8 s p"
+    and mo: "src_eof_'' t = 0 \<Longrightarrow> src_eof_'' s = 0"
+    using fr by (auto simp: dec_framel_def)
+  have sel: "window_'' t = window_'' s" "dst_'' t = dst_'' s" "dst_cap_'' t = dst_cap_'' s"
+    "gz_dst_len_'' t = gz_dst_len_'' s" "gz_dst_overflow_'' t = gz_dst_overflow_'' s"
+    "bytes_out_'' t = bytes_out_'' s" "crc_'' t = crc_'' s" "inbuf_'' t = inbuf_'' s"
+    using arg_cong[OF e, of window_''] arg_cong[OF e, of dst_''] arg_cong[OF e, of dst_cap_'']
+      arg_cong[OF e, of gz_dst_len_''] arg_cong[OF e, of gz_dst_overflow_''] arg_cong[OF e, of bytes_out_'']
+      arg_cong[OF e, of crc_''] arg_cong[OF e, of inbuf_'']
+    by (simp_all add: dec_erase_def)
+  have win: "\<forall>j<32768. \<not> in_buf (inbuf_'' s) 32768 (window_'' s +\<^sub>p int j)"
+    and din: "\<forall>j<unat (dst_cap_'' s). \<not> in_buf (inbuf_'' s) 32768 (dst_'' s +\<^sub>p int j)"
+    using mem by (simp_all add: mem_ok_def)
+  have hw: "heap_w8 t (window_'' s +\<^sub>p int j) = heap_w8 s (window_'' s +\<^sub>p int j)" if "j < 32768" for j
+    using ht win that by blast
+  have hd: "heap_w8 t (dst_'' s +\<^sub>p int j) = heap_w8 s (dst_'' s +\<^sub>p int j)"
+    if "j < unat (dst_cap_'' s)" for j
+    using ht din that by blast
+  have cap: "length obs + length os \<le> unat (dst_cap_'' s)"
+    using raw by (simp add: out_raw_def)
+  have hist: "out_hist os (t\<lparr>outcnt_'' := w\<rparr>)"
+    using raw hw unfolding out_raw_def out_hist_def by (simp add: sel)
+  have dl: "\<forall>j<length obs + (length os - unat w). heap_w8 t (dst_'' s +\<^sub>p int j) = (obs @ os) ! j"
+    if E: "src_eof_'' s = 0"
+  proof (intro allI impI)
+    fix j assume j: "j < length obs + (length os - unat w)"
+    then have "j < unat (dst_cap_'' s)"
+      using cap by simp
+    then show "heap_w8 t (dst_'' s +\<^sub>p int j) = (obs @ os) ! j"
+      using hd raw j E by (simp add: out_raw_def Let_def)
+  qed
+  show ?thesis
+    using raw hist dl mo unfolding out_raw_def Let_def by (auto simp: sel)
+qed
+
+context gzip_all_global_addresses
+begin
+
+text \<open>The loop of \<open>NEEDBITS(n)\<close>, as AutoCorres2 produces it at every use.\<close>
+
+theorem NEEDBITS_loop:
+  assumes ok: "dec_oklr cs i b k s" and la0: "la L k s" and n: "n \<le> 16"
+    and raw: "out_raw obs os (s\<lparr>outcnt_'' := w\<rparr>)" and mem: "mem_ok s"
+  shows "whileLoop (\<lambda>(b, k) s. k < n)
+      (\<lambda>(b, k).
+          do {
+            b \<leftarrow>
+              condition (\<lambda>s. inptr_'' s < insize_'' s)
+                (do {
+                   guard (\<lambda>s. IS_VALID(8 word) s (inbuf_'' s +\<^sub>p uint (inptr_'' s)));
+                   b \<leftarrow> gets (\<lambda>s. b || (UCAST(8 \<rightarrow> addr_bitsize) (heap_w8 s (inbuf_'' s +\<^sub>p uint (inptr_'' s))) << unat k));
+                   modify (inptr_''_update (\<lambda>a. a + 1));
+                   return b
+                 })
+                (do {
+                   modify (outcnt_''_update (\<lambda>old. w));
+                   r \<leftarrow> fill_inbuf' 0;
+                   return (b || (UCAST(8 \<rightarrow> addr_bitsize) (SCAST(32 signed \<rightarrow> 8) (word_of_int r)) << unat k))
+                 });
+            return (b, k + 8)
+          })
+      (b, k) \<bullet> s
+    \<lbrace>\<lambda>r t. \<exists>b' k'. r = Result (b', k') \<and> dec_oklr cs i b' k' t \<and> la (max L (unat n - 1)) k' t \<and> n \<le> k' \<and>
+       dec_framef s t \<and> out_raw obs os (t\<lparr>outcnt_'' := w\<rparr>) \<and> mem_ok t \<and>
+       (src_eof_'' t = 0 \<longrightarrow> dec_framel s t \<and> (outcnt_'' s = w \<longrightarrow> outcnt_'' t = w)) \<and>
+       (outcnt_'' s = w \<or> src_eof_'' s \<noteq> 0 \<and> outcnt_'' s = 0 \<longrightarrow> outcnt_'' t = w \<or> src_eof_'' t \<noteq> 0 \<and> outcnt_'' t = 0)\<rbrace>"
+  apply (rule runs_to_whileLoop_res'[where I = "\<lambda>(b, k) t. dec_oklr cs i b k t \<and> la (max L (unat n - 1)) k t \<and>
+       dec_framef s t \<and> out_raw obs os (t\<lparr>outcnt_'' := w\<rparr>) \<and> mem_ok t \<and>
+       (src_eof_'' t = 0 \<longrightarrow> dec_framel s t \<and> (outcnt_'' s = w \<longrightarrow> outcnt_'' t = w)) \<and>
+       (outcnt_'' s = w \<or> src_eof_'' s \<noteq> 0 \<and> outcnt_'' s = 0 \<longrightarrow> outcnt_'' t = w \<or> src_eof_'' t \<noteq> 0 \<and> outcnt_'' t = 0)"
+        and R = "measure (\<lambda>((b, k), t). 32 - unat k)"])
+  subgoal by simp
+  subgoal using ok la_mono[OF la0, of "max L (unat n - 1)"] raw mem by simp
+  subgoal by (auto simp: not_less)
+  apply (simp only: split_paired_all prod.case)
+  subgoal for b k t
+  proof -
+    assume lt: "k < n" and okfr: "dec_oklr cs i b k t \<and> la (max L (unat n - 1)) k t \<and>
+       dec_framef s t \<and> out_raw obs os (t\<lparr>outcnt_'' := w\<rparr>) \<and> mem_ok t \<and>
+       (src_eof_'' t = 0 \<longrightarrow> dec_framel s t \<and> (outcnt_'' s = w \<longrightarrow> outcnt_'' t = w)) \<and>
+       (outcnt_'' s = w \<or> src_eof_'' s \<noteq> 0 \<and> outcnt_'' s = 0 \<longrightarrow> outcnt_'' t = w \<or> src_eof_'' t \<noteq> 0 \<and> outcnt_'' t = 0)"
+    then have ok: "dec_oklr cs i b k t" and lk: "la (max L (unat n - 1)) k t" and ff: "dec_framef s t"
+      and rawt: "out_raw obs os (t\<lparr>outcnt_'' := w\<rparr>)" and memt: "mem_ok t"
+      and sg: "src_eof_'' t = 0 \<Longrightarrow> dec_framel s t \<and> (outcnt_'' s = w \<longrightarrow> outcnt_'' t = w)"
+      and hg: "(outcnt_'' s = w \<or> src_eof_'' s \<noteq> 0 \<and> outcnt_'' s = 0 \<longrightarrow> outcnt_'' t = w \<or> src_eof_'' t \<noteq> 0 \<and> outcnt_'' t = 0)"
+      by simp_all
+    define kn where "kn = unat k"
+    define q where "q = (i + kn) div 8"
+    have k15: "kn \<le> 15"
+      using lt n by (simp add: kn_def word_less_nat_alt word_le_nat_alt)
+    have bk8: "unat (k + 8) = kn + 8"
+    proof -
+      have "unat (k + 8) = unat k + unat (8 :: 32 word)"
+        using k15 by (intro unat_add_lem[THEN iffD1]) (simp add: kn_def)
+      then show ?thesis by (simp add: kn_def)
+    qed
+    have sok: "src_ok cs t" and md: "(i + kn) mod 8 = 0"
+      and bo: "buf_ok cs i kn (unat b)" and ib: "inb_ok cs q t"
+      using ok by (simp_all add: dec_oklr_def kn_def q_def)
+    have kM: "kn + 8 \<le> 8 + max L (unat n - 1)"
+      using lt by (simp add: kn_def word_less_nat_alt)
+    have laF: "la (max L (unat n - 1)) (k + 8) ta" if "filled cs q0 t0 ta" for q0 t0 ta
+      using la_filled[OF that, of "k + 8"] bk8 kM by (simp add: kn_def)
+    have nb: "buf_ok cs i (kn + 8) (unat (b || (UCAST(8 \<rightarrow> addr_bitsize) (pbyte8 cs q) << kn)))"
+      using buf_ok_or[OF bo md k15] by (simp add: q_def)
+    have md': "(i + (kn + 8)) mod 8 = 0" and q': "(i + (kn + 8)) div 8 = Suc q"
+      using md by (simp_all add: q_def) presburger+
+    have finb: "inbuf_'' t = inbuf_'' s"
+      by (rule dec_framef_sel(1)[OF ff[unfolded dec_framef_def, THEN conjunct1]])
+    have v: "IS_VALID(8 word) t (inbuf_'' t +\<^sub>p uint (inptr_'' t))" if T: "inptr_'' t < insize_'' t"
+    proof -
+      have "unat (inptr_'' t) < 32768"
+        using ib T by (simp add: inb_ok_def word_less_nat_alt)
+      moreover have "\<forall>j<32768. IS_VALID(8 word) t (inbuf_'' t +\<^sub>p int j)"
+        using sok by (simp add: src_ok_def valid_buf_def)
+      ultimately have "IS_VALID(8 word) t (inbuf_'' t +\<^sub>p int (unat (inptr_'' t)))"
+        by blast
+      then show ?thesis by simp
+    qed
+    have sok': "src_ok cs (t\<lparr>outcnt_'' := w\<rparr>)"
+      using sok by simp
+    have eoq: "eof_ok cs q (t\<lparr>outcnt_'' := w\<rparr>)"
+      using ib by (simp add: inb_ok_def eof_ok_def)
+    show ?thesis
+      apply runs_to_vcg
+      subgoal by (rule v)
+      subgoal premises p
+        unfolding dec_oklr_def
+        using sok k15 bk8 nb md' q' inb_ok_take[OF ib p] by (simp add: kn_def)
+      subgoal premises p
+      proof -
+        have "unat (inptr_'' t) < 32768"
+          using ib p by (simp add: inb_ok_def word_less_nat_alt)
+        moreover have "unat (k + 8) = unat k + 8"
+          using bk8 by (simp add: kn_def)
+        ultimately show ?thesis
+          using la_read[OF lk] by simp
+      qed
+      subgoal using ff by (simp add: dec_framef_def dec_erase_def oerase_def)
+      subgoal using rawt by (simp add: out_raw_def out_hist_def Let_def)
+      subgoal using memt by (simp add: mem_ok_def valid_buf_def)
+      subgoal using sg by (simp add: dec_framel_def dec_erase_def)
+      subgoal using bk8 k15 sg by (simp add: kn_def)
+      subgoal using hg by simp
+      subgoal using hg by simp
+      subgoal using bk8 k15 by (simp add: kn_def)
+      subgoal premises p
+      proof -
+        have sp': "unat (src_pos_'' (t\<lparr>outcnt_'' := w\<rparr>)) = min (length cs) q"
+          using inb_ok_empty[OF ib p] by simp
+        show ?thesis
+        proof (cases "q < length cs")
+          case qlt: True
+          have e0: "src_eof_'' t = 0"
+            using ib qlt by (auto simp: inb_ok_def eof_ok_def)
+          have fr: "dec_framel s t" and oc: "outcnt_'' s = w \<longrightarrow> outcnt_'' t = w"
+            using sg[OF e0] by simp_all
+          show ?thesis
+            apply (rule runs_to_weaken[OF fill_inbuf'_correct[OF sok' sp' disjI2[OF qlt]]])
+            apply clarsimp
+            subgoal premises w for ta
+            proof -
+              have fl: "filled cs q (t\<lparr>outcnt_'' := w\<rparr>) ta"
+                using w by simp
+              have mo: "src_eof_'' t \<noteq> 0 \<longrightarrow> src_eof_'' ta \<noteq> 0"
+                using filled_mono[OF fl] by simp
+              have d1: "dec_framel s ta"
+                using dec_framel_filled[OF fr dec_erase_filled(1)[OF fl] _ mo] dec_erase_filled(2)[OF fl] by simp
+              have d2: "dec_framel t ta"
+                using dec_framel_filled[OF dec_framel_refl[of t] dec_erase_filled(1)[OF fl] _ mo]
+                  dec_erase_filled(2)[OF fl] by simp
+              have F: "la (max L (unat n - 1)) (k + 8) ta" "inb_ok cs (Suc q) ta" "src_ok cs ta"
+                  "outcnt_'' ta = w" "dec_framef s ta" "out_raw obs os (ta\<lparr>outcnt_'' := w\<rparr>)" "mem_ok ta"
+                  "bb_'' ta = bb_'' t" "bk_'' ta = bk_'' t"
+                using laF[OF fl] inb_ok_filled[OF fl eoq] src_ok_filled[OF sok' fl] filled_outcnt[OF fl]
+                  dec_framef_trans[OF ff dec_framel_framef[OF d2]] out_raw_framel[OF rawt memt d2]
+                  mem_ok_framef[OF memt dec_framel_framef[OF d2]] dec_erase_filled(4,5)[OF fl]
+                by simp_all
+              show ?thesis
+                apply runs_to_vcg
+                using k15 bk8 kM nb md' q' F d1 by (auto simp: dec_oklr_def kn_def)
+            qed
+            done
+        next
+          case qge: False
+          then have q: "length cs \<le> q"
+            by simp
+          define t1 where "t1 = t\<lparr>outcnt_'' := w\<rparr>"
+          have raw2: "out_raw obs os (t1\<lparr>heap_w8 := h, insize_'' := 0\<rparr>)"
+            if "\<forall>p. \<not> in_buf (inbuf_'' t1) 32768 p \<longrightarrow> h p = heap_w8 t1 p" for h
+          proof -
+            have "dec_framel t1 (t1\<lparr>heap_w8 := h, insize_'' := 0\<rparr>)"
+              using that by (simp add: dec_framel_def dec_erase_def)
+            moreover have "out_raw obs os (t1\<lparr>outcnt_'' := w\<rparr>)"
+              using rawt by (simp add: t1_def)
+            moreover have "mem_ok t1"
+              using memt by (simp add: t1_def mem_ok_def valid_buf_def)
+            ultimately have r: "out_raw obs os ((t1\<lparr>heap_w8 := h, insize_'' := 0\<rparr>)\<lparr>outcnt_'' := w\<rparr>)"
+              using out_raw_framel by blast
+            have eq: "(t1\<lparr>heap_w8 := h, insize_'' := 0\<rparr>)\<lparr>outcnt_'' := w\<rparr> = t1\<lparr>heap_w8 := h, insize_'' := 0\<rparr>"
+              by (cases t) (simp add: t1_def)
+            show ?thesis
+              using r unfolding eq .
+          qed
+          have mem2: "mem_ok (t1\<lparr>heap_w8 := h, insize_'' := 0\<rparr>)" for h
+            using memt by (simp add: t1_def mem_ok_def valid_buf_def)
+          have vinb: "IS_VALID(8 word) t (inbuf_'' t)"
+          proof -
+            have "\<forall>j<32768. IS_VALID(8 word) t (inbuf_'' t +\<^sub>p int j)"
+              using sok by (simp add: src_ok_def valid_buf_def)
+            then have "IS_VALID(8 word) t (inbuf_'' t +\<^sub>p int 0)"
+              by (rule allE[of _ 0]) simp
+            then show ?thesis by simp
+          qed
+          let ?Q = "\<lambda>h u. outcnt_'' u = 0 \<and> out_erase u = out_erase (t1\<lparr>heap_w8 := h, insize_'' := 0\<rparr>) \<and>
+              fresh_'' u = fresh_'' t \<and> src_eof_'' u = src_eof_'' t \<and>
+              (\<forall>p. \<not> in_buf (dst_'' t) (unat (dst_cap_'' t)) p \<longrightarrow> heap_w8 u p = h p)"
+          have FL: "flush_window' \<bullet> (t1\<lparr>heap_w8 := h, insize_'' := 0\<rparr>) \<lbrace>\<lambda>r u. r = Result () \<and>
+              inbuf_'' u = inbuf_'' t1 \<and> IS_VALID(8 word) u (inbuf_'' t1) \<and> ?Q h u\<rbrace>"
+            if "\<forall>p. \<not> in_buf (inbuf_'' t1) 32768 p \<longrightarrow> h p = heap_w8 t1 p" "length cs \<le> q" "(0::int) = 0" for h
+            apply (rule runs_to_weaken[OF flush_window'_correct[OF raw2[OF that(1)] mem2]])
+            using vinb by (auto simp: t1_def dest: out_erase_sel out_erase_valid)
+          show ?thesis
+            apply (fold t1_def)
+            apply (rule runs_to_weaken[OF fill_inbuf'_flush[OF sok'[folded t1_def] sp'[folded t1_def] FL, where e = 0]])
+              apply assumption+
+            using q apply (simp split: if_split_asm)
+            apply (elim exE conjE)
+            subgoal premises w for ta h u
+            proof -
+              have hfr: "\<forall>p. \<not> in_buf (inbuf_'' t) 32768 p \<longrightarrow> h p = heap_w8 t p"
+                using w by (simp add: t1_def)
+              have er: "out_erase u = out_erase (t1\<lparr>heap_w8 := h, insize_'' := 0\<rparr>)"
+                and uo: "outcnt_'' u = 0" and uf: "fresh_'' u = fresh_'' t" and ue: "src_eof_'' u = src_eof_'' t"
+                and uh: "\<forall>p. \<not> in_buf (dst_'' t) (unat (dst_cap_'' t)) p \<longrightarrow> heap_w8 u p = h p"
+                and ta: "ta = u\<lparr>src_eof_'' := 1, heap_w8 := (heap_w8 u)(inbuf_'' t := 0), insize_'' := 1, inptr_'' := 1\<rparr>"
+                using w by (simp_all add: t1_def)
+              note sel = out_erase_sel[OF er]
+              define x where "x = u\<lparr>insize_'' := insize_'' t\<rparr>"
+              have inb0: "in_buf (inbuf_'' t) 32768 (inbuf_'' t)"
+                unfolding in_buf_def by (rule exI[of _ 0]) simp
+              have mem_t: "\<forall>j<unat (dst_cap_'' t). \<not> in_buf (inbuf_'' t) 32768 (dst_'' t +\<^sub>p int j) \<and>
+                  \<not> in_buf (src_'' t) (unat (src_len_'' t)) (dst_'' t +\<^sub>p int j)"
+                and mem_w: "\<forall>j<32768. \<not> in_buf (inbuf_'' t) 32768 (window_'' t +\<^sub>p int j) \<and>
+                  \<not> in_buf (dst_'' t) (unat (dst_cap_'' t)) (window_'' t +\<^sub>p int j)"
+                using memt by (simp_all add: mem_ok_def)
+              have hx: "heap_w8 x p = heap_w8 t p"
+                if "\<not> in_buf (inbuf_'' t) 32768 p" "\<not> in_buf (dst_'' t) (unat (dst_cap_'' t)) p" for p
+                using uh hfr that by (simp add: x_def)
+              have nsrc_dst: "\<not> in_buf (dst_'' t) (unat (dst_cap_'' t)) (src_'' t +\<^sub>p int k)"
+                if "k < unat (src_len_'' t)" for k
+              proof
+                assume "in_buf (dst_'' t) (unat (dst_cap_'' t)) (src_'' t +\<^sub>p int k)"
+                then obtain j where j: "j < unat (dst_cap_'' t)" "src_'' t +\<^sub>p int k = dst_'' t +\<^sub>p int j"
+                  unfolding in_buf_def by blast
+                have "dst_'' t +\<^sub>p int j \<noteq> src_'' t +\<^sub>p int k"
+                  using mem_t j(1) that unfolding in_buf_def by blast
+                then show False
+                  using j(2) by simp
+              qed
+              have nsrc_inb: "\<not> in_buf (inbuf_'' t) 32768 (src_'' t +\<^sub>p int k)"
+                if "k < length cs" for k
+                using sok that by (simp add: src_ok_def)
+              have spu: "src_pos_'' u = src_pos_'' t"
+                using arg_cong[OF er, of src_pos_''] by (simp add: out_erase_def t1_def)
+              have sokx: "src_ok cs x"
+                using sok nsrc_dst nsrc_inb hx sel spu
+                unfolding src_ok_def bytes_at_def valid_buf_def
+                by (auto simp: x_def t1_def out_erase_valid[OF er])
+              have eox: "eof_ok cs q x"
+                using eoq ue by (simp add: x_def t1_def eof_ok_def)
+              have flx: "filled cs q x ta"
+                unfolding filled_def
+                apply (rule exI[of _ "(heap_w8 u)(inbuf_'' t := 0)"], rule exI[of _ 1], rule exI[of _ "src_pos_'' u"])
+                using q sp' sel spu ta inb0 by (auto simp: x_def t1_def eof_upd_def pbyte8_def)
+              have hwin: "heap_w8 ta (window_'' t +\<^sub>p int j) = heap_w8 t (window_'' t +\<^sub>p int j)" if "j < 32768" for j
+              proof -
+                have n1: "\<not> in_buf (inbuf_'' t) 32768 (window_'' t +\<^sub>p int j)"
+                  and n2: "\<not> in_buf (dst_'' t) (unat (dst_cap_'' t)) (window_'' t +\<^sub>p int j)"
+                  using mem_w that by simp_all
+                have ne: "window_'' t +\<^sub>p int j \<noteq> inbuf_'' t"
+                proof
+                  assume "window_'' t +\<^sub>p int j = inbuf_'' t"
+                  with n1 inb0 show False
+                    by simp
+                qed
+                show ?thesis
+                  using hx[OF n1 n2] ne ta by (simp add: x_def)
+              qed
+              have dff: "dec_framef t ta"
+              proof -
+                have c: "dec_erase (oerase y) = (dec_erase (out_erase y))\<lparr>fresh_'' := fresh_'' y\<rparr>" for y
+                  by (cases y) (simp add: dec_erase_def oerase_def out_erase_def)
+                have c1: "dec_erase (out_erase (t1\<lparr>heap_w8 := h, insize_'' := 0\<rparr>)) = dec_erase (out_erase t)"
+                  by (cases t) (simp add: t1_def dec_erase_def out_erase_def)
+                have c2: "dec_erase (oerase ta) = dec_erase (oerase u)"
+                  unfolding ta by (cases u) (simp add: dec_erase_def oerase_def)
+                have "dec_erase (oerase u) = dec_erase (oerase t)"
+                  unfolding c er c1 uf by (rule refl)
+                then have e: "dec_erase (oerase ta) = dec_erase (oerase t)"
+                  by (simp only: c2)
+                have hp: "heap_w8 ta p = heap_w8 t p"
+                  if "\<not> in_buf (inbuf_'' t) 32768 p" "\<not> in_buf (dst_'' t) (unat (dst_cap_'' t)) p" for p
+                proof -
+                  have "p \<noteq> inbuf_'' t"
+                    using that(1) inb0 by blast
+                  then show ?thesis
+                    using hx[OF that] ta by (simp add: x_def)
+                qed
+                show ?thesis
+                  unfolding dec_framef_def using e hp ta by simp
+              qed
+              have rawa: "out_raw obs os (ta\<lparr>outcnt_'' := w\<rparr>)"
+                using rawt hwin sel ta unfolding out_raw_def out_hist_def Let_def by (simp add: t1_def)
+              have mema: "mem_ok ta"
+                using mem_ok_framef[OF memt dff] .
+              have G: "la (max L (unat n - 1)) (k + 8) ta" "inb_ok cs (Suc q) ta" "src_ok cs ta"
+                  "dec_framef s ta" "src_eof_'' ta \<noteq> 0" "outcnt_'' ta = 0"
+                using laF[OF flx] src_ok_filled[OF sokx flx] inb_ok_filled[OF flx eox]
+                  dec_framef_trans[OF ff dff] ta uo by simp_all
+              show ?thesis
+                apply runs_to_vcg
+                using k15 bk8 kM nb md' q' G rawa mema by (auto simp: dec_oklr_def kn_def)
+            qed
+            done
+        qed
+      qed
+      done
+  qed
+  done
+
+
+text \<open>The variant in \<open>inflate_codes\<close>, with a guard on the shift distance.\<close>
+
+theorem NEEDBITS_loopg:
+  assumes ok: "dec_oklr cs i b k s" and la0: "la L k s" and n: "n \<le> 16"
+    and raw: "out_raw obs os (s\<lparr>outcnt_'' := w\<rparr>)" and mem: "mem_ok s"
+  shows "whileLoop (\<lambda>(b, k) s. k < n)
+      (\<lambda>(b, k).
+          do {
+            b \<leftarrow>
+              condition (\<lambda>s. inptr_'' s < insize_'' s)
+                (do {
+                   guard (\<lambda>s. k < ulg_width);
+                   guard (\<lambda>s. IS_VALID(8 word) s (inbuf_'' s +\<^sub>p uint (inptr_'' s)));
+                   b \<leftarrow> gets (\<lambda>s. b || (UCAST(8 \<rightarrow> addr_bitsize) (heap_w8 s (inbuf_'' s +\<^sub>p uint (inptr_'' s))) << unat k));
+                   modify (inptr_''_update (\<lambda>a. a + 1));
+                   return b
+                 })
+                (do {
+                   modify (outcnt_''_update (\<lambda>old. w));
+                   r \<leftarrow> fill_inbuf' 0;
+                   guard (\<lambda>_. k < ulg_width);
+                   return (b || (UCAST(8 \<rightarrow> addr_bitsize) (SCAST(32 signed \<rightarrow> 8) (word_of_int r)) << unat k))
+                 });
+            return (b, k + 8)
+          })
+      (b, k) \<bullet> s
+    \<lbrace>\<lambda>r t. \<exists>b' k'. r = Result (b', k') \<and> dec_oklr cs i b' k' t \<and> la (max L (unat n - 1)) k' t \<and> n \<le> k' \<and>
+       dec_framef s t \<and> out_raw obs os (t\<lparr>outcnt_'' := w\<rparr>) \<and> mem_ok t \<and>
+       (src_eof_'' t = 0 \<longrightarrow> dec_framel s t \<and> (outcnt_'' s = w \<longrightarrow> outcnt_'' t = w)) \<and>
+       (outcnt_'' s = w \<or> src_eof_'' s \<noteq> 0 \<and> outcnt_'' s = 0 \<longrightarrow> outcnt_'' t = w \<or> src_eof_'' t \<noteq> 0 \<and> outcnt_'' t = 0)\<rbrace>"
+  apply (rule runs_to_whileLoop_res'[where I = "\<lambda>(b, k) t. dec_oklr cs i b k t \<and> la (max L (unat n - 1)) k t \<and>
+       dec_framef s t \<and> out_raw obs os (t\<lparr>outcnt_'' := w\<rparr>) \<and> mem_ok t \<and>
+       (src_eof_'' t = 0 \<longrightarrow> dec_framel s t \<and> (outcnt_'' s = w \<longrightarrow> outcnt_'' t = w)) \<and>
+       (outcnt_'' s = w \<or> src_eof_'' s \<noteq> 0 \<and> outcnt_'' s = 0 \<longrightarrow> outcnt_'' t = w \<or> src_eof_'' t \<noteq> 0 \<and> outcnt_'' t = 0)"
+        and R = "measure (\<lambda>((b, k), t). 32 - unat k)"])
+  subgoal by simp
+  subgoal using ok la_mono[OF la0, of "max L (unat n - 1)"] raw mem by simp
+  subgoal by (auto simp: not_less)
+  apply (simp only: split_paired_all prod.case)
+  subgoal for b k t
+  proof -
+    assume lt: "k < n" and okfr: "dec_oklr cs i b k t \<and> la (max L (unat n - 1)) k t \<and>
+       dec_framef s t \<and> out_raw obs os (t\<lparr>outcnt_'' := w\<rparr>) \<and> mem_ok t \<and>
+       (src_eof_'' t = 0 \<longrightarrow> dec_framel s t \<and> (outcnt_'' s = w \<longrightarrow> outcnt_'' t = w)) \<and>
+       (outcnt_'' s = w \<or> src_eof_'' s \<noteq> 0 \<and> outcnt_'' s = 0 \<longrightarrow> outcnt_'' t = w \<or> src_eof_'' t \<noteq> 0 \<and> outcnt_'' t = 0)"
+    then have ok: "dec_oklr cs i b k t" and lk: "la (max L (unat n - 1)) k t" and ff: "dec_framef s t"
+      and rawt: "out_raw obs os (t\<lparr>outcnt_'' := w\<rparr>)" and memt: "mem_ok t"
+      and sg: "src_eof_'' t = 0 \<Longrightarrow> dec_framel s t \<and> (outcnt_'' s = w \<longrightarrow> outcnt_'' t = w)"
+      and hg: "(outcnt_'' s = w \<or> src_eof_'' s \<noteq> 0 \<and> outcnt_'' s = 0 \<longrightarrow> outcnt_'' t = w \<or> src_eof_'' t \<noteq> 0 \<and> outcnt_'' t = 0)"
+      by simp_all
+    define kn where "kn = unat k"
+    define q where "q = (i + kn) div 8"
+    have k15: "kn \<le> 15"
+      using lt n by (simp add: kn_def word_less_nat_alt word_le_nat_alt)
+    have bk8: "unat (k + 8) = kn + 8"
+    proof -
+      have "unat (k + 8) = unat k + unat (8 :: 32 word)"
+        using k15 by (intro unat_add_lem[THEN iffD1]) (simp add: kn_def)
+      then show ?thesis by (simp add: kn_def)
+    qed
+    have sok: "src_ok cs t" and md: "(i + kn) mod 8 = 0"
+      and bo: "buf_ok cs i kn (unat b)" and ib: "inb_ok cs q t"
+      using ok by (simp_all add: dec_oklr_def kn_def q_def)
+    have kM: "kn + 8 \<le> 8 + max L (unat n - 1)"
+      using lt by (simp add: kn_def word_less_nat_alt)
+    have laF: "la (max L (unat n - 1)) (k + 8) ta" if "filled cs q0 t0 ta" for q0 t0 ta
+      using la_filled[OF that, of "k + 8"] bk8 kM by (simp add: kn_def)
+    have nb: "buf_ok cs i (kn + 8) (unat (b || (UCAST(8 \<rightarrow> addr_bitsize) (pbyte8 cs q) << kn)))"
+      using buf_ok_or[OF bo md k15] by (simp add: q_def)
+    have md': "(i + (kn + 8)) mod 8 = 0" and q': "(i + (kn + 8)) div 8 = Suc q"
+      using md by (simp_all add: q_def) presburger+
+    have finb: "inbuf_'' t = inbuf_'' s"
+      by (rule dec_framef_sel(1)[OF ff[unfolded dec_framef_def, THEN conjunct1]])
+    have v: "IS_VALID(8 word) t (inbuf_'' t +\<^sub>p uint (inptr_'' t))" if T: "inptr_'' t < insize_'' t"
+    proof -
+      have "unat (inptr_'' t) < 32768"
+        using ib T by (simp add: inb_ok_def word_less_nat_alt)
+      moreover have "\<forall>j<32768. IS_VALID(8 word) t (inbuf_'' t +\<^sub>p int j)"
+        using sok by (simp add: src_ok_def valid_buf_def)
+      ultimately have "IS_VALID(8 word) t (inbuf_'' t +\<^sub>p int (unat (inptr_'' t)))"
+        by blast
+      then show ?thesis by simp
+    qed
+    have sok': "src_ok cs (t\<lparr>outcnt_'' := w\<rparr>)"
+      using sok by simp
+    have eoq: "eof_ok cs q (t\<lparr>outcnt_'' := w\<rparr>)"
+      using ib by (simp add: inb_ok_def eof_ok_def)
+    show ?thesis
+      apply runs_to_vcg
+      subgoal using k15 by (simp add: kn_def word_less_nat_alt)
+      subgoal by (rule v)
+      subgoal premises p
+        unfolding dec_oklr_def
+        using sok k15 bk8 nb md' q' inb_ok_take[OF ib p] by (simp add: kn_def)
+      subgoal premises p
+      proof -
+        have "unat (inptr_'' t) < 32768"
+          using ib p by (simp add: inb_ok_def word_less_nat_alt)
+        moreover have "unat (k + 8) = unat k + 8"
+          using bk8 by (simp add: kn_def)
+        ultimately show ?thesis
+          using la_read[OF lk] by simp
+      qed
+      subgoal using ff by (simp add: dec_framef_def dec_erase_def oerase_def)
+      subgoal using rawt by (simp add: out_raw_def out_hist_def Let_def)
+      subgoal using memt by (simp add: mem_ok_def valid_buf_def)
+      subgoal using sg by (simp add: dec_framel_def dec_erase_def)
+      subgoal using bk8 k15 sg by (simp add: kn_def)
+      subgoal using hg by simp
+      subgoal using hg by simp
+      subgoal using bk8 k15 by (simp add: kn_def)
+      subgoal premises p
+      proof -
+        have sp': "unat (src_pos_'' (t\<lparr>outcnt_'' := w\<rparr>)) = min (length cs) q"
+          using inb_ok_empty[OF ib p] by simp
+        show ?thesis
+        proof (cases "q < length cs")
+          case qlt: True
+          have e0: "src_eof_'' t = 0"
+            using ib qlt by (auto simp: inb_ok_def eof_ok_def)
+          have fr: "dec_framel s t" and oc: "outcnt_'' s = w \<longrightarrow> outcnt_'' t = w"
+            using sg[OF e0] by simp_all
+          show ?thesis
+            apply (rule runs_to_weaken[OF fill_inbuf'_correct[OF sok' sp' disjI2[OF qlt]]])
+            apply clarsimp
+            subgoal premises w for ta
+            proof -
+              have fl: "filled cs q (t\<lparr>outcnt_'' := w\<rparr>) ta"
+                using w by simp
+              have mo: "src_eof_'' t \<noteq> 0 \<longrightarrow> src_eof_'' ta \<noteq> 0"
+                using filled_mono[OF fl] by simp
+              have d1: "dec_framel s ta"
+                using dec_framel_filled[OF fr dec_erase_filled(1)[OF fl] _ mo] dec_erase_filled(2)[OF fl] by simp
+              have d2: "dec_framel t ta"
+                using dec_framel_filled[OF dec_framel_refl[of t] dec_erase_filled(1)[OF fl] _ mo]
+                  dec_erase_filled(2)[OF fl] by simp
+              have F: "la (max L (unat n - 1)) (k + 8) ta" "inb_ok cs (Suc q) ta" "src_ok cs ta"
+                  "outcnt_'' ta = w" "dec_framef s ta" "out_raw obs os (ta\<lparr>outcnt_'' := w\<rparr>)" "mem_ok ta"
+                  "bb_'' ta = bb_'' t" "bk_'' ta = bk_'' t"
+                using laF[OF fl] inb_ok_filled[OF fl eoq] src_ok_filled[OF sok' fl] filled_outcnt[OF fl]
+                  dec_framef_trans[OF ff dec_framel_framef[OF d2]] out_raw_framel[OF rawt memt d2]
+                  mem_ok_framef[OF memt dec_framel_framef[OF d2]] dec_erase_filled(4,5)[OF fl]
+                by simp_all
+              show ?thesis
+                apply runs_to_vcg
+                subgoal using k15 by (simp add: kn_def word_less_nat_alt)
+                using k15 bk8 kM nb md' q' F d1 by (auto simp: dec_oklr_def kn_def)
+            qed
+            done
+        next
+          case qge: False
+          then have q: "length cs \<le> q"
+            by simp
+          define t1 where "t1 = t\<lparr>outcnt_'' := w\<rparr>"
+          have raw2: "out_raw obs os (t1\<lparr>heap_w8 := h, insize_'' := 0\<rparr>)"
+            if "\<forall>p. \<not> in_buf (inbuf_'' t1) 32768 p \<longrightarrow> h p = heap_w8 t1 p" for h
+          proof -
+            have "dec_framel t1 (t1\<lparr>heap_w8 := h, insize_'' := 0\<rparr>)"
+              using that by (simp add: dec_framel_def dec_erase_def)
+            moreover have "out_raw obs os (t1\<lparr>outcnt_'' := w\<rparr>)"
+              using rawt by (simp add: t1_def)
+            moreover have "mem_ok t1"
+              using memt by (simp add: t1_def mem_ok_def valid_buf_def)
+            ultimately have r: "out_raw obs os ((t1\<lparr>heap_w8 := h, insize_'' := 0\<rparr>)\<lparr>outcnt_'' := w\<rparr>)"
+              using out_raw_framel by blast
+            have eq: "(t1\<lparr>heap_w8 := h, insize_'' := 0\<rparr>)\<lparr>outcnt_'' := w\<rparr> = t1\<lparr>heap_w8 := h, insize_'' := 0\<rparr>"
+              by (cases t) (simp add: t1_def)
+            show ?thesis
+              using r unfolding eq .
+          qed
+          have mem2: "mem_ok (t1\<lparr>heap_w8 := h, insize_'' := 0\<rparr>)" for h
+            using memt by (simp add: t1_def mem_ok_def valid_buf_def)
+          have vinb: "IS_VALID(8 word) t (inbuf_'' t)"
+          proof -
+            have "\<forall>j<32768. IS_VALID(8 word) t (inbuf_'' t +\<^sub>p int j)"
+              using sok by (simp add: src_ok_def valid_buf_def)
+            then have "IS_VALID(8 word) t (inbuf_'' t +\<^sub>p int 0)"
+              by (rule allE[of _ 0]) simp
+            then show ?thesis by simp
+          qed
+          let ?Q = "\<lambda>h u. outcnt_'' u = 0 \<and> out_erase u = out_erase (t1\<lparr>heap_w8 := h, insize_'' := 0\<rparr>) \<and>
+              fresh_'' u = fresh_'' t \<and> src_eof_'' u = src_eof_'' t \<and>
+              (\<forall>p. \<not> in_buf (dst_'' t) (unat (dst_cap_'' t)) p \<longrightarrow> heap_w8 u p = h p)"
+          have FL: "flush_window' \<bullet> (t1\<lparr>heap_w8 := h, insize_'' := 0\<rparr>) \<lbrace>\<lambda>r u. r = Result () \<and>
+              inbuf_'' u = inbuf_'' t1 \<and> IS_VALID(8 word) u (inbuf_'' t1) \<and> ?Q h u\<rbrace>"
+            if "\<forall>p. \<not> in_buf (inbuf_'' t1) 32768 p \<longrightarrow> h p = heap_w8 t1 p" "length cs \<le> q" "(0::int) = 0" for h
+            apply (rule runs_to_weaken[OF flush_window'_correct[OF raw2[OF that(1)] mem2]])
+            using vinb by (auto simp: t1_def dest: out_erase_sel out_erase_valid)
+          show ?thesis
+            apply (fold t1_def)
+            apply (rule runs_to_weaken[OF fill_inbuf'_flush[OF sok'[folded t1_def] sp'[folded t1_def] FL, where e = 0]])
+              apply assumption+
+            using q apply (simp split: if_split_asm)
+            apply (elim exE conjE)
+            subgoal premises w for ta h u
+            proof -
+              have hfr: "\<forall>p. \<not> in_buf (inbuf_'' t) 32768 p \<longrightarrow> h p = heap_w8 t p"
+                using w by (simp add: t1_def)
+              have er: "out_erase u = out_erase (t1\<lparr>heap_w8 := h, insize_'' := 0\<rparr>)"
+                and uo: "outcnt_'' u = 0" and uf: "fresh_'' u = fresh_'' t" and ue: "src_eof_'' u = src_eof_'' t"
+                and uh: "\<forall>p. \<not> in_buf (dst_'' t) (unat (dst_cap_'' t)) p \<longrightarrow> heap_w8 u p = h p"
+                and ta: "ta = u\<lparr>src_eof_'' := 1, heap_w8 := (heap_w8 u)(inbuf_'' t := 0), insize_'' := 1, inptr_'' := 1\<rparr>"
+                using w by (simp_all add: t1_def)
+              note sel = out_erase_sel[OF er]
+              define x where "x = u\<lparr>insize_'' := insize_'' t\<rparr>"
+              have inb0: "in_buf (inbuf_'' t) 32768 (inbuf_'' t)"
+                unfolding in_buf_def by (rule exI[of _ 0]) simp
+              have mem_t: "\<forall>j<unat (dst_cap_'' t). \<not> in_buf (inbuf_'' t) 32768 (dst_'' t +\<^sub>p int j) \<and>
+                  \<not> in_buf (src_'' t) (unat (src_len_'' t)) (dst_'' t +\<^sub>p int j)"
+                and mem_w: "\<forall>j<32768. \<not> in_buf (inbuf_'' t) 32768 (window_'' t +\<^sub>p int j) \<and>
+                  \<not> in_buf (dst_'' t) (unat (dst_cap_'' t)) (window_'' t +\<^sub>p int j)"
+                using memt by (simp_all add: mem_ok_def)
+              have hx: "heap_w8 x p = heap_w8 t p"
+                if "\<not> in_buf (inbuf_'' t) 32768 p" "\<not> in_buf (dst_'' t) (unat (dst_cap_'' t)) p" for p
+                using uh hfr that by (simp add: x_def)
+              have nsrc_dst: "\<not> in_buf (dst_'' t) (unat (dst_cap_'' t)) (src_'' t +\<^sub>p int k)"
+                if "k < unat (src_len_'' t)" for k
+              proof
+                assume "in_buf (dst_'' t) (unat (dst_cap_'' t)) (src_'' t +\<^sub>p int k)"
+                then obtain j where j: "j < unat (dst_cap_'' t)" "src_'' t +\<^sub>p int k = dst_'' t +\<^sub>p int j"
+                  unfolding in_buf_def by blast
+                have "dst_'' t +\<^sub>p int j \<noteq> src_'' t +\<^sub>p int k"
+                  using mem_t j(1) that unfolding in_buf_def by blast
+                then show False
+                  using j(2) by simp
+              qed
+              have nsrc_inb: "\<not> in_buf (inbuf_'' t) 32768 (src_'' t +\<^sub>p int k)"
+                if "k < length cs" for k
+                using sok that by (simp add: src_ok_def)
+              have spu: "src_pos_'' u = src_pos_'' t"
+                using arg_cong[OF er, of src_pos_''] by (simp add: out_erase_def t1_def)
+              have sokx: "src_ok cs x"
+                using sok nsrc_dst nsrc_inb hx sel spu
+                unfolding src_ok_def bytes_at_def valid_buf_def
+                by (auto simp: x_def t1_def out_erase_valid[OF er])
+              have eox: "eof_ok cs q x"
+                using eoq ue by (simp add: x_def t1_def eof_ok_def)
+              have flx: "filled cs q x ta"
+                unfolding filled_def
+                apply (rule exI[of _ "(heap_w8 u)(inbuf_'' t := 0)"], rule exI[of _ 1], rule exI[of _ "src_pos_'' u"])
+                using q sp' sel spu ta inb0 by (auto simp: x_def t1_def eof_upd_def pbyte8_def)
+              have hwin: "heap_w8 ta (window_'' t +\<^sub>p int j) = heap_w8 t (window_'' t +\<^sub>p int j)" if "j < 32768" for j
+              proof -
+                have n1: "\<not> in_buf (inbuf_'' t) 32768 (window_'' t +\<^sub>p int j)"
+                  and n2: "\<not> in_buf (dst_'' t) (unat (dst_cap_'' t)) (window_'' t +\<^sub>p int j)"
+                  using mem_w that by simp_all
+                have ne: "window_'' t +\<^sub>p int j \<noteq> inbuf_'' t"
+                proof
+                  assume "window_'' t +\<^sub>p int j = inbuf_'' t"
+                  with n1 inb0 show False
+                    by simp
+                qed
+                show ?thesis
+                  using hx[OF n1 n2] ne ta by (simp add: x_def)
+              qed
+              have dff: "dec_framef t ta"
+              proof -
+                have c: "dec_erase (oerase y) = (dec_erase (out_erase y))\<lparr>fresh_'' := fresh_'' y\<rparr>" for y
+                  by (cases y) (simp add: dec_erase_def oerase_def out_erase_def)
+                have c1: "dec_erase (out_erase (t1\<lparr>heap_w8 := h, insize_'' := 0\<rparr>)) = dec_erase (out_erase t)"
+                  by (cases t) (simp add: t1_def dec_erase_def out_erase_def)
+                have c2: "dec_erase (oerase ta) = dec_erase (oerase u)"
+                  unfolding ta by (cases u) (simp add: dec_erase_def oerase_def)
+                have "dec_erase (oerase u) = dec_erase (oerase t)"
+                  unfolding c er c1 uf by (rule refl)
+                then have e: "dec_erase (oerase ta) = dec_erase (oerase t)"
+                  by (simp only: c2)
+                have hp: "heap_w8 ta p = heap_w8 t p"
+                  if "\<not> in_buf (inbuf_'' t) 32768 p" "\<not> in_buf (dst_'' t) (unat (dst_cap_'' t)) p" for p
+                proof -
+                  have "p \<noteq> inbuf_'' t"
+                    using that(1) inb0 by blast
+                  then show ?thesis
+                    using hx[OF that] ta by (simp add: x_def)
+                qed
+                show ?thesis
+                  unfolding dec_framef_def using e hp ta by simp
+              qed
+              have rawa: "out_raw obs os (ta\<lparr>outcnt_'' := w\<rparr>)"
+                using rawt hwin sel ta unfolding out_raw_def out_hist_def Let_def by (simp add: t1_def)
+              have mema: "mem_ok ta"
+                using mem_ok_framef[OF memt dff] .
+              have G: "la (max L (unat n - 1)) (k + 8) ta" "inb_ok cs (Suc q) ta" "src_ok cs ta"
+                  "dec_framef s ta" "src_eof_'' ta \<noteq> 0" "outcnt_'' ta = 0"
+                using laF[OF flx] src_ok_filled[OF sokx flx] inb_ok_filled[OF flx eox]
+                  dec_framef_trans[OF ff dff] ta uo by simp_all
+              show ?thesis
+                apply runs_to_vcg
+                subgoal using k15 by (simp add: kn_def word_less_nat_alt)
+                using k15 bk8 kM nb md' q' G rawa mema by (auto simp: dec_oklr_def kn_def)
+            qed
+            done
+        qed
+      qed
+      done
+  qed
+  done
 
 end
 

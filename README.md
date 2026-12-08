@@ -1,10 +1,10 @@
 # Verification of GNU Gzip's compressor and decompressor
 
-This directory contains a formally verified version of the compressor
-(compression levels 1 to 9, with or without `--rsyncable`) and decompressor of
-GNU Gzip: DEFLATE compression
-(RFC 1951) in the gzip file format (RFC 1952), with its header and its trailer
-of CRC-32 and length. The proofs use Isabelle/HOL and AutoCorres2.
+This directory contains a formally verified version of the compressor and the
+decompressor of GNU Gzip 1.15: DEFLATE compression (RFC 1951) at compression
+levels 1 to 9, with or without `--rsyncable`, in the gzip file format
+(RFC 1952), with its header and its trailer of CRC-32 and length. The proofs
+use Isabelle/HOL and AutoCorres2.
 
 - [`code/`](code/) contains the C code, extracted from Gzip. Each file keeps
   the name of the Gzip file it comes from and contains the extracted part of
@@ -19,35 +19,69 @@ of CRC-32 and length. The proofs use Isabelle/HOL and AutoCorres2.
 - The C parser translates a single file, so [`code/gzip_all.c`](code/gzip_all.c)
   includes all `.c` files for the verification. It is the only file in
   `code/` that is not taken from Gzip or gnulib.
-- The basis is GNU Gzip release 1.15 (2026-09-20): tag `v1.15` of
-  `git://git.savannah.gnu.org/gzip.git`, commit
-  `e6263160768c73f6117f3c1de78291a60f2cb796`.
 - [`proofs/`](proofs/) contains a specification of DEFLATE (RFC 1951) and of
   the gzip file format (RFC 1952), and proofs that the C code meets it.
 - [`test/`](test/) contains tests that run the C code against the system Gzip.
 
+The basis is GNU Gzip release 1.15 (2026-09-20): tag `v1.15` of
+`git://git.savannah.gnu.org/gzip.git`, commit
+`e6263160768c73f6117f3c1de78291a60f2cb796`.
+
+## Code, tests and proofs
+
+- **The code is Gzip's code.** The files in `code/` are the text of Gzip 1.15
+  and gnulib, comments and layout included. They differ from it only where
+  the verification needs it: constructs that the C parser does not accept,
+  files, the operating system and the C library, and data that must live in
+  global variables or caller-supplied buffers. Each difference is marked in
+  the code and explained in the change list T1 to T16 at the top of
+  [`gzip.h`](code/gzip.h), and C1 to C3 in
+  [`gnulib/crc.c`](code/gnulib/crc.c).
+- **It behaves like Gzip.** On valid and invalid input, at every
+  compression level and with or without `--rsyncable`, the code terminates
+  and produces what the system Gzip produces: the same compressed bytes, the
+  same decompressed bytes, and when decompression fails, the same output
+  before the error and the same exit status. The tests in [`test/`](test/)
+  check this against the system Gzip on generated, damaged and hand-made
+  inputs.
+- **The proofs establish the round trip.** Decompressing the output of
+  compression gives back the input, for every input, compression level and
+  `--rsyncable` setting, under assumptions on memory and a bound on the input
+  size (see [What is proved](#what-is-proved)). Decompression of any input
+  terminates, and fails with an error code exactly when the specification
+  rejects the input.
+- **The proofs stay within RFC 1951 and RFC 1952.** What goes beyond the two
+  RFCs, such as which error code Gzip gives for which kind of invalid input,
+  its exit status, or its output before an error, is checked by the tests
+  rather than proved.
+
 ## The C code
 
-The code follows Gzip's source text file by file, with Gzip's comments and
-layout, so that `diff` against Gzip 1.15 shows the omitted parts and the
-changes. It was changed only where AutoCorres2's C parser needs it, to make
-the code independent of files, the operating system and the C library, or to
-keep all data in global variables and caller-supplied buffers. The header
-comment of [`gzip.h`](code/gzip.h) lists every change (T1 to T16) and argues
-that each one preserves behaviour, or states the difference; the code marks
-each change with its number. The main changes are:
+The code follows Gzip's source text file by file, so that `diff` against
+Gzip 1.15 shows the omitted parts and the changes. The header comment of
+[`gzip.h`](code/gzip.h) lists every change in three groups: the scope of the
+code and its independence of files, the operating system and the C library
+(T1 to T7); data in global variables and caller-supplied buffers (T8 to
+T12); and the subset of C that the C parser and AutoCorres2 accept (T13 to
+T16). It argues for each change that it preserves Gzip's behaviour. The main
+changes are:
 
-- expressions with side effects are split into separate statements;
-- pointers into Gzip's global arrays become array indices;
+- only the gzip format is supported: `unzip` decompresses all members of a
+  gzip file and ignores trailing zero bytes and other trailing garbage, like
+  `gzip -dc`, but rejects the other formats that `gzip -d` accepts, a zip
+  file as the first member and a `pack`, LZW (`compress`) or LZH file as any
+  member (T1);
 - file I/O becomes in-memory buffers, and the caller supplies the time stamp
-  and the file name that `zip` stores in the header;
-- `unzip` decompresses all members of a gzip file and ignores trailing zero
-  bytes and other trailing garbage, like `gzip -dc`; a later member in the
-  format of `pack`, `compress` or LZH, which `gzip -d` decompresses with other
-  decoders, is an error;
+  and the file name that `zip` stores in the header; where Gzip exits,
+  `unzip` returns an error code and leaves Gzip's exit status in `exit_code`
+  (T5);
 - where Gzip exits on reading past the end of its input, `unzip` returns
-  error 4 instead;
-- `huft_build` is split into helper functions.
+  error 4 instead, after writing the same partial output (T6);
+- pointers into Gzip's global arrays become array indices (T9);
+- `malloc` for the decoding tables of `huft_build` becomes a pool in the
+  caller's buffer, which is large enough for any input (T12);
+- expressions with side effects are split into separate statements (T13);
+- `huft_build` is split into helper functions (T16).
 
 Gzip compiles the same compressor and decompressor code on all architectures
 that AutoCorres2 supports, except that `long` is 32 or 64 bits wide and that
@@ -56,11 +90,11 @@ bytes at a time. Gzip defines `UNALIGNED_OK` on RISC-V when the compiler
 reports fast misaligned access (`__riscv_misaligned_fast`); a build may also
 define it on the command line, as Debian does on amd64.
 [`deflate.c`](code/deflate.c) contains both variants, as the functions
-`longest_match_aligned` and `longest_match_unaligned`, and selects them in
-the same way (T2). For the
-verification, [`gzip_all.c`](code/gzip_all.c) compiles both, and
-`longest_match` calls the one that the variable `unaligned_ok` selects, so
-that the proofs cover both variants.
+`longest_match_aligned` and `longest_match_unaligned`, and selects one of
+them in the same way (T2). For the verification,
+[`gzip_all.c`](code/gzip_all.c) compiles both, and `longest_match` calls the
+one that the variable `unaligned_ok` selects, so that the proofs cover both
+variants.
 
 The interface, declared in `gzip.h` (where Gzip declares `zip` and `unzip`), is:
 
@@ -69,7 +103,7 @@ The interface, declared in `gzip.h` (where Gzip declares `zip` and `unzip`), is:
 | `set_level(n)` | set the compression level, like Gzip's options `-1` .. `-9` (default 6) |
 | `set_rsync(r)` | select `--rsyncable` if `r` is nonzero and `--no-rsyncable` (the default) otherwise |
 | `zip(in, n, out, cap, work, name, stamp)` | compress `in[0..n)` into a gzip file at `out[0..cap)`, exactly as `gzip -LEVEL [--rsyncable]` writes it for a file with time stamp `stamp` and base name `name` (`NULL` for no name, as `gzip -n` does) |
-| `unzip(in, n, out, cap, work)` | decompress the gzip file `in[0..n)` (one or more members) into `out[0..cap)`, as `gzip -dc` does; returns 0, or Gzip's error code, or 1 if the CRC or the length in the trailer does not match |
+| `unzip(in, n, out, cap, work)` | decompress the gzip file `in[0..n)` (one or more members) into `out[0..cap)`, as `gzip -dc` does; returns 0 on success, otherwise Gzip's error code (1 also if the CRC or the length in a trailer does not match); `exit_code` is then Gzip's exit status |
 
 Both functions report the output length in `gz_dst_len`, and set
 `gz_dst_overflow` if the output did not fit into `cap` bytes. The caller
@@ -84,7 +118,7 @@ Its assumptions are:
 - the input buffer holds the input (`bytes_at`), and the input buffer, the
   output buffer and the buffers of the `struct gz_work` are valid and do not
   overlap (`zip_mem`);
-- global tables of `trees.c` hold their initial values: the extra-bits
+- the global tables of `trees.c` hold their initial values: the extra-bits
   tables `extra_lbits`, `extra_dbits` and `extra_blbits` (`etabs_ok`), and the
   tree descriptors `descs`, except for the field `max_code`, which the code
   sets itself (`descs_ok`);
@@ -119,7 +153,7 @@ and produces a byte string `cs` with the following properties:
   overflow. Then `unzip` terminates, returns 0 and writes exactly `inp` to its
   output buffer.
 
-The decompressor is verified on its own as well, for files of any number of
+The decompressor is also verified on its own, for files of any number of
 members. The specification `gunzip_all` decodes a file member by member, as
 `gzip -dc` does, and concatenates the members' data. `unzip'_correct` in
 [`proofs/unzip/Unzip_Total.thy`](proofs/unzip/Unzip_Total.thy) shows that
@@ -145,26 +179,26 @@ assumption about `unaligned_ok`, and `longest_match'_correct` in
 shows that both variants meet the same specification.
 
 Termination and the absence of undefined behaviour are not assumed but proved:
-the theorem is a total-correctness statement, written with AutoCorres2's
-`runs_to`, which holds only if the code terminates and fails none of the guards
+the theorems are total-correctness statements, written with AutoCorres2's
+`runs_to`, which hold only if the code terminates and fails none of the guards
 of the C model. These guards rule out undefined behaviour such as
 out-of-bounds accesses and overflow of signed integers.
 
-The specification, `inflate` in
-[`proofs/spec/Deflate_Spec.thy`](proofs/spec/Deflate_Spec.thy), follows RFC 1951,
-restricted to the streams that Gzip's decoder accepts; `gunzip` in
+The specification `inflate` in
+[`proofs/spec/Deflate_Spec.thy`](proofs/spec/Deflate_Spec.thy) follows
+RFC 1951, restricted to the streams that Gzip's decoder accepts; `gunzip` in
 [`proofs/spec/Gzip_Spec.thy`](proofs/spec/Gzip_Spec.thy) follows RFC 1952, with
 the CRC-32 defined bit by bit as in the RFC, and `gunzip_all` extends it to
-files of several members (RFC 1952, section 2.2). They deviate from RFC 1952
-as Gzip does: they also accept the old magic number `1f 9e` of early
-versions of Gzip, where the RFC requires `1f 8b`; after the first member,
-zero bytes and other data that does not start with a magic number are
+files of several members (RFC 1952, section 2.2). Like Gzip, they deviate
+from RFC 1952 as follows: they also accept the old magic number `1f 9e` of
+early versions of Gzip, where the RFC requires `1f 8b`; after the first
+member, zero bytes and other data that does not start with a magic number are
 ignored; a single nonzero byte after a member is an error; and so is a later
-member with the magic number of `pack`, `compress` or LZH (`1f 1e`,
+member with the magic number of `pack`, LZW (`compress`) or LZH (`1f 1e`,
 `1f 9d`, `1f a0`).
-[`proofs/spec/Deflate_Spec_Test.thy`](proofs/spec/Deflate_Spec_Test.thy) checks it by
-evaluation on streams from Gzip's test suite, on Gzip's output, and on
-hand-made valid and invalid streams.
+[`proofs/spec/Deflate_Spec_Test.thy`](proofs/spec/Deflate_Spec_Test.thy)
+checks the specification by evaluation on streams from Gzip's test suite, on
+Gzip's output, and on hand-made valid and invalid streams.
 
 The proofs contain no `sorry`. They are checked for every architecture that
 AutoCorres2 supports (`ARM`, `ARM_HYP`, `ARM64`, `RISCV64` and `X64`; see
@@ -181,28 +215,22 @@ others. The proofs state sizes such as `n` and `cap` with the type `ulg`, C's
 
 - **Equality with Gzip's output.** The proofs show that `zip` produces some
   valid encoding of its input, not that it produces Gzip's exact bytes. The
-  tests in `test/` check that `zip` produces the same bytes as the system
-  Gzip.
-- **That the C code matches Gzip.** The changes T1 to T16 and C1 to C3 (in
-  `gnulib/crc.c`) are argued in comments and checked by the tests, not
-  proved. Where `unzip` behaves differently from `gzip -dc`, it is on
-  invalid or trailing input only: for some invalid Huffman codes it runs out
-  of table memory (error 3) where Gzip reports invalid data (T12); it returns
-  0 on trailing garbage, where Gzip exits with status 2 (T5); and on a
-  truncated input it does not write the partial output that Gzip writes
-  before it exits (T6).
+  tests check that `zip` produces the same bytes as the system Gzip.
+- **That the C code matches Gzip.** The changes T1 to T16 and C1 to C3 are
+  argued in comments and checked by the tests, not proved.
+- **What `unzip` does beyond the RFCs on invalid input.** The theorems show
+  that `unzip` rejects exactly the inputs that the specification rejects, but
+  not which nonzero code it returns, which exit status it leaves in
+  `exit_code`, or what output it writes before the error. The tests check
+  that all three agree with `gzip -dc`; for example, where Gzip reports an
+  unexpected end of file, `fill_inbuf` (`util.c`) supplies zero bytes and
+  records the read in `src_eof`, and `unzip` returns 4 (T6).
 - **Gzip's unaligned loads.** With `UNALIGNED_OK`, Gzip reads two bytes of
   the window at once as `*(ush*)p`, at addresses that may be odd. C leaves
   such loads undefined, and the C parser's alignment guard rejects them.
   `deflate.c` assembles the 16-bit value from the two bytes instead (T15),
   and the proofs are about that.
-- **Which error `unzip` returns on invalid input.** The theorems show that
-  `unzip` rejects every input that the specification rejects, but not which
-  nonzero code it returns. Where
-  Gzip reports an unexpected end of file, `fill_inbuf` (`util.c`) supplies
-  zero bytes and records the read in `src_eof`, and `unzip` returns 4 (T6);
-  the tests check this.
-- **The machine model.** The theorem is about AutoCorres2's translation of
+- **The machine model.** The theorems are about AutoCorres2's translation of
   the C code for one target architecture, chosen by `L4V_ARCH`. That
   translation fixes the sizes of the C types and the semantics of the
   operations on them; it does not model the compiler or the processor.
@@ -210,10 +238,9 @@ others. The proofs state sizes such as `n` and `cap` with the type `ulg`, C's
 ### Overflow of `compressed_len`
 
 Making the proofs work for 64-bit architectures uncovered undefined
-behaviour in Gzip itself. It occurs only on inputs far larger than any
-practical file.
-Gzip's `trees.c` keeps the length of the compressed output in bits in the
-variable `compressed_len`, of the signed type `off_t`
+behaviour in Gzip itself, although only on inputs far larger than any
+practical file. Gzip's `trees.c` keeps the length of the compressed output
+in bits in the variable `compressed_len`, of the signed type `off_t`
 (`static off_t compressed_len; /* total bit length of compressed file */`,
 line 284 in Gzip 1.15). `ct_init` resets it to 0 for each file, and every
 call of `flush_block` adds the bits of the block it writes. Nothing bounds the
@@ -222,9 +249,9 @@ has 64 bits even on 32-bit systems. Once the compressed output exceeds 2^63
 bits (2^60 bytes, 1 EiB), the addition overflows, which is undefined behaviour
 in C.
 
-Real Gzip reads its input in chunks, so the length of the input is not
-limited by memory or by the architecture. Compressing an unbounded stream of
-incompressible data from a pipe would eventually trigger the overflow. At
+Gzip reads its input in chunks, so the length of the input is not limited by
+memory or by the architecture. Compressing an unbounded stream of
+incompressible data from a pipe would eventually trigger the overflow; at
 1 GB/s this takes about 36 years. With the usual two's-complement wrap-around,
 the compressed bytes would most likely still be correct: the code uses the
 counter only modulo 8 (for padding and byte alignment), compares it with 0
@@ -238,8 +265,8 @@ can, and `zip_round_trip` therefore assumes that the input is shorter than
 byte to `compressed_len`, plus 128 bits: whichever block type `flush_block`
 chooses costs at most as much as the block with the fixed Huffman codes, which
 needs at most 9 bits for a literal and 31 bits for a match of at least 3
-bytes. The bound cannot exceed about 2^60 bytes, because incompressible input
-of that size makes the counter overflow. Getting close to that limit would
+bytes. No bound can exceed about 2^60 bytes, because incompressible input of
+that size makes the counter overflow. Getting close to that limit would
 require showing that Gzip's dynamic Huffman codes cost at most about 8 bits per
 byte.
 
@@ -312,7 +339,22 @@ architecture's heap directory.
 
 ## Tests
 
-[`test/README.md`](test/README.md) describes the tests.
+The tests compile the `.c` files separately, as Gzip's build does, and
+compare the C code with the system Gzip; they are not part of the Isabelle
+verification. [`test/README.md`](test/README.md) describes them in detail:
+
+- `harness.c` is a command-line driver for `zip` and `unzip`;
+- `run_tests.sh` compares compression at all levels, with and without
+  `--rsyncable`, and the round trip on your own input files;
+- `gzip_suite.py` runs the compression and decompression parts of Gzip's own
+  test suite (copied unchanged into `test/gzip-tests/`), plus tests of stored
+  file names and optional header fields, with and without `UNALIGNED_OK` and
+  under AddressSanitizer and UndefinedBehaviorSanitizer;
+- `difftest/` generates large numbers of valid, damaged, truncated and
+  concatenated inputs, checks the compressed bytes, the decompressed bytes,
+  the return code, the exit status and the output before an error against
+  the system Gzip, and checks by mutation testing that the tests notice
+  changes to the code.
 
 ## License
 
@@ -320,9 +362,9 @@ Everything in this directory is free software, licensed under the GNU General
 Public License, version 3 or (at your option) any later version. The license
 text is in [`COPYING`](COPYING).
 
-- The files in `code/` except `gzip_all.c` and `gnulib/` are modified
-  versions of the files of the same name in GNU Gzip 1.15: Copyright (C) Free
-  Software Foundation, Inc. and Jean-loup Gailly, with modifications
+- The files in `code/`, except `gzip_all.c` and the files in `gnulib/`, are
+  modified versions of the files of the same name in GNU Gzip 1.15: Copyright
+  (C) Free Software Foundation, Inc. and Jean-loup Gailly, with modifications
   Copyright (C) 2026 Tjark Weber. Their headers and `gzip.h` describe the
   modifications.
 - The files in `code/gnulib/` are modified versions of files from gnulib:

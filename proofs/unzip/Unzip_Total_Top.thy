@@ -77,9 +77,11 @@ proof -
         define u where "u = s\<lparr>bk_'' := b, inptr_'' := p, fresh_'' := 0\<rparr>"
         have raw: "out_raw obs out u" and mu: "mem_ok u"
           using o m unfolding u_def by (simp_all add: out_ok_def out_raw_def out_hist_def mem_ok_def valid_buf_def)
+        have e0: "src_eof_'' u = 0"
+          using True by (simp add: u_def)
         have ov: "gz_dst_overflow_'' u = 0"
-          using raw by (simp add: out_raw_def)
-        have ru: "rd_ok cs ((i + 7) div 8) u"
+          using raw e0 by (simp add: out_raw_def)
+        have ru: "src_ok cs u \<and> inb_ok cs ((i + 7) div 8) u"
           using q unfolding u_def by simp
         show ?thesis
           apply runs_to_vcg
@@ -101,7 +103,7 @@ proof -
             moreover have "gfr s t"
               using gfr_out[OF e] by (simp add: u_def)
             ultimately show ?thesis
-              using w ov sel True by (simp add: u_def)
+              using w ov sel True e0 by (simp add: u_def)
           qed
           done
       qed
@@ -168,12 +170,12 @@ proof -
       then show ?thesis by simp
     next
       case True
-      obtain i3 os2 tk where q: "dec_state cs obs i3 os2 t2" "i < i3" "lz_decode tk os = Some os2"
+      obtain i3 os2 tk where q: "dec_state cs obs i3 os2 t2" "i < i3" "src_eof_'' t2 = 0 \<longrightarrow> lz_decode tk os = Some os2"
         "length obs + length os2 + 258 * (R - i3) \<le> unat (dst_cap_'' t)" "(inflate_e_'' t2 = 0) \<longleftrightarrow> pbits cs i 1 = 0"
         "dst_cap_'' t2 = dst_cap_'' t" "pool_valid t2" "dst_'' t2 = dst_'' t" "ctabs_ok t2" "gfr t t2"
         "i3 \<le> 8 * length cs \<longrightarrow> blk_decT (pbits cs (i + 1) 2) (bytes_bits cs) (i + 3) = Some (tk, i3)"
       proof -
-        from p True have "\<exists>i3 os2 ts. dec_state cs obs i3 os2 t2 \<and> i < i3 \<and> lz_decode ts os = Some os2 \<and>
+        from p True have "\<exists>i3 os2 ts. dec_state cs obs i3 os2 t2 \<and> i < i3 \<and> (src_eof_'' t2 = 0 \<longrightarrow> lz_decode ts os = Some os2) \<and>
           length obs + length os2 + 258 * (R - i3) \<le> unat (dst_cap_'' t) \<and> (inflate_e_'' t2 = 0) = (pbits cs i 1 = 0) \<and>
           dst_cap_'' t2 = dst_cap_'' t \<and> pool_valid t2 \<and> dst_'' t2 = dst_'' t \<and> ctabs_ok t2 \<and> gfr t t2 \<and>
           (i3 \<le> 8 * length cs \<longrightarrow> blk_decT (pbits cs (i + 1) 2) (bytes_bits cs) (i + 3) = Some (ts, i3))"
@@ -181,8 +183,11 @@ proof -
         then show ?thesis
           by (elim exE conjE) (rule that)
       qed
-      have lz2: "lz_decode (toks @ tk) [] = Some os2"
-        using lz q(3) by (simp add: lz_decode_append)
+      have lz2: "lz_decode (toks @ tk) [] = Some os2" if "src_eof_'' t2 = 0"
+        using lz q(3) that by (simp add: lz_decode_append)
+      define tk2 where "tk2 = (if src_eof_'' t2 = 0 then toks @ tk else map Lit os2)"
+      have lz2': "lz_decode tk2 [] = Some os2"
+        using lz2 lz_decode_lits[of os2 "[]"] by (simp add: tk2_def)
       have f2: "pbits cs i 1 < 2"
         using pbits_less[of cs i 1] by simp
       have sr2: "src_eof_'' t2 = 0 \<longrightarrow>
@@ -220,6 +225,11 @@ proof -
             using sr by simp
         qed
       qed
+      have sr2': "src_eof_'' t2 = 0 \<longrightarrow>
+          (inflate_e_'' t2 = 0 \<longrightarrow> (\<forall>ts' iE. inflate_blocks (bytes_bits cs) i3 = Some (ts', iE) \<longrightarrow>
+             inflate_blocks (bytes_bits cs) i0 = Some (tk2 @ ts', iE))) \<and>
+          (inflate_e_'' t2 \<noteq> 0 \<longrightarrow> inflate_blocks (bytes_bits cs) i0 = Some (tk2, i3))"
+        using sr2 by (simp add: tk2_def)
       show ?thesis
         apply (rule disjI2)
         apply (intro conjI)
@@ -228,8 +238,8 @@ proof -
         subgoal by (rule q(7))
         subgoal by (rule q(9))
         subgoal by (rule q(10))
-        apply (rule exI[of _ i3], rule exI[of _ os2], rule exI[of _ "toks @ tk"])
-        using q(1,2,4) lz2 sr2 by blast
+        apply (rule exI[of _ i3], rule exI[of _ os2], rule exI[of _ tk2])
+        using q(1,2,4) lz2' sr2' by blast
     qed
     done
 qed

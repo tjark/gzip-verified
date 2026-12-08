@@ -121,15 +121,19 @@ testing to check that the tests would notice a wrong change.
   mutant) and reruns a saved file of requests against each one.
 
 Rules for decompression: if Gzip succeeds (possibly with a trailing-garbage
-message), the C code must produce the same bytes; if Gzip reports "format
-violated" or a CRC or length error, it must return an error; if Gzip
-rejects the header (wrong header checksum, unsupported method or flag,
-not in gzip format), it must return -1, as it must for input
-without a gzip magic number (`1f 8b`, or the old `1f 9e`) even when
-`gzip -d` reads it as a zip, pack, LZW or LZH file, and for a later member
-in pack, LZW or LZH format; if Gzip reports
-"unexpected end of file", it must return 4 (change T6). Any hang is a
-failure, since `gzip_error` is unreachable.
+message), the C code must return 0, produce the same bytes, and leave
+Gzip's exit status in `exit_code` (2 after trailing garbage, change T5); if
+Gzip reports "format violated", it must return 1 or 2, and for a CRC or
+length error 1; if Gzip rejects the header (wrong header checksum,
+unsupported method or flag, not in gzip format), it must return -1, as it
+must for input without a gzip magic number (`1f 8b`, or the old `1f 9e`)
+even when `gzip -d` reads it as a zip, pack, LZW or LZH file, and for a
+later member in pack, LZW or LZH format; if Gzip reports "unexpected end of
+file", it must return 4 (change T6). On every error, the output must be
+exactly what Gzip wrote before it stopped. Any hang is a failure, since
+`gzip_error` is unreachable. The generator `huft` makes incomplete codes
+with long code lengths, for which `huft_build` builds its largest tables
+(change T12).
 
 ## Caveats
 

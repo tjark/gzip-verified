@@ -636,7 +636,7 @@ theorem unzip'_gen:
       "\<forall>j < unat cap. \<not> in_buf ib 32768 (outp +\<^sub>p int j) \<and> \<not> in_buf inp (length cs) (outp +\<^sub>p int j)"
     and hdr: "\<forall>j < 13. IS_VALID(8 word) s (hb +\<^sub>p int j) \<and> \<not> in_buf ib 32768 (hb +\<^sub>p int j) \<and>
         \<not> in_buf inp (length cs) (hb +\<^sub>p int j) \<and> \<not> in_buf outp (unat cap) (hb +\<^sub>p int j)"
-    and pool: "\<forall>x < 0x4000. IS_VALID(huft_C) s (hpl +\<^sub>p int x)"
+    and pool: "\<forall>x < 0x40000. IS_VALID(huft_C) s (hpl +\<^sub>p int x)"
     and bn: "gunzip_all cs = None \<Longrightarrow> 258 * (8 * length cs + 2 ^ 20) \<le> unat cap"
     and bs: "\<And>X. gunzip_all cs = Some X \<Longrightarrow> length X \<le> unat cap"
     and cap: "unat cap \<le> 2 ^ 62" and ct: "ctabs_ok s"
@@ -645,7 +645,7 @@ theorem unzip'_gen:
 proof -
   define S1 where "S1 = s\<lparr>inbuf_'' := ib, window_'' := wd, huft_pool_'' := hpl, hdr_'' := hb, src_'' := inp,
     src_len_'' := n, src_pos_'' := 0, src_eof_'' := 0, dst_'' := outp, dst_cap_'' := cap, gz_dst_len_'' := 0,
-    gz_dst_overflow_'' := 0, outcnt_'' := 0, insize_'' := 0, inptr_'' := 0, bytes_in_'' := 0, bytes_out_'' := 0\<rparr>"
+    gz_dst_overflow_'' := 0, exit_code_'' := 0, outcnt_'' := 0, insize_'' := 0, inptr_'' := 0, bytes_in_'' := 0, bytes_out_'' := 0\<rparr>"
   have rd1: "rd_ok cs 0 S1"
     using src bufs unfolding S1_def
     by (simp add: rd_ok_def src_ok_def inb_ok_def inb_hist_def eof_ok_def bytes_at_def valid_buf_def not_in_buf_swap)
@@ -802,7 +802,7 @@ corollary unzip'_correct:
       "\<forall>j < unat cap. \<not> in_buf ib 32768 (outp +\<^sub>p int j) \<and> \<not> in_buf inp (length cs) (outp +\<^sub>p int j)"
     and hdr: "\<forall>j < 13. IS_VALID(8 word) s (hb +\<^sub>p int j) \<and> \<not> in_buf ib 32768 (hb +\<^sub>p int j) \<and>
         \<not> in_buf inp (length cs) (hb +\<^sub>p int j) \<and> \<not> in_buf outp (unat cap) (hb +\<^sub>p int j)"
-    and pool: "\<forall>x < 0x4000. IS_VALID(huft_C) s (hpl +\<^sub>p int x)"
+    and pool: "\<forall>x < 0x40000. IS_VALID(huft_C) s (hpl +\<^sub>p int x)"
     and sp: "gunzip_all cs = Some out" and room: "length out \<le> unat cap" and cap: "unat cap \<le> 2 ^ 62"
     and ct: "ctabs_ok s"
   shows "unzip' inp n outp cap work \<bullet> s \<lbrace>\<lambda>r t.
@@ -826,7 +826,7 @@ theorem unzip'_iff:
       "\<forall>j < unat cap. \<not> in_buf ib 32768 (outp +\<^sub>p int j) \<and> \<not> in_buf inp (length cs) (outp +\<^sub>p int j)"
     and hdr: "\<forall>j < 13. IS_VALID(8 word) s (hb +\<^sub>p int j) \<and> \<not> in_buf ib 32768 (hb +\<^sub>p int j) \<and>
         \<not> in_buf inp (length cs) (hb +\<^sub>p int j) \<and> \<not> in_buf outp (unat cap) (hb +\<^sub>p int j)"
-    and pool: "\<forall>x < 0x4000. IS_VALID(huft_C) s (hpl +\<^sub>p int x)"
+    and pool: "\<forall>x < 0x40000. IS_VALID(huft_C) s (hpl +\<^sub>p int x)"
     and cap: "258 * (8 * length cs + 2 ^ 20) \<le> unat cap" "unat cap \<le> 2 ^ 62"
     and ct: "ctabs_ok s"
   shows "unzip' inp n outp cap work \<bullet> s \<lbrace>\<lambda>r t. (r = Result 0 \<longleftrightarrow> gunzip_all cs \<noteq> None) \<and>

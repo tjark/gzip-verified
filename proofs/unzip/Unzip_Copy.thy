@@ -19,11 +19,14 @@ lemma put_raw:
 proof -
   let ?W = "unat (outcnt_'' s)"
   let ?s1 = "putw c s"
-  have Wl: "?W \<le> length os" and h: "out_hist os s" and ovf: "gz_dst_overflow_'' s = 0"
+  have Wl: "?W \<le> length os" and h: "out_hist os s"
+    using raw by (simp_all add: out_raw_def Let_def)
+  have ovf: "gz_dst_overflow_'' s = 0"
     and dl: "unat (gz_dst_len_'' s) = length obs + (length os - ?W)"
     and dv: "\<forall>j<length obs + (length os - ?W). heap_w8 s (dst_'' s +\<^sub>p int j) = (obs @ os) ! j"
     and bo: "sint (bytes_out_'' s) = int (length obs + (length os - ?W))" and cr: "crc_of (crc_'' s) (take (length os - ?W) os)"
-    using raw by (simp_all add: out_raw_def Let_def)
+    if E: "src_eof_'' s = 0"
+    using raw E by (simp_all add: out_raw_def Let_def)
   have vw: "valid_buf s (window_'' s) 32768"
     using mem by (simp add: mem_ok_def)
   have "IS_VALID(8 word) s (window_'' s +\<^sub>p int ?W)"
@@ -51,6 +54,7 @@ proof -
       by blast
   qed
   have dv1: "\<forall>j<length obs + (length os - ?W). heap_w8 ?s1 (dst_'' s +\<^sub>p int j) = (obs @ os) ! j"
+    if E: "src_eof_'' s = 0"
   proof (intro allI impI)
     fix j assume j: "j < length obs + (length os - ?W)"
     then have "j < unat (dst_cap_'' s)"
@@ -58,28 +62,30 @@ proof -
     then have "dst_'' s +\<^sub>p int j \<noteq> window_'' s +\<^sub>p uint (outcnt_'' s)"
       using wd by blast
     then show "heap_w8 ?s1 (dst_'' s +\<^sub>p int j) = (obs @ os) ! j"
-      using dv j by (simp add: putw_def)
+      using dv[OF E] j by (simp add: putw_def)
   qed
   have sel1: "gz_dst_overflow_'' ?s1 = gz_dst_overflow_'' s" "dst_'' ?s1 = dst_'' s"
     "dst_cap_'' ?s1 = dst_cap_'' s" "gz_dst_len_'' ?s1 = gz_dst_len_'' s" "window_'' ?s1 = window_'' s"
-    "fresh_'' ?s1 = fresh_'' s"
+    "fresh_'' ?s1 = fresh_'' s" "src_eof_'' ?s1 = src_eof_'' s"
     by (simp_all add: putw_def)
   then show "fresh_'' ?s1 = fresh_'' s"
     by simp
   show "out_raw obs (os @ [c]) ?s1"
     unfolding out_raw_def Let_def
-    apply (simp add: w1 ovf h1 dl sel1)
+    apply (simp add: w1 h1 sel1)
     apply (intro conjI allI impI)
     subgoal using W by simp
     subgoal using Wl by simp
     subgoal using room by simp
+    subgoal using ovf by simp
+    subgoal using dl by simp
     subgoal for j
     proof -
-      assume j: "j < length obs + (length os - unat (outcnt_'' s))"
+      assume E: "src_eof_'' s = 0" and j: "j < length obs + (length os - unat (outcnt_'' s))"
       then have jl: "j < length (obs @ os)" by simp
       have "(obs @ os @ [c]) ! j = (obs @ os) ! j"
         using nth_append[of "obs @ os" "[c]" j] jl by simp
-      then show ?thesis using dv1 j by simp
+      then show ?thesis using dv1[OF E] j by simp
     qed
     subgoal using bo by (simp add: putw_def)
     subgoal using cr by (simp add: putw_def)
@@ -136,9 +142,11 @@ proof -
     using raw by (simp add: s2_def out_raw_def out_hist_def Let_def)
   have mem2: "mem_ok s2"
     using mem by (simp add: s2_def mem_ok_def valid_buf_def)
-  have h: "out_hist os s" and ovf: "gz_dst_overflow_'' s = 0" and cap: "length obs + length os \<le> unat (dst_cap_'' s)"
+  have h: "out_hist os s" and cap: "length obs + length os \<le> unat (dst_cap_'' s)"
     and Wl: "unat (outcnt_'' s) \<le> length os"
     using raw by (simp_all add: out_raw_def Let_def)
+  have ovf: "src_eof_'' s = 0 \<Longrightarrow> gz_dst_overflow_'' s = 0"
+    using raw by (simp add: out_raw_def Let_def)
   show ?thesis
     apply (fold s2_def)
     apply (rule runs_to_weaken[OF flush_window'_correct[OF raw2 mem2]])
@@ -146,11 +154,15 @@ proof -
     subgoal premises p for r t
     proof -
       have t0: "outcnt_'' t = 0" and er: "out_erase t = out_erase s2"
-        and ft: "fresh_'' t = fresh_'' s2" and dlt: "unat (gz_dst_len_'' t) = length obs + length os"
-        and dvt: "\<forall>j<length obs + length os. heap_w8 t (dst_'' s2 +\<^sub>p int j) = (obs @ os) ! j"
+        and ft: "fresh_'' t = fresh_'' s2"
         and ht: "\<forall>p. \<not> in_buf (dst_'' s2) (unat (dst_cap_'' s2)) p \<longrightarrow> heap_w8 t p = heap_w8 s2 p"
-        and bot: "sint (bytes_out_'' t) = int (length obs + length os)" and crt: "crc_of (crc_'' t) os"
+        and et: "src_eof_'' t = src_eof_'' s2"
         using p by simp_all
+      have dlt: "unat (gz_dst_len_'' t) = length obs + length os"
+        and dvt: "\<forall>j<length obs + length os. heap_w8 t (dst_'' s2 +\<^sub>p int j) = (obs @ os) ! j"
+        and bot: "sint (bytes_out_'' t) = int (length obs + length os)" and crt: "crc_of (crc_'' t) os"
+        if E: "src_eof_'' t = 0"
+        using p E et by (simp_all add: s2_def)
       note sel = out_erase_sel[OF er]
       have sel2: "window_'' s2 = window_'' s" "dst_'' s2 = dst_'' s" "dst_cap_'' s2 = dst_cap_'' s"
         "gz_dst_overflow_'' s2 = gz_dst_overflow_'' s" "heap_w8 s2 = heap_w8 s" "fresh_'' s2 = 0"
@@ -183,7 +195,7 @@ proof -
       qed
       have ok: "out_ok obs os t"
         unfolding out_ok_def out_raw_def Let_def
-        using t0 sel sel2 ovf cap hist dlt dvt ft full Wl bot crt by simp
+        using t0 sel sel2 ovf cap hist dlt dvt ft full Wl bot crt et by (simp add: s2_def)
       have fr: "out_frame s t"
         unfolding out_frame_def
       proof (intro conjI allI impI)

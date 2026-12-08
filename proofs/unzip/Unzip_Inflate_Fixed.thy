@@ -149,7 +149,7 @@ lemma pool_valid_pool_of:
   shows "pool_valid t"
   unfolding pool_valid_def
 proof (intro allI impI)
-  fix x :: nat assume x: "x < 0x4000"
+  fix x :: nat assume x: "x < 0x40000"
   have "pool_of u x \<noteq> None"
     using v x by (simp add: pool_valid_def pool_of_def)
   then have "pool_of t x \<noteq> None"
@@ -206,7 +206,7 @@ qed
 lemma fixed_lit_build:
   fixes y :: lifted_globals
   assumes ll: "\<forall>k < 288. aview (ll_'' y) k = fixed_lit_lens ! k" and hm: "huft_m_'' y = 7"
-    and us: "unat (huft_used_'' y) = u" "u + 849 \<le> 0x3FFF" and pv: "pool_valid y"
+    and us: "unat (huft_used_'' y) = u" "u + 849 \<le> 0x3FFFF" and pv: "pool_valid y"
     and st: "dec_state cs obs i os y" and dc: "dst_cap_'' y = dcap" and bl: "ble y = B" and ct: "ctabs_ok y"
   shows "huft_build' 0 0x120 0x101 LBp LEp \<bullet> y \<lbrace>\<lambda>r t. (r = Result 0 \<and>
     dec_state cs obs i os t \<and> dst_cap_'' t = dcap \<and> ble t = B \<and> huft_m_'' t = 7 \<and>
@@ -235,7 +235,7 @@ proof -
     then show "IS_VALID(16 word) y (LEp +\<^sub>p int k) \<and> IS_VALID(16 word) y (LBp +\<^sub>p int k)"
       using k tab16_at(2) by simp
   qed
-  have us': "unat (huft_used_'' y) = u" "u \<le> 0x3FFF"
+  have us': "unat (huft_used_'' y) = u" "u \<le> 0x3FFFF"
     using us by simp_all
   note hb = huft_build_tab[OF ls n F(5) m sy us' pv]
   have fr: "dec_state cs obs i os t \<and> dst_cap_'' t = dcap \<and> ble t = B" if "hbe t = hbe y" for t
@@ -258,7 +258,7 @@ qed
 lemma fixed_dist_build:
   fixes y :: lifted_globals
   assumes ll: "\<forall>k < 30. aview (ll_'' y) k = 5" and hm: "huft_m_'' y = 5"
-    and us: "unat (huft_used_'' y) = u" "u + 33 \<le> 0x3FFF" and pv: "pool_valid y"
+    and us: "unat (huft_used_'' y) = u" "u + 33 \<le> 0x3FFFF" and pv: "pool_valid y"
     and st: "dec_state cs obs i os y" and dc: "dst_cap_'' y = dcap" and pf: "\<forall>x \<le> u. pool_of y x = pl x"
     and bl: "ble y = B" and ct: "ctabs_ok y"
   shows "huft_build' 0 0x1E 0 DBp DEp \<bullet> y \<lbrace>\<lambda>r t. (r = Result 1 \<and>
@@ -288,7 +288,7 @@ proof -
     then show "IS_VALID(16 word) y (DEp +\<^sub>p int k) \<and> IS_VALID(16 word) y (DBp +\<^sub>p int k)"
       using k tab16_at(2) by simp
   qed
-  have us': "unat (huft_used_'' y) = u" "u \<le> 0x3FFF"
+  have us': "unat (huft_used_'' y) = u" "u \<le> 0x3FFFF"
     using us by simp_all
   note hb = huft_build_tab[OF ls n F(5) m sy us' pv]
   have fr: "dec_state cs obs i os t \<and> dst_cap_'' t = dcap \<and> ble t = B" if "hbe t = hbe y" for t

@@ -50,7 +50,7 @@ definition DW :: "32 word \<Rightarrow> ulg \<times> 32 word \<times> 32 word \<
        (b, k) \<leftarrow> NB e w (b, k);
        x \<leftarrow> guard (\<lambda>s. e < 0x11);
        guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint t));
-       t \<leftarrow> gets (\<lambda>s. UCAST(16 \<rightarrow> 32) (t_C (hp s t)) + (u32_of_ulg b && UCAST(16 \<rightarrow> 32) (mask_bits.[unat e])));
+       t \<leftarrow> gets (\<lambda>s. (t_C (hp s t)) + (u32_of_ulg b && UCAST(16 \<rightarrow> 32) (mask_bits.[unat e])));
        guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint t));
        e \<leftarrow> gets (\<lambda>s. UCAST(8 \<rightarrow> 32) (e_C (hp s t)));
        return (b, e, k, t)
@@ -78,7 +78,7 @@ definition DEC :: "32 word \<Rightarrow> int \<Rightarrow> 32 word \<Rightarrow>
             guard (\<lambda>s. e < 0x11);
             guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint t))
           });
-          t \<leftarrow> gets (\<lambda>s. UCAST(16 \<rightarrow> 32) (t_C (hp s t)) + (u32_of_ulg b && UCAST(16 \<rightarrow> 32) (mask_bits.[unat e])));
+          t \<leftarrow> gets (\<lambda>s. (t_C (hp s t)) + (u32_of_ulg b && UCAST(16 \<rightarrow> 32) (mask_bits.[unat e])));
           guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint t));
           e \<leftarrow> gets (\<lambda>s. UCAST(8 \<rightarrow> 32) (e_C (hp s t)));
           whileLoop (\<lambda>(b, e, k, t) s. 0x10 < e) (DW w) (b, e, k, t)
@@ -111,7 +111,7 @@ lemma DEC_bind:
             guard (\<lambda>s. e < 0x11);
             guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint t))
           });
-          t \<leftarrow> gets (\<lambda>s. UCAST(16 \<rightarrow> 32) (t_C (hp s t)) + (u32_of_ulg b && UCAST(16 \<rightarrow> 32) (mask_bits.[unat e])));
+          t \<leftarrow> gets (\<lambda>s. (t_C (hp s t)) + (u32_of_ulg b && UCAST(16 \<rightarrow> 32) (mask_bits.[unat e])));
           guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint t));
           e \<leftarrow> gets (\<lambda>s. UCAST(8 \<rightarrow> 32) (e_C (hp s t)));
           whileLoop (\<lambda>(b, e, k, t) s. 0x10 < e) (DW w) (b, e, k, t)
@@ -131,21 +131,29 @@ lemma NB_full:
   assumes "dec_statelr cs obs i os b k w s" "la L k s" "n \<le> 16"
   shows "NB n w (b, k) \<bullet> s
     \<lbrace>\<lambda>r t. \<exists>b' k'. r = Result (b', k') \<and> dec_statelr cs obs i os b' k' w t \<and> la (max L (unat n - 1)) k' t \<and> n \<le> k' \<and>
-       dst_cap_'' t = dst_cap_'' s \<and> doe t = doe s \<and> (outcnt_'' s = w \<longrightarrow> outcnt_'' t = w)\<rbrace>"
+       dst_cap_'' t = dst_cap_'' s \<and> doe t = doe s \<and> (src_eof_'' t = 0 \<longrightarrow> outcnt_'' s = w \<longrightarrow> outcnt_'' t = w)\<rbrace>"
 proof -
   have d: "dec_oklr cs i b k s" and o: "out_ok obs os (s\<lparr>outcnt_'' := w\<rparr>)" and m: "mem_ok s"
     using assms(1) by (simp_all add: dec_statelr_def)
+  have r: "out_raw obs os (s\<lparr>outcnt_'' := w\<rparr>)"
+    using o by (simp add: out_ok_def)
   show ?thesis
     unfolding NB_def
-    apply (rule runs_to_weaken[OF NEEDBITS_loopg[OF d assms(2,3)]])
+    apply (rule runs_to_weaken[OF NEEDBITS_loopg[OF d assms(2,3) r m]])
     subgoal premises p for r t
     proof -
-      obtain b' k' where q: "r = Result (b', k')" "dec_oklr cs i b' k' t" "n \<le> k'" "dec_framel s t"
-        "outcnt_'' s = w \<longrightarrow> outcnt_'' t = w" "la (max L (unat n - 1)) k' t"
+      obtain b' k' where q: "r = Result (b', k')" "dec_oklr cs i b' k' t" "n \<le> k'" "dec_framef s t"
+        "out_raw obs os (t\<lparr>outcnt_'' := w\<rparr>)" "mem_ok t"
+        "src_eof_'' t = 0 \<longrightarrow> dec_framel s t \<and> (outcnt_'' s = w \<longrightarrow> outcnt_'' t = w)"
+        "la (max L (unat n - 1)) k' t"
         using p by blast
-      have "out_ok obs os (t\<lparr>outcnt_'' := w\<rparr>)" "mem_ok t" "doe t = doe s" "dst_cap_'' t = dst_cap_'' s"
-        using dec_framel_out_ok[OF o m q(4)] dec_framel_mem_ok[OF m q(4)] dec_framel_doe[OF q(4)] by simp_all
-      then show ?thesis
+      have e: "dec_erase (oerase t) = dec_erase (oerase s)"
+        using q(4) by (simp add: dec_framef_def)
+      have "out_ok obs os (t\<lparr>outcnt_'' := w\<rparr>)"
+        using q(5) o dec_framef_sel(7)[OF e] by (simp add: out_ok_def)
+      moreover have "doe t = doe s" "dst_cap_'' t = dst_cap_'' s"
+        using dec_framef_doe[OF q(4)] by simp_all
+      ultimately show ?thesis
         using q unfolding dec_statelr_def by blast
     qed
     done
@@ -192,7 +200,7 @@ proof -
     and nd: "16 < e1 \<Longrightarrow> e1 \<noteq> 99 \<and> e1 \<le> 32 \<and> walk f0 P t2 (e1 - 16) (pbit cs) (j + b1) = Some (ix, i')"
     by (rule walk_SomeE[OF wk]) blast
   define I where "I = ta + sbits (pbit cs) j L"
-  have lt: "I < 0x4000"
+  have lt: "I < 0x40000"
     using pool_ofD(1)[of u I] p1 pu by (simp add: I_def)
   have r: "unat (u32_of_ulg b AND UCAST(16 \<rightarrow> 32) (mask_bits.[L])) = sbits (pbit cs) j L"
     by (rule read_bitsl[OF ok Lk L])
@@ -236,7 +244,7 @@ definition DWr :: "32 word \<Rightarrow> ulg \<Rightarrow> 32 word \<Rightarrow>
      (b, k) \<leftarrow> NB e w (b, k);
      guard (\<lambda>s. e < 0x11);
      guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint t));
-     t \<leftarrow> gets (\<lambda>s. UCAST(16 \<rightarrow> 32) (t_C (hp s t)) + (u32_of_ulg b && UCAST(16 \<rightarrow> 32) (mask_bits.[unat e])));
+     t \<leftarrow> gets (\<lambda>s. (t_C (hp s t)) + (u32_of_ulg b && UCAST(16 \<rightarrow> 32) (mask_bits.[unat e])));
      guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint t));
      e \<leftarrow> gets (\<lambda>s. UCAST(8 \<rightarrow> 32) (e_C (hp s t)));
      return (b, e, k, t)
@@ -387,14 +395,14 @@ proof -
         using pool_of_doe[OF de2] pu by simp
       have pu20: "pool_of u2 (unat t) = Some (unat e, bb, n, t1)"
         using ps pu2 by simp
-      have ht2: "unat (UCAST(16 \<rightarrow> 32) (t_C (hp u2 t))) = t1"
+      have ht2: "unat ((t_C (hp u2 t))) = t1"
         unfolding uint_nat[of t] unat_ucast16 by (rule pool_ofD(6)[OF pu20])
       have ok2: "dec_oklr cs (j + bb) b2 k2 u2"
         using st2 by (simp add: dec_statelr_def)
       have Lk: "unat e - 16 \<le> unat k2"
         using ek eu by (simp add: word_le_nat_alt)
       obtain f0 I e1 b1 n1 t2 where f: "fu = Suc f0"
-        and I: "UCAST(16 \<rightarrow> 32) (t_C (hp u2 t)) + (u32_of_ulg b2 AND UCAST(16 \<rightarrow> 32) (mask_bits.[unat e - 16])) = of_nat I"
+        and I: "(t_C (hp u2 t)) + (u32_of_ulg b2 AND UCAST(16 \<rightarrow> 32) (mask_bits.[unat e - 16])) = of_nat I"
         and Iu: "uint (of_nat I :: 32 word) = int I" and In: "unat (of_nat I :: 32 word) = I"
         and pI: "pool_of s I = Some (e1, b1, n1, t2)" and b1: "b1 \<le> unat e - 16" and b18: "unat e - 16 \<le> b1 + 8"
         and lf: "e1 \<le> 16 \<Longrightarrow> ix = I \<and> i' = j + bb + b1"

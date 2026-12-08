@@ -66,8 +66,9 @@
    files, the operating system and the C library); T8-T12 keep its data
    in global variables and caller-supplied buffers, which the proofs are
    built on; and T13-T16 work around the subset of C that the C parser
-   and AutoCorres2 accept.  All changes preserve behaviour, except where
-   a rule states a difference (T5, T6, T12).
+   and AutoCorres2 accept.  All changes preserve gzip -dc's behaviour on
+   any input, including its output before an error and its exit status
+   (in exit_code); the tests in test/ check this against the system gzip.
 
    Scope and environment:
 
@@ -124,21 +125,22 @@
          zip's time stamp, which gzip's zip computes from time_stamp (0 if
          out of range), and the file name to store, which gzip's zip
          computes with gzip_base_name (NULL for no name, as for gzip -n
-         or standard input).  Where gzip exits or sets its exit status,
-         unzip returns an error code (see unzip), and gzip_error, which
-         exits in gzip, loops.  Differences: on trailing garbage gzip
-         warns and exits with status 2, and on a CRC or length error it
-         exits with status 1; unzip returns 0 and 1.
+         or standard input).  Where gzip exits, unzip returns an error code
+         (see unzip), and gzip_error, which exits in gzip, loops.  unzip
+         sets exit_code as gzip does, starting from OK; after a successful
+         return it is gzip's exit status (WARNING after trailing garbage).
    (T6)  Where gzip reads past the end of its input, fill_inbuf calls
          flush_window and read_error, which exits ("unexpected end of
-         file").  Here fill_inbuf sets src_eof and supplies a zero byte,
-         and the code stops soon after: inflate_codes returns at the start
-         of its loop and gzip_inflate after the current block, and unzip
-         returns 4 after get_method, gzip_inflate and the trailer if
-         src_eof is set.  Without these checks, the zero bytes after a
-         truncated input could make unzip accept it or run forever.
-         Difference: the window is not flushed, so dst does not receive
-         the output that gzip writes before it exits.
+         file").  Here fill_inbuf flushes the window like gzip, then sets
+         src_eof and supplies a zero byte, and the code stops soon after:
+         inflate_codes returns at the start of its loop and gzip_inflate
+         after the current block, and unzip returns 4 after get_method,
+         gzip_inflate and the trailer if src_eof is set.  Without these
+         checks, the zero bytes after a truncated input could make unzip
+         accept it or run forever.  As gzip has exited at that point,
+         flush_window writes nothing once src_eof is set (it only empties
+         the window), so dst holds exactly the output that gzip writes
+         before it exits.
    (T7)  The C parser turns a global variable that the program never
          writes into a constant.  gzip's option parsing (gzip.c), which
          sets level and rsync, is represented by set_level and set_rsync,
@@ -177,12 +179,22 @@
          is read after the other field of its union has been written.
    (T12) malloc/free for huft tables became a bump allocator over a pool of
          HUFT_POOL entries in the caller's buffer (T8), reset before each
-         block; huft_free is a no-op.  An exhausted pool returns 3 like a
-         failing malloc.  Difference: on some invalid input, huft_build
-         builds one oversized table for an incomplete code (up to 2^15+1
-         entries) before it returns 1; where Gzip's malloc succeeds and
-         Gzip reports invalid data (1), the pool may be exhausted and
-         unzip returns 3.  Valid input never needs more than the pool.
+         block; huft_free is a no-op.  An exhausted pool would return 3
+         like a failing malloc, but the pool is large enough for any input,
+         so that no allocation fails where Gzip's malloc succeeds:
+         huft_build pads an incomplete code with codes of the maximum length
+         (at most BMAX = 15) and builds all their tables.  A table at level
+         h decodes the j bits after a prefix of h*l bits (l: the lookup bits
+         of the first table), with h*l + j <= 15, and the tables of one
+         level have distinct prefixes, so they have at most 2^15 entries
+         together; with one link entry per table and at least two entries
+         per table, at most 1.5 * 2^15.  A literal/length code (l >= 9 or a
+         single level) has at most two levels, a distance code (l >= 6) at
+         most three, and the bit-length code is one table of at most 129
+         entries; inflate_dynamic builds the distance tables only after a
+         complete literal/length code.  So a block allocates at most
+         129 + 1.5 * 2^15 * (2 + 3) = 245889 < HUFT_POOL entries.  The
+         index t of struct huft is unsigned to address them (T9).
 
    The C parser and AutoCorres2:
 
@@ -245,7 +257,7 @@ typedef unsigned long  ulg;
 /* Return codes from gzip */
 #define OK      0
 #define ERROR   1
-/* (T1) WARNING omitted */
+#define WARNING 2
 
 /* Compression methods (see algorithm.doc) */
 /* (T1) the other methods and the global method omitted */
@@ -316,9 +328,9 @@ struct huft {
   uch e;                /* number of extra bits or operation */
   uch b;                /* number of bits in this code or subcode */
   ush n;                /* literal, length base, or distance base */
-  ush t;                /* (T9, T12) index of next level of table in huft_pool */
+  unsigned t;           /* (T9, T12) index of next level of table in huft_pool */
 };
-#define HUFT_POOL 0x4000 /* (T12) entries of huft_pool */
+#define HUFT_POOL 0x40000 /* (T12) entries of huft_pool */
 
 /* (T8) Work space supplied by the caller, like gzip's DYN_ALLOC
    configuration: inbuf[INBUFSIZ + INBUF_EXTRA],
@@ -393,7 +405,8 @@ extern int gz_dst_overflow;     /* (T5) */
  * distances are limited to MAX_DIST instead of WSIZE.
  */
 
-/* (T1) exit_code, quiet, test, to_stdout and save_orig_name omitted */
+extern int exit_code;      /* program exit code */
+/* (T1) quiet, test, to_stdout and save_orig_name omitted */
 extern int level;          /* compression level */
 /* (T7) Compression level 1..9 of zip, as gzip's option -1 .. -9 (default
    6).  Other levels are an error (gzip_error, which does not return).  */
@@ -436,7 +449,16 @@ void set_level (int n);
 #define SH(p, i) ((uch) (p)[i] | ((uch) (p)[(i) + 1] << 8))
 #define LG(p, i) ((ulg) (SH (p, i)) | ((ulg) (SH (p, (i) + 2)) << 16))
 
-/* (T1) Diagnostic functions (Assert, Trace) and WARN omitted */
+/* (T1) Diagnostic functions (Assert, Trace) omitted */
+
+#define WARN(msg) \
+  do \
+    { \
+      /* (T1) if (!quiet) fprintf msg; omitted */ \
+      if (exit_code == OK) \
+        exit_code = WARNING; \
+    } \
+  while (false)
 
 /* (T3) Declarations of omitted functions are omitted.  */
 
@@ -458,12 +480,12 @@ extern int read_buf   (unsigned w, unsigned size);  /* (T5, T9) file_read */
    "gzip -dc" does: member after member, ignoring trailing zero bytes or
    garbage after a member.  Returns 0 on success; -1 if a header is not
    supported; the error code of gzip_inflate (1, 2: invalid data; 3: out of
-   table memory), where gzip would exit; 4 if the input ends too early
-   (T6); or 1 if the CRC or the length in a trailer does not match.  The
-   decompressed length is left in gz_dst_len; gz_dst_overflow is set if
-   the output did not fit into cap bytes (gz_dst_len is then cap).  On
-   trailing garbage, unzip returns 0 where gzip warns and exits with
-   status 2 (T1).  */
+   memory, which cannot happen, T12), where gzip would exit; 4 if the input
+   ends too early (T6); or 1 if the CRC or the length in a trailer does not
+   match.  The output, also before an error, is left in dst[0..gz_dst_len);
+   gz_dst_overflow is set if it did not fit into cap bytes (gz_dst_len is
+   then cap).  After a successful return, exit_code is gzip's exit status:
+   OK, or WARNING after trailing garbage (T5).  */
 int unzip (const uch *in, ulg n, uch *out, ulg cap, struct gz_work *work);
 
         /* in gzip.c */

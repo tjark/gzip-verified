@@ -12,7 +12,7 @@ subsection \<open>Reading single bytes\<close>
 text \<open>\<open>rd_ok cs q s\<close>: the input reader is at byte \<open>q\<close> of \<open>cs\<close>.\<close>
 
 definition rd_ok :: "byte list \<Rightarrow> nat \<Rightarrow> lifted_globals \<Rightarrow> bool" where
-  "rd_ok cs q s \<longleftrightarrow> src_ok cs s \<and> inb_ok cs q s"
+  "rd_ok cs q s \<longleftrightarrow> src_ok cs s \<and> inb_ok cs q s \<and> outcnt_'' s = 0"
 
 lemma rd_ok_eof0: "rd_ok cs q s \<Longrightarrow> q \<le> length cs \<Longrightarrow> src_eof_'' s = 0"
   by (auto simp: rd_ok_def inb_ok_def eof_ok_def)
@@ -21,7 +21,7 @@ theorem get_byte'_correct:
   assumes rd: "rd_ok cs q s"
   shows "get_byte' \<bullet> s \<lbrace>\<lambda>r t. r = Result (pbyte8 cs q) \<and> rd_ok cs (Suc q) t \<and> dec_frame s t\<rbrace>"
 proof -
-  have sok: "src_ok cs s" and ib: "inb_ok cs q s"
+  have sok: "src_ok cs s" and ib: "inb_ok cs q s" and oc: "outcnt_'' s = 0 \<or> q < length cs"
     using rd by (simp_all add: rd_ok_def)
   have v: "IS_VALID(8 word) s (inbuf_'' s +\<^sub>p uint (inptr_'' s))" if T: "inptr_'' s < insize_'' s"
   proof -
@@ -38,7 +38,7 @@ proof -
     apply (rule runs_to_condition)
     subgoal premises p
       apply runs_to_vcg
-      using v[OF p] inb_ok_take[OF ib p] sok by (simp_all add: rd_ok_def dec_frame_def dec_erase_def)
+      using v[OF p] inb_ok_take[OF ib p] sok rd by (simp_all add: rd_ok_def dec_frame_def dec_erase_def)
     subgoal premises p
     proof -
       have sp: "unat (src_pos_'' s) = min (length cs) q"
@@ -47,10 +47,11 @@ proof -
         using ib by (simp add: inb_ok_def)
       show ?thesis
         apply runs_to_vcg
-        apply (rule runs_to_weaken[OF fill_inbuf'_correct[OF sok sp]])
+        apply (rule runs_to_weaken[OF fill_inbuf'_correct[OF sok sp oc]])
         apply clarsimp
-        subgoal for t
-          using src_ok_filled[OF sok] inb_ok_filled[OF _ eo] dec_erase_filled(1,2)
+        subgoal premises f for t
+          using src_ok_filled[OF sok f] inb_ok_filled[OF f eo] dec_erase_filled(1,2)[OF f] filled_outcnt[OF f]
+            filled_mono[OF f] rd
           by (simp add: rd_ok_def dec_frame_def)
         done
     qed
@@ -114,7 +115,7 @@ proof -
         using ib p by (auto simp: inb_ok_def Let_def word_less_nat_alt)
       show ?thesis
         apply runs_to_vcg
-        using v[OF p] inb_ok_take[OF ib p] sok ql
+        using v[OF p] inb_ok_take[OF ib p] sok rd ql
         by (simp_all add: rd_ok_def dec_frame_def dec_erase_def pbyte8_def)
     qed
     subgoal premises p
@@ -124,7 +125,7 @@ proof -
       have eo: "eof_ok cs q s"
         using ib by (simp add: inb_ok_def)
       show ?thesis
-        apply (rule runs_to_weaken[OF fill_inbuf'_gen[OF sok sp, of 1]])
+        apply (rule runs_to_weaken[OF fill_inbuf'_gen[where e = 1, OF sok sp, simplified]])
         subgoal premises w for r t
         proof (cases "q < length cs")
           case True
@@ -133,7 +134,8 @@ proof -
           have "src_eof_'' t = src_eof_'' s"
             using f True by (auto simp: filled_def eof_upd_def)
           then show ?thesis
-            using True r src_ok_filled[OF sok f] inb_ok_filled[OF f eo] dec_erase_filled(1,2)[OF f]
+            using True r src_ok_filled[OF sok f] inb_ok_filled[OF f eo] dec_erase_filled(1,2)[OF f] filled_outcnt[OF f] rd
+              \<open>src_eof_'' t = src_eof_'' s\<close>
             by (simp add: rd_ok_def dec_frame_def)
         next
           case False
@@ -231,7 +233,7 @@ proof -
         unfolding input_eof'_def
         apply runs_to_vcg
         using True full apply simp_all
-        apply (rule runs_to_weaken[OF fill_inbuf'_gen[OF sok sp, of 1]])
+        apply (rule runs_to_weaken[OF fill_inbuf'_gen[where e = 1, OF sok sp, simplified]])
         subgoal premises w for r t
         proof (cases "q < length cs")
           case lt: True
@@ -240,10 +242,10 @@ proof -
           have "src_eof_'' t = src_eof_'' s"
             using f lt by (auto simp: filled_def eof_upd_def)
           moreover have "rd_ok cs q (t\<lparr>inptr_'' := 0\<rparr>)"
-            using src_ok_filled[OF sok f] inb_ok_unget[OF f lt eo]
+            using src_ok_filled[OF sok f] inb_ok_unget[OF f lt eo] filled_outcnt[OF f] rd
             by (simp add: rd_ok_def src_ok_def bytes_at_def valid_buf_def)
           moreover have "dec_frame s (t\<lparr>inptr_'' := 0\<rparr>)"
-            using dec_erase_filled(1,2)[OF f] by (simp add: dec_frame_def dec_erase_def)
+            using dec_erase_filled(1,2)[OF f] calculation by (simp add: dec_frame_def dec_erase_def)
           moreover have "uint (cs ! q) \<noteq> - 1"
             using uint_ge_0[of "cs ! q"] by linarith
           ultimately show ?thesis
@@ -369,8 +371,10 @@ proof -
     by (rule inb_ok_cong[OF that]) (use ne_in in simp_all)
   moreover have "inb_ok cs q s" if "inb_ok cs q ?t"
     by (rule inb_ok_cong[OF that]) (use ne_in in simp_all)
+  moreover have "outcnt_'' ?t = outcnt_'' s"
+    by simp
   ultimately show ?thesis
-    unfolding rd_ok_def by blast
+    unfolding rd_ok_def by auto
 qed
 
 lemma hdr_ok_dec_frame:
@@ -618,7 +622,7 @@ definition gm_hcrc :: "byte \<Rightarrow> (int, unit, lifted_globals) exn_monad"
      r \<leftarrow> liftE (updcrc' s 0);
      c \<leftarrow> liftE get_byte';
      ca \<leftarrow> liftE get_byte';
-     unless (UCAST(8 \<rightarrow> 32) c || (UCAST(8 \<rightarrow> 32) ca << 8) = u32_of_ulg (r && 0xFFFF)) (throw (- 1))
+     unless (UCAST(8 \<rightarrow> 32) c || (UCAST(8 \<rightarrow> 32) ca << 8) = u32_of_ulg (r && 0xFFFF)) (do { modify (exit_code_''_update (\<lambda>old. 1)); throw (- 1) })
    })"
 
 definition gm_name :: "byte \<Rightarrow> (unit, lifted_globals) res_monad" where
@@ -627,14 +631,14 @@ definition gm_name :: "byte \<Rightarrow> (unit, lifted_globals) res_monad" wher
 definition gm_comment :: "byte \<Rightarrow> (unit, lifted_globals) res_monad" where
   "gm_comment flags = unless (uint flags AND 16 = 0) (discard_input_bytes' (- 1) (UCAST(8 \<rightarrow> 32) flags))"
 
-definition gm_tail :: "byte \<Rightarrow> ulg \<Rightarrow> (int, int, lifted_globals) exn_monad" where
-  "gm_tail flags stamp = do {
+definition gm_tail :: "byte \<Rightarrow> byte \<Rightarrow> ulg \<Rightarrow> (int, int, lifted_globals) exn_monad" where
+  "gm_tail m flags stamp = do {
      liftE (gm_pre flags stamp);
      ret \<leftarrow> liftE (gm_extra flags);
      ret \<leftarrow> liftE (gm_name flags);
      ret \<leftarrow> liftE (gm_comment flags);
      gm_hcrc flags;
-     return 8
+     return (uint m)
    }"
 
 lemma zstr_end_mono: "zstr_end cs p = Some p' \<Longrightarrow> p < p'"
@@ -751,7 +755,7 @@ proof -
   have "hd_frame s0 (heap_w8_update f t)"
     using fr f he by (auto simp: hd_frame_def dec_erase_def)
   then show ?thesis
-    using sok iok hd by (simp add: hst_def rd_ok_def)
+    using sok iok hd rd by (simp add: hst_def rd_ok_def)
 qed
 
 lemma heap_bytes_crc [simp]: "heap_bytes (crc_''_update f s) p n = heap_bytes s p n"
@@ -1245,7 +1249,7 @@ lemma gm_tailT:
   assumes st: "hst cs p0 s0 10 t" and c2: "pbyte8 (drop p0 cs) 2 = 8"
     and hb: "heap_w8 t (hdr_'' s0) = pbyte8 (drop p0 cs) 0" "heap_w8 t (hdr_'' s0 +\<^sub>p 1) = pbyte8 (drop p0 cs) 1"
       "heap_w8 t (hdr_'' s0 +\<^sub>p 8) = pbyte8 (drop p0 cs) 8" "heap_w8 t (hdr_'' s0 +\<^sub>p 9) = pbyte8 (drop p0 cs) 9"
-  shows "gm_tail (pbyte8 (drop p0 cs) 3) (stamp4P (drop p0 cs)) \<bullet> t \<lbrace>\<lambda>r t'. (\<forall>h. gz_fieldsP (drop p0 cs) (pbyte8 (drop p0 cs) 3) = Some h \<longrightarrow>
+  shows "gm_tail (pbyte8 (drop p0 cs) 2) (pbyte8 (drop p0 cs) 3) (stamp4P (drop p0 cs)) \<bullet> t \<lbrace>\<lambda>r t'. (\<forall>h. gz_fieldsP (drop p0 cs) (pbyte8 (drop p0 cs) 3) = Some h \<longrightarrow>
     r = Result 8 \<and> hst cs p0 s0 h t') \<and> (gz_fieldsP (drop p0 cs) (pbyte8 (drop p0 cs) 3) = None \<longrightarrow> r = Exn (- 1))\<rbrace>"
   unfolding gm_tail_def
   apply runs_to_vcg
@@ -1272,7 +1276,7 @@ lemma gm_tailT:
    apply (simp add: One_nat_def)
   apply (simp only: hfP_eq[symmetric])
   apply runs_to_vcg
-  apply (auto simp: gz_fieldsP_def One_nat_def)
+  using c2 apply (auto simp: gz_fieldsP_def One_nat_def)
   done
 
 
@@ -1318,10 +1322,10 @@ definition gm_test :: "(int, lifted_globals) res_monad" where
 
 definition gm_rest :: "byte \<Rightarrow> (int, int, lifted_globals) exn_monad" where
   "gm_rest m = do {
-     unless (uint m = 8) (throw (- 1));
+     unless (uint m = 8) (do { modify (exit_code_''_update (\<lambda>old. 1)); throw (- 1) });
      flags \<leftarrow> liftE get_byte';
-     unless (uint flags AND 32 = 0) (throw (- 1));
-     unless (uint flags AND 192 = 0) (throw (- 1));
+     unless (uint flags AND 32 = 0) (do { modify (exit_code_''_update (\<lambda>old. 1)); throw (- 1) });
+     unless (uint flags AND 192 = 0) (do { modify (exit_code_''_update (\<lambda>old. 1)); throw (- 1) });
      c \<leftarrow> liftE get_byte';
      ca \<leftarrow> liftE get_byte';
      cb \<leftarrow> liftE get_byte';
@@ -1332,7 +1336,7 @@ definition gm_rest :: "byte \<Rightarrow> (int, int, lifted_globals) exn_monad" 
      c9 \<leftarrow> liftE get_byte';
      guard (\<lambda>s. IS_VALID(8 word) s (hdr_'' s +\<^sub>p 9));
      modify (\<lambda>s. heap_w8_update (\<lambda>a. a(hdr_'' s +\<^sub>p 9 := c9)) s);
-     gm_tail flags (((UCAST(8 \<rightarrow> addr_bitsize) c || (UCAST(8 \<rightarrow> addr_bitsize) ca << 8)) || (UCAST(8 \<rightarrow> addr_bitsize) cb << 16)) || (UCAST(8 \<rightarrow> addr_bitsize) cc << 24))
+     gm_tail m flags (((UCAST(8 \<rightarrow> addr_bitsize) c || (UCAST(8 \<rightarrow> addr_bitsize) ca << 8)) || (UCAST(8 \<rightarrow> addr_bitsize) cb << 16)) || (UCAST(8 \<rightarrow> addr_bitsize) cc << 24))
    }"
 
 definition gm_other :: "(int, int, lifted_globals) exn_monad" where
@@ -1355,15 +1359,20 @@ definition gm_other :: "(int, int, lifted_globals) exn_monad" where
 
 definition gm_trail :: "8 word \<Rightarrow> int \<Rightarrow> (int, int, lifted_globals) exn_monad" where
   "gm_trail first imagic1 = condition (\<lambda>s. first \<noteq> 0)
-     (throw (- 1))
+     (do { modify (exit_code_''_update (\<lambda>old. 1)); throw (- 1) })
      (do {
         guard (\<lambda>s. IS_VALID(8 word) s (hdr_'' s));
         condition (\<lambda>s. UCAST(8 \<rightarrow> 32 signed) (heap_w8 s (hdr_'' s)) = 0)
           (do {
              inbyte \<leftarrow> liftE (whileLoop (\<lambda>inbyte s. inbyte = 0) (\<lambda>inbyte. try_byte') imagic1);
-             when (inbyte = - 1) (throw (- 3))
+             when (inbyte = - 1) (do {
+               liftE (unless (verbose = 0)
+                 (condition (\<lambda>s. exit_code_'' s = 0) (modify (exit_code_''_update (\<lambda>old. 2))) skip));
+               throw (- 3)
+             })
            })
           skip;
+        liftE (condition (\<lambda>s. exit_code_'' s = 0) (modify (exit_code_''_update (\<lambda>old. 2))) skip);
         throw (- 2)
       })"
 

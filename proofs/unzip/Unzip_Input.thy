@@ -78,11 +78,22 @@ definition eof_none :: "lifted_globals \<Rightarrow> lifted_globals \<Rightarrow
   "eof_none s t \<longleftrightarrow> (\<exists>h. t = s\<lparr>heap_w8 := h, insize_'' := 0\<rparr> \<and>
      (\<forall>p. \<not> in_buf (inbuf_'' s) 32768 p \<longrightarrow> h p = heap_w8 s p))"
 
-lemma fill_inbuf'_gen:
+text \<open>
+  \<open>fill_inbuf\<close> in general: when it reads past the end of the input, it first calls
+  \<open>flush_window\<close> (T6), whose effect \<open>FL\<close> describes.
+\<close>
+
+lemma fill_inbuf'_flush:
   assumes ok: "src_ok cs s" and pos: "unat (src_pos_'' s) = min (length cs) q"
+    and FL: "\<And>h. (\<forall>p. \<not> in_buf (inbuf_'' s) 32768 p \<longrightarrow> h p = heap_w8 s p) \<Longrightarrow> length cs \<le> q \<Longrightarrow>
+      e = 0 \<Longrightarrow> flush_window' \<bullet> (s\<lparr>heap_w8 := h, insize_'' := 0\<rparr>) \<lbrace>\<lambda>r u. r = Result () \<and> inbuf_'' u = inbuf_'' s \<and>
+        IS_VALID(8 word) u (inbuf_'' s) \<and> Q h u\<rbrace>"
   shows "fill_inbuf' e \<bullet> s
     \<lbrace>\<lambda>r t. if e \<noteq> 0 \<and> length cs \<le> q then r = Result (-1) \<and> eof_none s t
-           else r = Result (uint (pbyte8 cs q)) \<and> filled cs q s t\<rbrace>"
+           else r = Result (uint (pbyte8 cs q)) \<and>
+             (if q < length cs then filled cs q s t
+              else \<exists>h u. (\<forall>p. \<not> in_buf (inbuf_'' s) 32768 p \<longrightarrow> h p = heap_w8 s p) \<and> Q h u \<and>
+                t = u\<lparr>src_eof_'' := 1, heap_w8 := (heap_w8 u)(inbuf_'' s := 0), insize_'' := 1, inptr_'' := 1\<rparr>)\<rbrace>"
   unfolding fill_inbuf'_def
   apply runs_to_vcg
   apply (rule runs_to_whileLoop_res'[where I = "\<lambda>_ t. fill_inv cs (s\<lparr>insize_'' := 0\<rparr>) t"
@@ -132,25 +143,22 @@ lemma fill_inbuf'_gen:
           done
       next
         case e: True
-      have fl: "filled cs q s (s\<lparr>src_eof_'' := 1, heap_w8 := h(inbuf_'' s := 0), insize_'' := 1,
-                             inptr_'' := 1\<rparr>)"
-        unfolding filled_def
-        apply (rule exI[of _ "h(inbuf_'' s := 0)"], rule exI[of _ 1], rule exI[of _ "src_pos_'' s"])
-        apply (intro conjI)
-        subgoal using q by (cases s) (simp add: eof_upd_def)
-        subgoal by simp
-        subgoal by simp
-        subgoal using q by (simp add: pbyte8_def)
-        subgoal using q by simp
-        subgoal by simp
-        subgoal using q by simp
-        subgoal using fr inb0 by auto
-        done
+      have t0: "t = s\<lparr>heap_w8 := h, insize_'' := 0\<rparr>"
+        using t True by simp
       show ?thesis
-        unfolding t using True vin0 q fl e
+        unfolding t0 using q e
         apply simp
         apply runs_to_vcg
-         apply (simp_all add: pbyte8_def comp_def)
+        apply (rule runs_to_weaken[OF FL[OF fr q(1) e]])
+        apply clarsimp
+        subgoal for u
+          apply runs_to_vcg
+             apply simp
+            apply simp
+           apply (simp add: pbyte8_def)
+          apply (rule exI[of _ h], rule conjI, rule fr, rule exI[of _ u])
+          apply simp
+          done
         done
       qed
     next
@@ -262,11 +270,56 @@ lemma fill_inbuf'_gen:
   qed
   done
 
+text \<open>With an empty window, the flush does nothing.\<close>
+
+lemma fill_inbuf'_gen:
+  assumes ok: "src_ok cs s" and pos: "unat (src_pos_'' s) = min (length cs) q"
+    and oc: "outcnt_'' s = 0 \<or> q < length cs \<or> e \<noteq> 0"
+  shows "fill_inbuf' e \<bullet> s
+    \<lbrace>\<lambda>r t. if e \<noteq> 0 \<and> length cs \<le> q then r = Result (-1) \<and> eof_none s t
+           else r = Result (uint (pbyte8 cs q)) \<and> filled cs q s t\<rbrace>"
+proof (cases "outcnt_'' s = 0")
+  case True
+  have vin0: "IS_VALID(8 word) s (inbuf_'' s)"
+  proof -
+    have "\<forall>j<32768. IS_VALID(8 word) s (inbuf_'' s +\<^sub>p int j)"
+      using ok by (simp add: src_ok_def valid_buf_def)
+    then have "IS_VALID(8 word) s (inbuf_'' s +\<^sub>p int 0)"
+      by (rule allE[of _ 0]) simp
+    then show ?thesis by simp
+  qed
+  have inb0: "in_buf (inbuf_'' s) 32768 (inbuf_'' s)"
+    unfolding in_buf_def by (rule exI[of _ 0]) simp
+  have FL: "flush_window' \<bullet> (s\<lparr>heap_w8 := h, insize_'' := 0\<rparr>) \<lbrace>\<lambda>r u. r = Result () \<and> inbuf_'' u = inbuf_'' s \<and>
+        IS_VALID(8 word) u (inbuf_'' s) \<and> u = s\<lparr>heap_w8 := h, insize_'' := 0\<rparr>\<rbrace>"
+    if "\<forall>p. \<not> in_buf (inbuf_'' s) 32768 p \<longrightarrow> h p = heap_w8 s p" "length cs \<le> q" "e = 0" for h
+    unfolding flush_window'_def using True vin0 by runs_to_vcg
+  show ?thesis
+    apply (rule runs_to_weaken[OF fill_inbuf'_flush[OF ok pos FL, where e = e]])
+      apply assumption+
+    apply (simp split: if_split_asm)
+    apply (elim exE conjE)
+    subgoal for t h
+      unfolding filled_def
+      apply (rule exI[of _ "h(inbuf_'' s := 0)"], rule exI[of _ 1], rule exI[of _ "src_pos_'' s"])
+      using pos inb0 by (auto simp: eof_upd_def pbyte8_def)
+    done
+next
+  case False
+  then have q: "q < length cs \<or> e \<noteq> 0"
+    using oc by simp
+  show ?thesis
+    apply (rule runs_to_weaken[OF fill_inbuf'_flush[OF ok pos, where Q = "\<lambda>_ _. True" and e = e]])
+    subgoal using q by (cases "e = 0") simp_all
+    using q by (auto split: if_split_asm)
+qed
+
 lemma fill_inbuf'_correct:
   assumes ok: "src_ok cs s" and pos: "unat (src_pos_'' s) = min (length cs) q"
+    and oc: "outcnt_'' s = 0 \<or> q < length cs"
   shows "fill_inbuf' 0 \<bullet> s
     \<lbrace>\<lambda>r t. r = Result (uint (pbyte8 cs q)) \<and> filled cs q s t\<rbrace>"
-  by (rule runs_to_weaken[OF fill_inbuf'_gen[OF ok pos, of 0]]) simp
+  by (rule runs_to_weaken[OF fill_inbuf'_gen[where e = 0, OF ok pos]]) (use oc in simp_all)
 
 end
 

@@ -140,8 +140,9 @@ unzip_member (void)
 
     /* (T1) check for more entries in a pkzip file omitted */
 
-    /* (T5) gzip sets exit_code and, unless testing, exits (abort_gzip) if
-       err != OK.  */
+    if (err == OK) return OK;
+    exit_code = ERROR;
+    /* (T5) if (!test) abort_gzip (); omitted: unzip returns err */
     return err;
 }
 
@@ -174,6 +175,8 @@ unzip (const uch *in, ulg n, uch *out, ulg cap, struct gz_work *work)
     gz_dst_len = 0;
     gz_dst_overflow = 0;
 
+    exit_code = OK;   /* (T5) as at the start of gzip */
+
     /* clear_bufs(): clear input and output buffers (T5, T13) */
     outcnt = 0;
     insize = 0;
@@ -205,8 +208,6 @@ unzip (const uch *in, ulg n, uch *out, ulg cap, struct gz_work *work)
                 return 4;
             if (method == -1)
                 return -1;
-            /* (T5) gzip returns here; its exit status is 2 for trailing
-               garbage (WARN) and 0 for trailing zero bytes.  */
             if (method < 0)               /* trailing garbage or zero bytes */
                 break;
         }

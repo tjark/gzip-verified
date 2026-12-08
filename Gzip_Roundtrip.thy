@@ -20,7 +20,7 @@ definition unzip_pre :: "lifted_globals \<Rightarrow> 8 word ptr \<Rightarrow> b
      (\<forall>j < unat cap. \<not> in_buf ib 32768 (outp +\<^sub>p int j) \<and> \<not> in_buf q (length cs) (outp +\<^sub>p int j)) \<and>
      (\<forall>j < 13. IS_VALID(8 word) s (hb +\<^sub>p int j) \<and> \<not> in_buf ib 32768 (hb +\<^sub>p int j) \<and>
         \<not> in_buf q (length cs) (hb +\<^sub>p int j) \<and> \<not> in_buf outp (unat cap) (hb +\<^sub>p int j)) \<and>
-     (\<forall>x < 0x4000. IS_VALID(huft_C) s (hp +\<^sub>p int x)) \<and> unat cap \<le> 2 ^ 62 \<and> ctabs_ok s)"
+     (\<forall>x < 0x40000. IS_VALID(huft_C) s (hp +\<^sub>p int x)) \<and> unat cap \<le> 2 ^ 62 \<and> ctabs_ok s)"
 
 lemma unzip_inverse:
   fixes s :: lifted_globals

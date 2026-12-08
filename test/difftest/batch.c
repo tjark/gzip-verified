@@ -116,6 +116,7 @@ int main (void)
     }
     put32 ((unsigned) r);
     put32 ((unsigned) gz_dst_overflow);
+    put32 ((unsigned) exit_code);   /* gzip's exit status (unzip only) */
     put32 ((unsigned) gz_dst_len);
     fwrite (out, 1, gz_dst_len <= cap ? gz_dst_len : cap, stdout);
     fflush (stdout);

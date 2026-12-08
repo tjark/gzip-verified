@@ -169,7 +169,8 @@ lemma out_ok_dec_frame:
 proof -
   have er: "dec_erase t = dec_erase s"
     and ht: "\<forall>p. \<not> in_buf (inbuf_'' s) 32768 p \<longrightarrow> heap_w8 t p = heap_w8 s p"
-    using fr by (simp_all add: dec_frame_def)
+    and mo: "src_eof_'' t = 0 \<Longrightarrow> src_eof_'' s = 0"
+    using fr by (auto simp: dec_frame_def)
   note sel = dec_erase_sel[OF er]
   have win: "\<forall>j<32768. \<not> in_buf (inbuf_'' s) 32768 (window_'' s +\<^sub>p int j)"
     and din: "\<forall>j<unat (dst_cap_'' s). \<not> in_buf (inbuf_'' s) 32768 (dst_'' s +\<^sub>p int j)"
@@ -182,6 +183,7 @@ proof -
   have hist: "out_hist os t"
     using ok hw unfolding out_ok_def out_raw_def out_hist_def by (simp add: sel)
   have dl: "\<forall>j<length obs + (length os - unat (outcnt_'' s)). heap_w8 t (dst_'' s +\<^sub>p int j) = (obs @ os) ! j"
+    if E: "src_eof_'' s = 0"
   proof (intro allI impI)
     fix j assume j: "j < length obs + (length os - unat (outcnt_'' s))"
     have "length obs + length os \<le> unat (dst_cap_'' s)"
@@ -189,10 +191,10 @@ proof -
     then have "j < unat (dst_cap_'' s)"
       using j by simp
     then show "heap_w8 t (dst_'' s +\<^sub>p int j) = (obs @ os) ! j"
-      using hd ok j by (simp add: out_ok_def out_raw_def Let_def)
+      using hd ok j E by (simp add: out_ok_def out_raw_def Let_def)
   qed
   show ?thesis
-    using ok hist dl unfolding out_ok_def out_raw_def Let_def by (simp add: sel)
+    using ok hist dl mo unfolding out_ok_def out_raw_def Let_def by (auto simp: sel)
 qed
 
 lemma mem_ok_dec_frame:
@@ -224,11 +226,12 @@ proof -
   have e1: "dec_erase t = dec_erase s" and e2: "dec_erase u = dec_erase t"
     and h1: "\<forall>p. \<not> in_buf (inbuf_'' s) 32768 p \<longrightarrow> heap_w8 t p = heap_w8 s p"
     and h2: "\<forall>p. \<not> in_buf (inbuf_'' t) 32768 p \<longrightarrow> heap_w8 u p = heap_w8 t p"
+    and m1: "src_eof_'' s \<noteq> 0 \<longrightarrow> src_eof_'' t \<noteq> 0" and m2: "src_eof_'' t \<noteq> 0 \<longrightarrow> src_eof_'' u \<noteq> 0"
     using assms by (simp_all add: dec_frame_def)
   have "inbuf_'' t = inbuf_'' s"
     using dec_erase_sel(10)[OF e1] .
   then show ?thesis
-    unfolding dec_frame_def using e1 e2 h1 h2 by simp
+    unfolding dec_frame_def using e1 e2 h1 h2 m1 m2 by simp
 qed
 
 lemma unat_and_mask_mod: "unat (w AND mask n) = unat (w :: 'a::len word) mod 2 ^ n"
@@ -376,6 +379,14 @@ definition doe :: "lifted_globals \<Rightarrow> lifted_globals" where
 lemma doe_dec: "dec_erase t = dec_erase s \<Longrightarrow> doe t = doe s"
   by (simp add: doe_def)
 
+lemma doe_oerase: "dec_erase (oerase t) = dec_erase (oerase s) \<Longrightarrow> doe t = doe s"
+proof -
+  have "doe x = out_erase (dec_erase (oerase x))" for x
+    by (simp add: doe_def out_erase_def dec_erase_def oerase_def)
+  then show "dec_erase (oerase t) = dec_erase (oerase s) \<Longrightarrow> doe t = doe s"
+    by metis
+qed
+
 lemma doe_comm: "out_erase (dec_erase y) = dec_erase (out_erase y)"
   by (simp add: out_erase_def dec_erase_def)
 
@@ -513,6 +524,20 @@ proof -
     by (simp add: mem_ok_def valid_buf_def)
 qed
 
+lemma dec_framef_doe:
+  assumes "dec_framef s t"
+  shows "doe t = doe s" "dst_cap_'' t = dst_cap_'' s"
+proof -
+  have e: "dec_erase (oerase t) = dec_erase (oerase s)"
+    using assms by (simp add: dec_framef_def)
+  then have "out_erase (dec_erase (oerase t)) = out_erase (dec_erase (oerase s))"
+    by simp
+  then show "doe t = doe s"
+    by (simp add: doe_def dec_erase_def out_erase_def oerase_def)
+  show "dst_cap_'' t = dst_cap_'' s"
+    using dec_framef_sel(4)[OF e] .
+qed
+
 lemma dec_framel_doe:
   assumes "dec_framel s t"
   shows "doe t = doe s" "dst_cap_'' t = dst_cap_'' s"
@@ -551,20 +576,28 @@ lemma NEEDBITS_full:
           })
       (b, k) \<bullet> s
     \<lbrace>\<lambda>r t. \<exists>b' k'. r = Result (b', k') \<and> dec_statelr cs obs i os b' k' w t \<and> la (max L (unat n - 1)) k' t \<and> n \<le> k' \<and>
-       dst_cap_'' t = dst_cap_'' s \<and> doe t = doe s \<and> (outcnt_'' s = w \<longrightarrow> outcnt_'' t = w)\<rbrace>"
+       dst_cap_'' t = dst_cap_'' s \<and> doe t = doe s \<and> (src_eof_'' t = 0 \<longrightarrow> outcnt_'' s = w \<longrightarrow> outcnt_'' t = w)\<rbrace>"
 proof -
   have d: "dec_oklr cs i b k s" and o: "out_ok obs os (s\<lparr>outcnt_'' := w\<rparr>)" and m: "mem_ok s"
     using assms(1) by (simp_all add: dec_statelr_def)
+  have r: "out_raw obs os (s\<lparr>outcnt_'' := w\<rparr>)"
+    using o by (simp add: out_ok_def)
   show ?thesis
-    apply (rule runs_to_weaken[OF NEEDBITS_loop[OF d assms(2,3)]])
+    apply (rule runs_to_weaken[OF NEEDBITS_loop[OF d assms(2,3) r m]])
     subgoal premises p for r t
     proof -
-      obtain b' k' where q: "r = Result (b', k')" "dec_oklr cs i b' k' t" "n \<le> k'" "dec_framel s t"
-        "outcnt_'' s = w \<longrightarrow> outcnt_'' t = w" "la (max L (unat n - 1)) k' t"
+      obtain b' k' where q: "r = Result (b', k')" "dec_oklr cs i b' k' t" "n \<le> k'" "dec_framef s t"
+        "out_raw obs os (t\<lparr>outcnt_'' := w\<rparr>)" "mem_ok t"
+        "src_eof_'' t = 0 \<longrightarrow> dec_framel s t \<and> (outcnt_'' s = w \<longrightarrow> outcnt_'' t = w)"
+        "la (max L (unat n - 1)) k' t"
         using p by blast
-      have "out_ok obs os (t\<lparr>outcnt_'' := w\<rparr>)" "mem_ok t" "doe t = doe s" "dst_cap_'' t = dst_cap_'' s"
-        using dec_framel_out_ok[OF o m q(4)] dec_framel_mem_ok[OF m q(4)] dec_framel_doe[OF q(4)] by simp_all
-      then show ?thesis
+      have e: "dec_erase (oerase t) = dec_erase (oerase s)"
+        using q(4) by (simp add: dec_framef_def)
+      have "out_ok obs os (t\<lparr>outcnt_'' := w\<rparr>)"
+        using q(5) o dec_framef_sel(7)[OF e] by (simp add: out_ok_def)
+      moreover have "doe t = doe s" "dst_cap_'' t = dst_cap_'' s"
+        using dec_framef_doe[OF q(4)] by simp_all
+      ultimately show ?thesis
         using q unfolding dec_statelr_def by blast
     qed
     done

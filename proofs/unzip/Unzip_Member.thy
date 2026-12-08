@@ -236,7 +236,7 @@ proof -
 qed
 
 lemma dec_frame_gfr: "dec_frame s t \<Longrightarrow> gfr s t"
-  by (rule gfr_dec) (simp add: dec_frame_def)
+  by (rule gfr_dec, rule dec_erase_oerase_eq) (simp add: dec_frame_def)
 
 text \<open>Reading input and the header buffer keeps the state between members.\<close>
 
@@ -406,12 +406,10 @@ proof -
             using unat_lt2p[of "cs ! (q + 3)"] unat_lt2p[of "cs ! Suc q"] unat_lt2p[of "cs ! (q + 7)"]
               unat_lt2p[of "cs ! (q + 5)"] by simp_all
           show ?thesis
-            apply runs_to_vcg
-            using tcs u crc e0b apply (simp_all add: getcrc'_def)
             apply (rule runs_to_condition)
             subgoal using e0b by simp
             apply runs_to_vcg
-            using rde utb gtb by simp_all
+            using tcs u crc rde utb gtb by (simp_all add: getcrc'_def)
         qed
         done
     qed
@@ -516,10 +514,6 @@ proof -
               proof (cases "src_eof_'' tb = 0")
                 case False
                 show ?thesis
-                  apply (intro conjI impI)
-                   apply (rule runs_to_condition)
-                    apply runs_to_vcg
-                   using False apply simp
                   apply (rule runs_to_condition)
                    apply runs_to_vcg
                   using False by simp
@@ -554,15 +548,8 @@ proof -
                     by simp
                 qed
                 show ?thesis
-                  apply (intro conjI impI)
-                   apply (rule runs_to_condition)
-                    apply runs_to_vcg
-                   using True apply simp
-                   apply runs_to_vcg
-                       apply (simp_all add: u)
                   apply (rule runs_to_condition)
-                   apply runs_to_vcg
-                  using True apply simp
+                   using True apply simp
                   apply runs_to_vcg
                       apply (simp_all add: u)?
                   subgoal premises g

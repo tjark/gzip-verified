@@ -12,10 +12,10 @@ subsection \<open>The table pool\<close>
 definition ent_of :: "huft_C \<Rightarrow> ent" where
   "ent_of h = (unat (e_C h), unat (b_C h), unat (n_C h), unat (t_C h))"
 
-text \<open>Entries \<open>huft_pool[0..HUFT_POOL)\<close> with \<open>HUFT_POOL = 0x4000\<close>.\<close>
+text \<open>Entries \<open>huft_pool[0..HUFT_POOL)\<close> with \<open>HUFT_POOL = 0x40000\<close>.\<close>
 
 definition pool_of :: "lifted_globals \<Rightarrow> nat \<Rightarrow> ent option" where
-  "pool_of s j = (if j < 0x4000 \<and> IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p int j)
+  "pool_of s j = (if j < 0x40000 \<and> IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p int j)
      then Some (ent_of (heap_huft_C s (huft_pool_'' s +\<^sub>p int j))) else None)"
 
 lemma pool_of_erase:
@@ -32,9 +32,22 @@ proof -
     by (simp add: pool_of_def fun_eq_iff)
 qed
 
+lemma pool_of_oerase:
+  assumes "dec_erase (oerase t) = dec_erase (oerase s)"
+  shows "pool_of t = pool_of s"
+proof -
+  have "heap_huft_C t = heap_huft_C s" "huft_pool_'' t = huft_pool_'' s"
+    "\<And>p. IS_VALID(huft_C) t p = IS_VALID(huft_C) s p"
+    using arg_cong[OF assms, of heap_huft_C] arg_cong[OF assms, of huft_pool_'']
+      arg_cong[OF assms, of "\<lambda>x. IS_VALID(huft_C) x p" for p]
+    by (simp_all add: dec_erase_def oerase_def)
+  then show ?thesis
+    by (simp add: pool_of_def fun_eq_iff)
+qed
+
 lemma pool_ofD:
   assumes "pool_of s j = Some (e, b, n, t)"
-  shows "j < 0x4000" "IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p int j)"
+  shows "j < 0x40000" "IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p int j)"
     "unat (e_C (heap_huft_C s (huft_pool_'' s +\<^sub>p int j))) = e"
     "unat (b_C (heap_huft_C s (huft_pool_'' s +\<^sub>p int j))) = b"
     "unat (n_C (heap_huft_C s (huft_pool_'' s +\<^sub>p int j))) = n"
@@ -80,7 +93,7 @@ lemma lookup_idx:
 proof -
   have r: "unat (u32_of_ulg (bb_'' u) AND UCAST(16 \<rightarrow> 32) (mask_bits.[L])) = sbits (pbit cs) j L"
     by (rule read_bits[OF assms(1-3)])
-  have lt: "tb + sbits (pbit cs) j L < 0x4000"
+  have lt: "tb + sbits (pbit cs) j L < 0x40000"
     using assms(4) by (cases x) (auto dest: pool_ofD(1))
   have u: "unat (t0 + (u32_of_ulg (bb_'' u) AND UCAST(16 \<rightarrow> 32) (mask_bits.[L]))) = tb + sbits (pbit cs) j L"
     using lt r assms(5) by (simp add: unat_add_lem[THEN iffD1])
@@ -163,7 +176,7 @@ proof -
   have L: "tw + (u32_of_ulg (bb_'' uc) AND UCAST(16 \<rightarrow> 32) (mask_bits.[e - 16])) = of_nat I1"
     "uint (tw + (u32_of_ulg (bb_'' uc) AND UCAST(16 \<rightarrow> 32) (mask_bits.[e - 16]))) = int I1"
     using lookup_idx[OF stc bkc le pc[unfolded I1_def] tt] by (simp_all add: I1_def)
-  have lt: "I1 < 0x4000"
+  have lt: "I1 < 0x40000"
     using pool_ofD(1)[OF pc] .
   show ?thesis
   proof (rule that[OF f L(1) _ _ pc _ b1])

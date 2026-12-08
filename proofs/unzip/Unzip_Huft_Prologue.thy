@@ -1166,8 +1166,8 @@ definition zframe :: "lifted_globals \<Rightarrow> lifted_globals" where
 
 lemma hb_zero_correct:
   fixes s :: lifted_globals
-  assumes us: "unat (huft_used_'' s) = used" "used \<le> 0x3FFF" and pv: "pool_valid s"
-  shows "hb_zero \<bullet> s \<lbrace>\<lambda>r t. (r = Result 3 \<and> t = s \<and> 0x3FFF < used + 3) \<or> (r = Result 0 \<and> used + 3 \<le> 0x3FFF \<and>
+  assumes us: "unat (huft_used_'' s) = used" "used \<le> 0x3FFFF" and pv: "pool_valid s"
+  shows "hb_zero \<bullet> s \<lbrace>\<lambda>r t. (r = Result 3 \<and> t = s \<and> 0x3FFFF < used + 3) \<or> (r = Result 0 \<and> used + 3 \<le> 0x3FFFF \<and>
     huft_m_'' t = 1 \<and> unat (huft_used_'' t) = used + 3 \<and> unat (huft_t_'' t) = used + 2 \<and>
     (\<forall>j < 2. \<exists>nn tt. pool_of t (used + 2 + j) = Some (99, 1, nn, tt)) \<and>
     (\<forall>x. x \<le> used \<longrightarrow> pool_of t x = pool_of s x) \<and> pool_valid t \<and> zframe t = zframe s)\<rbrace>"
@@ -1175,7 +1175,7 @@ proof -
   have hu: "huft_used_'' s = of_nat used"
     using us(1) by (metis word_unat.Rep_inverse)
   have uk: "uint (of_nat k + huft_used_'' s) = int (used + k)" "unat (of_nat k + huft_used_'' s) = used + k"
-    if "used + k \<le> 0x3FFF" for k
+    if "used + k \<le> 0x3FFFF" for k
   proof -
     have "(of_nat k + huft_used_'' s) = (of_nat (used + k) :: 32 word)"
       unfolding hu by simp
@@ -1186,24 +1186,24 @@ proof -
     then show "uint (of_nat k + huft_used_'' s) = int (used + k)"
       by (metis uint_nat)
   qed
-  have pne: "huft_pool_'' s +\<^sub>p int a \<noteq> huft_pool_'' s +\<^sub>p int b" if "a \<noteq> b" "a < 0x4000" "b < 0x4000" for a b
+  have pne: "huft_pool_'' s +\<^sub>p int a \<noteq> huft_pool_'' s +\<^sub>p int b" if "a \<noteq> b" "a < 0x40000" "b < 0x40000" for a b
     using ptr_add_inj_huft that by blast
-  have nf: "used + 3 \<le> 0x3FFF" if "\<not> 0x3FFF - huft_used_'' s < 3"
+  have nf: "used + 3 \<le> 0x3FFFF" if "\<not> 0x3FFFF - huft_used_'' s < 3"
   proof -
-    have "unat (0x3FFF - huft_used_'' s) = 0x3FFF - used"
+    have "unat (0x3FFFF - huft_used_'' s) = 0x3FFFF - used"
       using us by (simp add: hu unat_sub word_le_nat_alt unat_of_nat_eq)
     then show ?thesis
       using that by (simp add: word_less_nat_alt)
   qed
-  have nf': "0x3FFF < used + 3" if "0x3FFF - huft_used_'' s < 3"
+  have nf': "0x3FFFF < used + 3" if "0x3FFFF - huft_used_'' s < 3"
   proof (rule ccontr)
-    assume "\<not> 0x3FFF < used + 3"
-    then have "unat (0x3FFF - huft_used_'' s) = 0x3FFF - used"
+    assume "\<not> 0x3FFFF < used + 3"
+    then have "unat (0x3FFFF - huft_used_'' s) = 0x3FFFF - used"
       using us by (simp add: hu unat_sub word_le_nat_alt unat_of_nat_eq)
     then show False
-      using that \<open>\<not> 0x3FFF < used + 3\<close> by (simp add: word_less_nat_alt)
+      using that \<open>\<not> 0x3FFFF < used + 3\<close> by (simp add: word_less_nat_alt)
   qed
-  have pvv: "IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p int x)" if "x < 0x4000" for x
+  have pvv: "IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p int x)" if "x < 0x40000" for x
     using pv that unfolding pool_valid_def by blast
   show ?thesis
     unfolding hb_zero_def huft_alloc'_def
@@ -1323,10 +1323,10 @@ lemma hb_main_correct:
     and sy: "\<forall>k. unat (hb_s_'' s) + k < unat n \<longrightarrow>
       IS_VALID(16 word) s (hb_e_'' s +\<^sub>p int k) \<and> IS_VALID(16 word) s (hb_d_'' s +\<^sub>p int k)"
     and ht0: "hb_t_'' s = 0"
-    and us: "unat (huft_used_'' s) = used" "used \<le> 0x3FFF" and pv: "pool_valid s"
+    and us: "unat (huft_used_'' s) = used" "used \<le> 0x3FFFF" and pv: "pool_valid s"
   defines "y \<equiv> 2 ^ G - kraft G ls"
   defines "ks \<equiv> hks ls G y" and "N \<equiv> length (syms ls G)"
-  assumes bud: "used + tb (length ks) G L \<le> 0x3FFF"
+  assumes bud: "used + tb (length ks) G L \<le> 0x3FFFF"
   shows "hb_main b n (of_nat j0) (of_nat G) \<bullet> s \<lbrace>\<lambda>r t.
     ((r = Result 0 \<or> r = Result 1) \<and> (r = Result 1 \<longleftrightarrow> y \<noteq> 0 \<and> G \<noteq> 1) \<and> hbe t = hbe s \<and>
      huft_m_'' t = huft_m_'' s \<and>
@@ -1656,7 +1656,7 @@ lemma hb_rest_correct:
     and m: "huft_m_'' s = of_nat m0" "1 \<le> m0" "m0 \<le> 9"
     and sy: "\<forall>k. unat sa + k < unat n \<longrightarrow> IS_VALID(16 word) s (e +\<^sub>p int k) \<and> IS_VALID(16 word) s (d +\<^sub>p int k)"
     and hs: "hb_s_'' s = sa" "hb_d_'' s = d" "hb_e_'' s = e" "hb_t_'' s = 0"
-    and us: "unat (huft_used_'' s) = used" "used \<le> 0x3FFF" and pv: "pool_valid s"
+    and us: "unat (huft_used_'' s) = used" "used \<le> 0x3FFFF" and pv: "pool_valid s"
   defines "G \<equiv> fold max ls 0"
   defines "j0 \<equiv> LEAST k. 1 \<le> k \<and> count_list ls k \<noteq> 0"
   defines "L \<equiv> min (max m0 j0) G"
@@ -1664,7 +1664,7 @@ lemma hb_rest_correct:
   defines "ks \<equiv> hks ls G y" and "N \<equiv> length (syms ls G)"
   assumes kr: "kraft G ls \<le> 2 ^ G"
     and few: "(kraft G ls = 2 ^ G \<and> N < 2 ^ Suc L) \<or> G \<le> 2 * L"
-    and bud3: "used + 3 \<le> 0x3FFF" and bud: "used + tb (length ks) G L \<le> 0x3FFF"
+    and bud3: "used + 3 \<le> 0x3FFFF" and bud: "used + tb (length ks) G L \<le> 0x3FFFF"
   shows "do { hb_count b n; condition (\<lambda>s. hb_c_'' s.[0] = n) hb_zero (do { (j, i) \<leftarrow> hb_lens; hb_main b n j i }) } \<bullet> s \<lbrace>\<lambda>r t.
     (G = 0 \<and> r = Result 0 \<and> huft_m_'' t = 1 \<and> unat (huft_used_'' t) = used + 3 \<and> unat (huft_t_'' t) = used + 2 \<and>
        (\<forall>j < 2. \<exists>nn tt. pool_of t (used + 2 + j) = Some (99, 1, nn, tt)) \<and> pool_valid t \<and>
@@ -1881,7 +1881,7 @@ theorem huft_build'_correct:
     and l15: "\<forall>x \<in> set ls. x \<le> 15"
     and m: "huft_m_'' s = of_nat m0" "1 \<le> m0" "m0 \<le> 9"
     and sy: "\<forall>k. unat sa + k < unat n \<longrightarrow> IS_VALID(16 word) s (e +\<^sub>p int k) \<and> IS_VALID(16 word) s (d +\<^sub>p int k)"
-    and us: "unat (huft_used_'' s) = used" "used \<le> 0x3FFF" and pv: "pool_valid s"
+    and us: "unat (huft_used_'' s) = used" "used \<le> 0x3FFFF" and pv: "pool_valid s"
   defines "G \<equiv> fold max ls 0"
   defines "j0 \<equiv> LEAST k. 1 \<le> k \<and> count_list ls k \<noteq> 0"
   defines "L \<equiv> min (max m0 j0) G"
@@ -1889,7 +1889,7 @@ theorem huft_build'_correct:
   defines "ks \<equiv> hks ls G y" and "N \<equiv> length (syms ls G)"
   assumes kr: "kraft G ls \<le> 2 ^ G"
     and few: "(kraft G ls = 2 ^ G \<and> N < 2 ^ Suc L) \<or> G \<le> 2 * L"
-    and bud3: "used + 3 \<le> 0x3FFF" and bud: "used + tb (length ks) G L \<le> 0x3FFF"
+    and bud3: "used + 3 \<le> 0x3FFFF" and bud: "used + tb (length ks) G L \<le> 0x3FFFF"
   shows "huft_build' b n sa d e \<bullet> s \<lbrace>\<lambda>r t.
     (G = 0 \<and> r = Result 0 \<and> huft_m_'' t = 1 \<and> unat (huft_used_'' t) = used + 3 \<and> unat (huft_t_'' t) = used + 2 \<and>
        (\<forall>j < 2. \<exists>nn tt. pool_of t (used + 2 + j) = Some (99, 1, nn, tt)) \<and> pool_valid t \<and>

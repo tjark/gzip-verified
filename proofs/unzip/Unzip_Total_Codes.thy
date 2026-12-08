@@ -7,6 +7,244 @@ section \<open>\<open>inflate_codes\<close> on any input\<close>
 context gzip_all_global_addresses
 begin
 
+subsection \<open>Once the input is read past its end, it stays so\<close>
+
+text \<open>
+  \<open>eofp f\<close>: \<open>f\<close> never resets \<open>src_eof\<close> (partial correctness). Used for the decoder after reading
+  past the end of the input (T6), where the output may be described by a different list.
+\<close>
+
+definition eofp :: "('e::default, 'a, lifted_globals) spec_monad \<Rightarrow> bool" where
+  "eofp f \<longleftrightarrow> (\<forall>s. src_eof_'' s \<noteq> 0 \<longrightarrow> f \<bullet> s ?\<lbrace>\<lambda>r t. src_eof_'' t \<noteq> 0\<rbrace>)"
+
+lemma eofpI: "(\<And>s. src_eof_'' s \<noteq> 0 \<Longrightarrow> f \<bullet> s ?\<lbrace>\<lambda>r t. src_eof_'' t \<noteq> 0\<rbrace>) \<Longrightarrow> eofp f"
+  by (simp add: eofp_def)
+
+lemma eofpD: "eofp f \<Longrightarrow> src_eof_'' s \<noteq> 0 \<Longrightarrow> f \<bullet> s ?\<lbrace>\<lambda>r t. src_eof_'' t \<noteq> 0\<rbrace>"
+  by (simp add: eofp_def)
+
+lemma eofp_of_total: "(\<And>s. src_eof_'' s \<noteq> 0 \<Longrightarrow> f \<bullet> s \<lbrace>\<lambda>r t. src_eof_'' t \<noteq> 0\<rbrace>) \<Longrightarrow> eofp f"
+  by (rule eofpI, rule runs_to_partial_of_runs_to)
+
+lemma eofp_return: "eofp (return x)"
+  by (rule eofp_of_total) runs_to_vcg
+
+lemma eofp_gets: "eofp (gets g)"
+  by (rule eofp_of_total) runs_to_vcg
+
+lemma eofp_throw: "eofp (throw e)"
+  by (rule eofp_of_total) runs_to_vcg
+
+lemma eofp_modify: "(\<And>s. src_eof_'' s \<noteq> 0 \<Longrightarrow> src_eof_'' (h s) \<noteq> 0) \<Longrightarrow> eofp (modify h)"
+  by (rule eofp_of_total) runs_to_vcg
+
+lemma eofp_unknown: "eofp unknown"
+  by (rule eofp_of_total) runs_to_vcg
+
+lemma eofp_gets_the: "eofp (gets_the g)"
+  by (rule eofpI, rule runs_to_partial_gets_the) simp
+
+lemma eofp_guard: "eofp (guard g)"
+  by (rule eofpI, rule runs_to_partial_weaken[OF runs_to_partial_guard]) simp
+
+lemma eofp_bind:
+  assumes "eofp f" "\<And>x. eofp (g x)"
+  shows "eofp (f >>= g)"
+proof (rule eofpI)
+  fix s :: lifted_globals
+  assume s: "src_eof_'' s \<noteq> 0"
+  show "(f >>= g) \<bullet> s ?\<lbrace>\<lambda>r t. src_eof_'' t \<noteq> 0\<rbrace>"
+    apply (rule runs_to_partial_bind)
+    apply (rule runs_to_partial_weaken[OF eofpD[OF assms(1) s]])
+    using eofpD[OF assms(2)] by auto
+qed
+
+lemma eofp_condition: "eofp f \<Longrightarrow> eofp g \<Longrightarrow> eofp (condition c f g)"
+  by (rule eofpI, rule runs_to_partial_condition) (simp_all add: eofpD)
+
+lemma eofp_if: "eofp f \<Longrightarrow> eofp g \<Longrightarrow> eofp (if P then f else g)"
+  by simp
+
+lemma eofp_case_prod: "(\<And>x y. eofp (f x y)) \<Longrightarrow> eofp (case p of (x, y) \<Rightarrow> f x y)"
+  by (cases p) simp
+
+lemma eofp_whileLoop:
+  assumes "\<And>a. eofp (B a)"
+  shows "eofp (whileLoop C B a)"
+  by (rule eofpI, rule runs_to_partial_whileLoop[where I = "\<lambda>r t. src_eof_'' t \<noteq> 0"])
+    (simp_all add: eofpD[OF assms])
+
+lemma eofp_liftE: "eofp f \<Longrightarrow> eofp (liftE f)"
+  by (rule eofpI, rule runs_to_partial_liftE', rule runs_to_partial_weaken[OF eofpD]) simp_all
+
+lemma eofp_try: "eofp f \<Longrightarrow> eofp (try f)"
+  by (rule eofpI, rule runs_to_partial_try, rule runs_to_partial_weaken[OF eofpD]) simp_all
+
+lemma eofp_finally: "eofp f \<Longrightarrow> eofp (finally f)"
+  by (rule eofpI, rule runs_to_partial_finally', rule runs_to_partial_weaken[OF eofpD]) simp_all
+
+lemma eofp_when: "eofp f \<Longrightarrow> eofp (when P f)"
+  by (cases P) (simp_all add: eofp_return)
+
+lemma eofp_unless: "eofp f \<Longrightarrow> eofp (unless P f)"
+  by (cases P) (simp_all add: eofp_return)
+
+lemmas eofp_intros = eofp_bind eofp_return eofp_gets eofp_unknown eofp_gets_the eofp_throw eofp_modify eofp_guard eofp_condition eofp_if
+  eofp_case_prod eofp_whileLoop eofp_liftE eofp_try eofp_finally eofp_when eofp_unless
+
+lemma eofp_mono:
+  assumes e: "eofp f" and t: "f \<bullet> s \<lbrace>P\<rbrace>"
+  shows "f \<bullet> s \<lbrace>\<lambda>r t. P r t \<and> (src_eof_'' s \<noteq> 0 \<longrightarrow> src_eof_'' t \<noteq> 0)\<rbrace>"
+proof (cases "src_eof_'' s = 0")
+  case True
+  show ?thesis
+    by (rule runs_to_weaken[OF t]) (simp add: True)
+next
+  case False
+  have "f \<bullet> s ?\<lbrace>\<lambda>r t'. P r t' \<and> src_eof_'' t' \<noteq> 0\<rbrace>"
+    by (rule runs_to_partial_conj[OF runs_to_partial_of_runs_to[OF t] eofpD[OF e False]])
+  then have "f \<bullet> s \<lbrace>\<lambda>r t'. P r t' \<and> src_eof_'' t' \<noteq> 0\<rbrace>"
+    by (rule runs_to_of_runs_to_partial_runs_to'[OF t])
+  then show ?thesis
+    by (rule runs_to_weaken) simp
+qed
+
+lemma eofp_updcrc: "eofp (updcrc' p n)"
+  unfolding updcrc'_def by (intro eofp_intros) simp_all
+
+lemma eofp_write_dst: "eofp (write_dst' c)"
+  unfolding write_dst'_def by (intro eofp_intros) simp_all
+
+lemma eofp_flush_window: "eofp flush_window'"
+  unfolding flush_window'_def by (intro eofp_intros eofp_updcrc eofp_write_dst) simp_all
+
+lemma eofp_fill_inbuf: "eofp (fill_inbuf' e)"
+  unfolding fill_inbuf'_def by (intro eofp_intros eofp_flush_window) simp_all
+
+lemma eofp_huft_alloc: "eofp (huft_alloc' n)"
+  unfolding huft_alloc'_def by (intro eofp_intros) simp_all
+
+lemma eofp_huft_sort: "eofp (huft_sort' b n x)"
+  unfolding huft_sort'_def by (intro eofp_intros) simp_all
+
+lemma eofp_huft_entry: "eofp huft_entry'"
+  unfolding huft_entry'_def by (intro eofp_intros eofp_huft_alloc) simp_all
+
+lemma eofp_huft_tables: "eofp (huft_tables' y)"
+  unfolding huft_tables'_def by (intro eofp_intros eofp_huft_alloc eofp_huft_entry) simp_all
+
+lemma eofp_huft_build: "eofp (huft_build' b n s0 d e)"
+  unfolding huft_build'_def
+  by (intro eofp_intros eofp_huft_alloc eofp_huft_sort eofp_huft_tables eofp_huft_entry) simp_all
+
+lemma eofp_inflate_codes: "eofp (inflate_codes' tl0 td0 bl0 bd0)"
+  unfolding inflate_codes'_def by (intro eofp_intros eofp_fill_inbuf eofp_flush_window) simp_all
+
+lemma eofp_inflate_stored: "eofp inflate_stored'"
+  unfolding inflate_stored'_def by (intro eofp_intros eofp_fill_inbuf eofp_flush_window) simp_all
+
+lemma eofp_inflate_fixed: "eofp inflate_fixed'"
+  unfolding inflate_fixed'_def by (intro eofp_intros eofp_huft_build eofp_inflate_codes) simp_all
+
+lemma eofp_inflate_dynamic: "eofp inflate_dynamic'"
+  unfolding inflate_dynamic'_def
+  by (intro eofp_intros eofp_fill_inbuf eofp_flush_window eofp_huft_build eofp_inflate_codes) simp_all
+
+lemma eofp_dyn_tail: "eofp (dyn_tail nl nd)"
+  unfolding dyn_tail_def by (intro eofp_intros eofp_huft_build eofp_inflate_codes) simp_all
+
+lemma eofp_blk_dispatch: "eofp (blk_dispatch ty)"
+  unfolding blk_dispatch_def by (intro eofp_intros eofp_inflate_stored eofp_inflate_fixed eofp_inflate_dynamic)
+
+subsection \<open>Choosing the output list after reading past the end\<close>
+
+text \<open>
+  After the input is read past its end, \<open>fill_inbuf\<close> has flushed the window and \<open>outcnt\<close> is 0,
+  while the decoder's window position \<open>w\<close> is unchanged (T6). As nothing is written to \<open>dst\<close>
+  any more, the output can be described by a list that matches the window at position 0.
+\<close>
+
+lemma out_ok_rechoose:
+  assumes o: "out_ok obs os (t\<lparr>outcnt_'' := w\<rparr>)" and e: "src_eof_'' t \<noteq> 0" and c: "outcnt_'' t = 0"
+  shows "\<exists>osr. out_ok obs osr t \<and> length osr \<le> length os"
+proof -
+  have W: "unat w < 32768" and cap: "length obs + length os \<le> unat (dst_cap_'' t)"
+    and f1: "fresh_'' t \<noteq> 0 \<longrightarrow> length os = unat w" and f0: "fresh_'' t = 0 \<longrightarrow> 32768 + unat w \<le> length os"
+    using o by (simp_all add: out_ok_def out_raw_def)
+  show ?thesis
+  proof (cases "fresh_'' t = 0")
+    case False
+    have "out_ok obs [] t"
+      using cap c e False by (simp add: out_ok_def out_raw_def out_hist_def)
+    then show ?thesis
+      by (intro exI[of _ "[]"]) simp
+  next
+    case True
+    define osr where "osr = map (\<lambda>j. heap_w8 t (window_'' t +\<^sub>p int j)) [0..<32768]"
+    have l: "length osr = 32768"
+      by (simp add: osr_def)
+    have le: "length osr \<le> length os"
+      using f0 True l by simp
+    have h: "out_hist osr t"
+      unfolding out_hist_def
+    proof (intro allI impI)
+      fix k
+      assume "k < min 32768 (length osr)"
+      then have k: "k < 32768"
+        by (simp add: l)
+      have "(unat (outcnt_'' t) + 32767 - k) mod 32768 = 32768 - Suc k"
+        using k c by simp
+      moreover have "[0..<32768] ! (32767 - k) = 32767 - k"
+        using k by simp
+      moreover have "int (32767 - k) = 32767 - int k"
+        using k by simp
+      ultimately show "heap_w8 t (window_'' t +\<^sub>p int ((unat (outcnt_'' t) + 32767 - k) mod 32768)) =
+          osr ! (length osr - Suc k)"
+        using k by (simp add: osr_def l)
+    qed
+    have "out_ok obs osr t"
+      using cap le h c e True l by (simp add: out_ok_def out_raw_def)
+    then show ?thesis
+      using le by blast
+  qed
+qed
+
+lemma dec_ok_outcnt [simp]: "dec_ok cs i (t\<lparr>outcnt_'' := c\<rparr>) = dec_ok cs i t"
+  by (simp add: dec_ok_def src_ok_def bytes_at_def valid_buf_def fill_end_def inb_ok_def inb_hist_def eof_ok_def
+    la_def buf_ok_def)
+
+lemma statel_writeback_eof:
+  assumes st: "dec_statel cs obs i os b k w s" and c: "outcnt_'' s = w \<or> src_eof_'' s \<noteq> 0 \<and> outcnt_'' s = 0"
+  shows "\<exists>osr. dec_state cs obs i osr (s\<lparr>bb_'' := b, bk_'' := k\<rparr>) \<and> length osr \<le> length os \<and>
+    (src_eof_'' s = 0 \<longrightarrow> osr = os)"
+proof (cases "outcnt_'' s = w")
+  case True
+  have "s\<lparr>outcnt_'' := w, bb_'' := b, bk_'' := k\<rparr> = s\<lparr>bb_'' := b, bk_'' := k\<rparr>"
+    using True by (cases s) simp
+  then show ?thesis
+    using statel_writeback[OF st] by (intro exI[of _ os]) simp
+next
+  case False
+  then have e: "src_eof_'' s \<noteq> 0" and c0: "outcnt_'' s = 0"
+    using c by simp_all
+  have WB: "dec_state cs obs i os (s\<lparr>outcnt_'' := w, bb_'' := b, bk_'' := k\<rparr>)"
+    by (rule statel_writeback[OF st])
+  have o: "out_ok obs os (s\<lparr>outcnt_'' := w\<rparr>)" and m: "mem_ok s"
+    using st by (simp_all add: dec_statel_def)
+  obtain osr where r: "out_ok obs osr s" "length osr \<le> length os"
+    using out_ok_rechoose[OF o e c0] by blast
+  have r': "out_ok obs osr (s\<lparr>bb_'' := b, bk_'' := k\<rparr>)"
+    using r(1) by (simp add: out_ok_def out_raw_def out_hist_def Let_def)
+  have m': "mem_ok (s\<lparr>bb_'' := b, bk_'' := k\<rparr>)"
+    using m by (simp add: mem_ok_def valid_buf_def)
+  have eq: "s\<lparr>outcnt_'' := w, bb_'' := b, bk_'' := k\<rparr> = (s\<lparr>bb_'' := b, bk_'' := k\<rparr>)\<lparr>outcnt_'' := w\<rparr>"
+    by (cases s) simp
+  have d: "dec_ok cs i (s\<lparr>bb_'' := b, bk_'' := k\<rparr>)"
+    using WB unfolding eq dec_state_def dec_ok_outcnt by simp
+  show ?thesis
+    using r' r(2) m' d e by (intro exI[of _ osr]) (simp add: dec_state_def)
+qed
+
 subsection \<open>From a table leaf to the specification\<close>
 
 lemma prefix_by_nth':
@@ -1182,7 +1420,7 @@ section \<open>Fixed blocks on any input\<close>
 lemma fixed_lit_buildT:
   fixes y :: lifted_globals
   assumes ll: "\<forall>k < 288. aview (ll_'' y) k = fixed_lit_lens ! k" and hm: "huft_m_'' y = 7"
-    and us: "unat (huft_used_'' y) = u" "u + 849 \<le> 0x3FFF" and pv: "pool_valid y"
+    and us: "unat (huft_used_'' y) = u" "u + 849 \<le> 0x3FFFF" and pv: "pool_valid y"
     and st: "dec_state cs obs i os y" and dc: "dst_cap_'' y = dcap" and bl: "ble y = B" and ct: "ctabs_ok y"
   shows "huft_build' 0 0x120 0x101 LBp LEp \<bullet> y \<lbrace>\<lambda>r t. (r = Result 0 \<and>
     dec_state cs obs i os t \<and> dst_cap_'' t = dcap \<and> ble t = B \<and> huft_m_'' t = 7 \<and>
@@ -1211,7 +1449,7 @@ proof -
     then show "IS_VALID(16 word) y (LEp +\<^sub>p int k) \<and> IS_VALID(16 word) y (LBp +\<^sub>p int k)"
       using k tab16_at(2) by simp
   qed
-  have us': "unat (huft_used_'' y) = u" "u \<le> 0x3FFF"
+  have us': "unat (huft_used_'' y) = u" "u \<le> 0x3FFFF"
     using us by simp_all
   note hb = huft_build_tabT[OF ls n F(5) m sy us' pv]
   have fr: "dec_state cs obs i os t \<and> dst_cap_'' t = dcap \<and> ble t = B" if "hbe t = hbe y" for t
@@ -1257,7 +1495,7 @@ qed
 lemma fixed_dist_buildT:
   fixes y :: lifted_globals
   assumes ll: "\<forall>k < 30. aview (ll_'' y) k = 5" and hm: "huft_m_'' y = 5"
-    and us: "unat (huft_used_'' y) = u" "u + 33 \<le> 0x3FFF" and pv: "pool_valid y"
+    and us: "unat (huft_used_'' y) = u" "u + 33 \<le> 0x3FFFF" and pv: "pool_valid y"
     and st: "dec_state cs obs i os y" and dc: "dst_cap_'' y = dcap" and pf: "\<forall>x \<le> u. pool_of y x = pl x"
     and bl: "ble y = B" and ct: "ctabs_ok y"
   shows "huft_build' 0 0x1E 0 DBp DEp \<bullet> y \<lbrace>\<lambda>r t. (r = Result 1 \<and>
@@ -1287,7 +1525,7 @@ proof -
     then show "IS_VALID(16 word) y (DEp +\<^sub>p int k) \<and> IS_VALID(16 word) y (DBp +\<^sub>p int k)"
       using k tab16_at(2) by simp
   qed
-  have us': "unat (huft_used_'' y) = u" "u \<le> 0x3FFF"
+  have us': "unat (huft_used_'' y) = u" "u \<le> 0x3FFFF"
     using us by simp_all
   note hb = huft_build_tabT[OF ls n F(5) m sy us' pv]
   have fr: "dec_state cs obs i os t \<and> dst_cap_'' t = dcap \<and> ble t = B" if "hbe t = hbe y" for t

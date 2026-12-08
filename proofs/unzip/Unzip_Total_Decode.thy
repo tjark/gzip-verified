@@ -43,7 +43,7 @@ proof -
     and e16: "16 < e1" and nd: "e1 = 99 \<or> (e1 \<le> 32 \<and> walk99 f0 P t2 (e1 - 16) (pbit cs) (j + b1))"
     by (rule walk99_SucE[OF wk]) blast
   define I where "I = ta + sbits (pbit cs) j L"
-  have lt: "I < 0x4000"
+  have lt: "I < 0x40000"
     using pool_ofD(1)[of u I] p1 pu by (simp add: I_def)
   have r: "unat (u32_of_ulg b AND UCAST(16 \<rightarrow> 32) (mask_bits.[L])) = sbits (pbit cs) j L"
     by (rule read_bitsl[OF ok Lk L])
@@ -140,14 +140,14 @@ proof -
         using pool_of_doe[OF de2] pu by simp
       have pu20: "pool_of u2 (unat t) = Some (unat e, bb, n, t1)"
         using ps pu2 by simp
-      have ht2: "unat (UCAST(16 \<rightarrow> 32) (t_C (hp u2 t))) = t1"
+      have ht2: "unat ((t_C (hp u2 t))) = t1"
         unfolding uint_nat[of t] unat_ucast16 by (rule pool_ofD(6)[OF pu20])
       have ok2: "dec_oklr cs (j + bb) b2 k2 u2"
         using st2 by (simp add: dec_statelr_def)
       have Lk: "unat e - 16 \<le> unat k2"
         using ek eu by (simp add: word_le_nat_alt)
       obtain f0 I e1 b1 n1 t2 where f: "fu = Suc f0"
-        and I: "UCAST(16 \<rightarrow> 32) (t_C (hp u2 t)) + (u32_of_ulg b2 AND UCAST(16 \<rightarrow> 32) (mask_bits.[unat e - 16])) = of_nat I"
+        and I: "(t_C (hp u2 t)) + (u32_of_ulg b2 AND UCAST(16 \<rightarrow> 32) (mask_bits.[unat e - 16])) = of_nat I"
         and Iu: "uint (of_nat I :: 32 word) = int I" and In: "unat (of_nat I :: 32 word) = I"
         and pI: "pool_of s I = Some (e1, b1, n1, t2)" and b1: "b1 \<le> unat e - 16" and b18: "unat e - 16 \<le> b1 + 8"
         and e1: "16 < e1" and nd1: "e1 = 99 \<or> (e1 \<le> 32 \<and> walk99 f0 (pool_of s) t2 (e1 - 16) (pbit cs) (j + bb + b1))"

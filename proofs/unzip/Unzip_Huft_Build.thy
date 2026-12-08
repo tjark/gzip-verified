@@ -99,7 +99,7 @@ definition bcore :: "nat list \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> 
      huft_tables.paths_ok ks G L TBL m \<and> huft_tables.inhabited ks G TBL \<and> huft_tables.disjoint TBL \<and>
      huft_tables.bounded L TBL \<and> huft_tables.region TBL used \<and> huft_tables.path_ok ks G L pth TBL m \<and>
      huft_tables.closed_ok ks G pth TBL m \<and>
-     unat (huft_used_'' y) = used \<and> used \<le> 0x3FFF \<and> pool_valid y \<and>
+     unat (huft_used_'' y) = used \<and> used \<le> 0x3FFFF \<and> pool_valid y \<and>
      hb_h_'' y = of_nat (length pth - 1) \<and> hb_w_'' y = of_nat ((length pth - 1) * L) \<and>
      (m < length ks \<longrightarrow> hb_i_'' y = of_nat (rv (ks ! m) (code_seq.cv ks G m))) \<and>
      (\<forall>h < length pth. hb_x_'' y.[h] = of_nat (rv (h * L) (tq (pth ! h))) \<and> hb_u_'' y.[h] = of_nat (tu (pth ! h))) \<and>
@@ -126,7 +126,7 @@ text \<open>Before the first code: no table yet.\<close>
 
 definition brel0 :: "lifted_globals \<Rightarrow> lifted_globals \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool" where
   "brel0 s0 y L used \<longleftrightarrow> hb_h_'' y = - 1 \<and> hb_w_'' y = - of_nat L \<and> hb_i_'' y = 0 \<and> hb_p_'' y = 0 \<and>
-     hb_x_'' y.[0] = 0 \<and> unat (huft_used_'' y) = used \<and> used \<le> 0x3FFF \<and> pool_valid y \<and> bframe y = bframe s0 \<and>
+     hb_x_'' y.[0] = 0 \<and> unat (huft_used_'' y) = used \<and> used \<le> 0x3FFFF \<and> pool_valid y \<and> bframe y = bframe s0 \<and>
      pfr s0 y {} used \<and> hb_t_'' y = 0"
 
 text \<open>Assumptions on the fixed fields.\<close>
@@ -142,7 +142,7 @@ definition bsetup :: "nat list \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow>
      (\<forall>m. V m = hval (s0\<lparr>hb_p_'' := of_nat (min m N)\<rparr>)) \<and>
      ((code_seq.complete ks G \<and> length ks < 2 ^ Suc L) \<or> G \<le> 2 * L) \<and>
      0 < length ks \<and> ks ! 0 \<le> L \<and> L \<le> ks ! 0 + 8 \<and> L \<le> G \<and> (\<exists>m < length ks. ks ! m = G) \<and>
-     code_seq.complete ks G \<and> unat (huft_used_'' s0) + tb (length ks) G L \<le> 0x3FFF"
+     code_seq.complete ks G \<and> unat (huft_used_'' s0) + tb (length ks) G L \<le> 0x3FFFF"
 
 subsection \<open>\<open>huft_entry\<close>\<close>
 
@@ -151,7 +151,7 @@ lemma huft_entry'_correct:
   assumes kw: "hb_k_'' s = of_nat k" "hb_w_'' s = of_nat w" "hb_h_'' s = of_nat H" "hb_l_'' s = of_nat L"
       "w = H * L" "1 \<le> L" "w < k" "k \<le> 16" "H \<le> 16"
     and z: "unat (hb_z_'' s) = 2 ^ zb" "k \<le> w + zb" "zb \<le> 16"
-    and q: "unat (hb_q_'' s) = q" "q + 2 ^ zb \<le> 0x4000"
+    and q: "unat (hb_q_'' s) = q" "q + 2 ^ zb \<le> 0x40000"
     and pv: "pool_valid s"
     and i: "hb_i_'' s = of_nat (rv k c)" "c < 2 ^ k"
     and x0: "hb_x_'' s.[0] = 0"
@@ -162,7 +162,7 @@ lemma huft_entry'_correct:
   defines "p' \<equiv> (if hb_p_'' s < hb_n_'' s then hb_p_'' s + 1 else hb_p_'' s)"
   shows "huft_entry' \<bullet> s \<lbrace>\<lambda>res t. res = Result () \<and>
      (\<exists>e. fst e = fst (hval s) \<and> fst (snd e) = k - w \<and> (hb_p_'' s < hb_n_'' s \<longrightarrow> fst (snd (snd e)) = snd (hval s)) \<and>
-       pool_of t = (\<lambda>x. if x < 0x4000 \<and> (\<exists>j < 2 ^ zb. x = q + j \<and> j mod 2 ^ (k - w) = rv k c div 2 ^ w)
+       pool_of t = (\<lambda>x. if x < 0x40000 \<and> (\<exists>j < 2 ^ zb. x = q + j \<and> j mod 2 ^ (k - w) = rv k c div 2 ^ w)
          then Some e else pool_of s x)) \<and>
      hb_i_'' t = of_nat (incv k c) \<and>
      (\<exists>h'. h' \<le> H \<and> hb_h_'' t = of_nat h' \<and> hb_w_'' t = of_nat (h' * L) \<and> bmatch s (hb_i_'' t) L h' \<and>
@@ -204,14 +204,14 @@ proof -
           by (subst fr) simp
         obtain n' t' where e: "ent_of rr = (fst (hval s), k - w, n', t')" "hb_p_'' s < hb_n_'' s \<longrightarrow> n' = snd (hval s)"
           using pr0 by blast
-        have pl: "pool_of t = (\<lambda>x. if x < 0x4000 \<and> (\<exists>j < 2 ^ zb. x = q + j \<and> j mod 2 ^ (k - w) = rv k c div 2 ^ w)
+        have pl: "pool_of t = (\<lambda>x. if x < 0x40000 \<and> (\<exists>j < 2 ^ zb. x = q + j \<and> j mod 2 ^ (k - w) = rv k c div 2 ^ w)
             then Some (ent_of rr) else pool_of s x)"
           using pr[THEN conjunct2] unfolding pu by (elim conjE)
-        have pl': "pool_of t = (\<lambda>x. if x < 0x4000 \<and> (\<exists>j < 2 ^ zb. x = q + j \<and> j mod 2 ^ (k - w) = rv k c div 2 ^ w)
+        have pl': "pool_of t = (\<lambda>x. if x < 0x40000 \<and> (\<exists>j < 2 ^ zb. x = q + j \<and> j mod 2 ^ (k - w) = rv k c div 2 ^ w)
             then Some (fst (hval s), k - w, n', t') else pool_of s x)"
           using pl unfolding e(1) .
         have EX: "\<exists>e. fst e = fst (hval s) \<and> fst (snd e) = k - w \<and> (hb_p_'' s < hb_n_'' s \<longrightarrow> fst (snd (snd e)) = snd (hval s)) \<and>
-            pool_of t = (\<lambda>x. if x < 0x4000 \<and> (\<exists>j < 2 ^ zb. x = q + j \<and> j mod 2 ^ (k - w) = rv k c div 2 ^ w)
+            pool_of t = (\<lambda>x. if x < 0x40000 \<and> (\<exists>j < 2 ^ zb. x = q + j \<and> j mod 2 ^ (k - w) = rv k c div 2 ^ w)
               then Some e else pool_of s x)"
         proof (rule exI[of _ "ent_of rr"], intro conjI)
           show "fst (ent_of rr) = fst (hval s)" "fst (snd (ent_of rr)) = k - w"
@@ -254,7 +254,7 @@ proof -
   have ok: "hb.tabs_ok (pool_of s) TBL m" and sh: "hb.shape_ok TBL" and pa: "hb.paths_ok TBL m"
     and inh: "hb.inhabited TBL" and dj: "hb.disjoint TBL" and bd: "hb.bounded TBL"
     and rg: "hb.region TBL used" and po: "hb.path_ok pth TBL m" and co: "hb.closed_ok pth TBL m"
-    and us: "unat (huft_used_'' s) = used" "used \<le> 0x3FFF" and pv: "pool_valid s"
+    and us: "unat (huft_used_'' s) = used" "used \<le> 0x3FFFF" and pv: "pool_valid s"
     and hh: "hb_h_'' s = of_nat (length pth - 1)" and hw: "hb_w_'' s = of_nat ((length pth - 1) * L)"
     and hi: "m < hb.hb_c_sum \<longrightarrow> hb_i_'' s = of_nat (rv (hb.hb_k m) (hb.cv m))"
     and hx: "\<forall>h < length pth. hb_x_'' s.[h] = of_nat (rv (h * L) (tq (pth ! h))) \<and> hb_u_'' s.[h] = of_nat (tu (pth ! h))"
@@ -326,7 +326,7 @@ proof -
         using pr by blast+
       obtain e where ev: "fst e = fst (hval s)" "fst (snd e) = hb.hb_k m - H * L"
           "hb_p_'' s < hb_n_'' s \<longrightarrow> fst (snd (snd e)) = snd (hval s)"
-        and pt: "pool_of t = (\<lambda>x. if x < 0x4000 \<and> (\<exists>j < 2 ^ tz ?Lt. x = tu ?Lt + j \<and>
+        and pt: "pool_of t = (\<lambda>x. if x < 0x40000 \<and> (\<exists>j < 2 ^ tz ?Lt. x = tu ?Lt + j \<and>
           j mod 2 ^ (hb.hb_k m - H * L) = rv (hb.hb_k m) (hb.cv m) div 2 ^ (H * L))
         then Some e else pool_of s x)"
         using pr by (elim conjE exE) blast
@@ -344,14 +344,14 @@ proof -
       have pf: "pool_of t = hb.fill (pool_of s) ?Lt m e"
       proof (rule ext)
         fix x
-        have cnd: "(x < 0x4000 \<and> (\<exists>j < 2 ^ tz ?Lt. x = tu ?Lt + j \<and>
+        have cnd: "(x < 0x40000 \<and> (\<exists>j < 2 ^ tz ?Lt. x = tu ?Lt + j \<and>
             j mod 2 ^ (hb.hb_k m - H * L) = rv (hb.hb_k m) (hb.cv m) div 2 ^ (H * L))) \<longleftrightarrow>
           (\<exists>j < 2 ^ tz ?Lt. x = tu ?Lt + j \<and> prefix (hb.cv_bits m) (addr ?Lt j))"
         proof -
           have "(\<exists>j < 2 ^ tz ?Lt. x = tu ?Lt + j \<and> j mod 2 ^ (hb.hb_k m - H * L) = rv (hb.hb_k m) (hb.cv m) div 2 ^ (H * L)) \<longleftrightarrow>
             (\<exists>j < 2 ^ tz ?Lt. x = tu ?Lt + j \<and> prefix (hb.cv_bits m) (addr ?Lt j))"
             using hb.fill_match[OF Lin cov] tdL by simp
-          moreover have "x < 0x4000" if "\<exists>j < 2 ^ tz ?Lt. x = tu ?Lt + j"
+          moreover have "x < 0x40000" if "\<exists>j < 2 ^ tz ?Lt. x = tu ?Lt + j"
             using that rgL us by auto
           ultimately show ?thesis
             by blast
@@ -556,7 +556,7 @@ proof -
   have ok: "hb.tabs_ok (pool_of s) TBL m" and sh: "hb.shape_ok TBL" and pa: "hb.paths_ok TBL m"
     and inh: "hb.inhabited TBL" and dj: "hb.disjoint TBL" and bd: "hb.bounded TBL"
     and rg: "hb.region TBL used" and po: "hb.path_ok pth TBL m" and co: "hb.closed_ok pth TBL m"
-    and us: "unat (huft_used_'' s) = used" "used \<le> 0x3FFF" and pv: "pool_valid s"
+    and us: "unat (huft_used_'' s) = used" "used \<le> 0x3FFFF" and pv: "pool_valid s"
     and hh: "hb_h_'' s = of_nat (length pth - 1)" and hw: "hb_w_'' s = of_nat ((length pth - 1) * L)"
     and hi: "m < hb.hb_c_sum \<longrightarrow> hb_i_'' s = of_nat (rv (hb.hb_k m) (hb.cv m))"
     and hx: "\<forall>h < length pth. hb_x_'' s.[h] = of_nat (rv (h * L) (tq (pth ! h))) \<and> hb_u_'' s.[h] = of_nat (tu (pth ! h))"
@@ -661,7 +661,7 @@ proof -
     then show ?thesis
       using hi'(2) tdL unfolding eqi nat_int by (simp add: algebra_simps)
   qed
-  have cpl: "hb.complete" and bud: "unat (huft_used_'' s0) + tb hb.hb_c_sum G L \<le> 0x3FFF"
+  have cpl: "hb.complete" and bud: "unat (huft_used_'' s0) + tb hb.hb_c_sum G L \<le> 0x3FFFF"
     using su unfolding bsetup_def by blast+
   have pfin: "finite TBL" and psum: "used = unat (huft_used_'' s0) + (\<Sum>T\<in>TBL. (2::nat) ^ tz T + 1)"
     and pdist: "\<forall>T\<in>TBL. \<forall>T'\<in>TBL. td T = td T' \<and> tq T = tq T' \<longrightarrow> T = T'"
@@ -675,7 +675,7 @@ proof -
   define T0n where "T0n = (used + 2, d0, q0, zb0)"
   have NF: "finite (insert T0n TBL) \<and> T0n \<notin> TBL \<and>
       (\<forall>T\<in>insert T0n TBL. \<forall>T'\<in>insert T0n TBL. td T = td T' \<and> tq T = tq T' \<longrightarrow> T = T') \<and>
-      (\<forall>T\<in>insert T0n TBL. td T + tz T \<le> G) \<and> used + 1 + 2 ^ zb0 \<le> 0x3FFF" if dk: "d0 < hb.hb_k m"
+      (\<forall>T\<in>insert T0n TBL. td T + tz T \<le> G) \<and> used + 1 + 2 ^ zb0 \<le> 0x3FFFF" if dk: "d0 < hb.hb_k m"
   proof -
     have deep': "td ?Lt + L < hb.hb_k m"
       using dk tdL by (simp add: d0_def)
@@ -750,13 +750,13 @@ proof -
     qed
     have "(\<Sum>T\<in>insert T0n TBL. (2::nat) ^ tz T + 1) = (2 ^ zb0 + 1) + (\<Sum>T\<in>TBL. (2::nat) ^ tz T + 1)"
       using pfin nin by (simp add: T0n_def)
-    then have "used + 1 + 2 ^ zb0 \<le> 0x3FFF"
+    then have "used + 1 + 2 ^ zb0 \<le> 0x3FFFF"
       using bnd psum bud by simp
     then show ?thesis
       using pfin nin dist' tg' by simp
   qed
   have fitf: "used + 1 + 2 ^ tsize cc (nat ((int H + 1) * int L)) (min (G - nat ((int H + 1) * int L)) L) (hb.hb_k m) (unat a)
-      \<le> 0x3FFF" if a: "nat ((int H + 1) * int L) < hb.hb_k m"
+      \<le> 0x3FFFF" if a: "nat ((int H + 1) * int L) < hb.hb_k m"
   proof -
     have dn: "nat ((int H + 1) * int L) = d0"
       unfolding d0_def by (metis eqi nat_int)
@@ -834,7 +834,7 @@ proof -
           qed
           have n1: "hb_h_'' t = word_of_int (int H + 1)" "hb_w_'' t = of_nat (nat ((int H + 1) * int L))"
             "unat (hb_z_'' t) = 2 ^ zb" "unat (hb_q_'' t) = used + 2" "unat (huft_used_'' t) = used + 1 + 2 ^ zb"
-            "used + 1 + 2 ^ zb \<le> 0x3FFF"
+            "used + 1 + 2 ^ zb \<le> 0x3FFFF"
             "hb_u_'' t = Arrays.update (hb_u_'' s) (nat (int H + 1)) (of_nat (used + 2))"
             "huft_t_'' t = huft_t_'' s" "hb_x_'' t = Arrays.update (hb_x_'' s) (nat (int H + 1)) (hb_i_'' s)"
             "\<exists>n. pool_of t (tu ?Lt + jp) = Some (16 + zb, L, n, used + 2)"
@@ -1018,7 +1018,7 @@ proof -
   interpret hb: huft_tables ks G L V
     by (rule ht)
   have hh: "hb_h_'' s = - 1" and hw: "hb_w_'' s = - of_nat L" and hi: "hb_i_'' s = 0" and hp: "hb_p_'' s = 0"
-    and x0: "hb_x_'' s.[0] = 0" and us: "unat (huft_used_'' s) = used" "used \<le> 0x3FFF" and pv: "pool_valid s"
+    and x0: "hb_x_'' s.[0] = 0" and us: "unat (huft_used_'' s) = used" "used \<le> 0x3FFFF" and pv: "pool_valid s"
     and fr: "bframe s = bframe s0" and pf: "pfr s0 s {} used" and ht0: "hb_t_'' s = 0"
     using b0 unfolding brel0_def by blast+
   have sel: "hb_l_'' s = of_nat L" "hb_g_'' s = of_nat G" "hb_c_'' s = hb_c_'' s0"
@@ -1030,14 +1030,14 @@ proof -
     using cb sel(3) by (simp_all add: cc_def)
   have ua: "unat a < 2 ^ 16"
     using aa hb.hb_x_le[of "hb.hb_k 0"] Ml by simp
-  have bud: "unat (huft_used_'' s0) + tb hb.hb_c_sum G L \<le> 0x3FFF"
+  have bud: "unat (huft_used_'' s0) + tb hb.hb_c_sum G L \<le> 0x3FFFF"
     using su unfolding bsetup_def by blast
   have ue: "used = unat (huft_used_'' s0)"
     using pf unfolding pfr_def by simp
   have g0: "unat (hb_g_'' s0) = G"
     using fl(2) G16 by (simp add: unat_of_nat_eq)
   have fitr: "used + 1 + 2 ^ tsize cc (nat ((- 1 + 1) * int L)) (min (G - nat ((- 1 + 1) * int L)) L) (hb.hb_k 0) (unat a)
-      \<le> 0x3FFF" if "nat ((- 1 + 1) * int L) < hb.hb_k 0"
+      \<le> 0x3FFFF" if "nat ((- 1 + 1) * int L) < hb.hb_k 0"
   proof -
     have "tsize cc 0 (min (G - 0) L) (hb.hb_k 0) (unat a) \<le> max (min (G - 0) L) (hb.hb_k 0 - 0)"
       using tsize_bounds by blast
@@ -1090,7 +1090,7 @@ proof -
       qed
       have n1: "hb_h_'' t = 0" "hb_w_'' t = 0"
         "unat (hb_z_'' t) = 2 ^ L" "unat (hb_q_'' t) = used + 2" "unat (huft_used_'' t) = used + 1 + 2 ^ L"
-        "used + 1 + 2 ^ L \<le> 0x3FFF"
+        "used + 1 + 2 ^ L \<le> 0x3FFFF"
         "hb_u_'' t = Arrays.update (hb_u_'' s) 0 (of_nat (used + 2))"
         "unat (huft_t_'' t) = used + 2" "hb_x_'' t = hb_x_'' s"
         "\<forall>x. x \<noteq> used + 1 \<longrightarrow> pool_of t x = pool_of s x"

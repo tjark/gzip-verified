@@ -108,8 +108,9 @@ fill_inbuf (int eof_ok)
 
     if (insize == 0) {
         if (eof_ok) return EOF;
-        /* (T6) instead of flush_window (), errno = 0 and read_error ()
-           ("unexpected end of file"), which exits: supply a zero byte */
+        flush_window();
+        /* (T6) instead of errno = 0 and read_error () ("unexpected end of
+           file"), which exits: record the end and supply a zero byte */
         src_eof = 1;
         inbuf[0] = 0;
         insize = 1;
@@ -147,6 +148,10 @@ void flush_window()
     unsigned i;
 
     if (outcnt == 0) return;
+    if (src_eof) {         /* (T6) gzip has exited on reading past the end */
+        outcnt = 0;
+        return;
+    }
     updcrc(window, outcnt);
 
     /* (T5) instead of write_buf (ofd, window, outcnt), which also

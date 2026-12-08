@@ -6,78 +6,6 @@ section \<open>The whole decoder\<close>
 
 subsection \<open>The position in the bit stream never decreases\<close>
 
-lemma read_lens_pos:
-  assumes "read_lens bt n bs i l acc = Some y"
-  shows "i \<le> snd y"
-  apply (rule read_lens.raw_induct[where P = "\<lambda>bt n bs i l acc y. i \<le> snd y", OF _ assms])
-  subgoal premises p for f bt n bs i l acc y
-  proof (cases "n \<le> length acc")
-    case True
-    then show ?thesis
-      using p(2) by auto
-  next
-    case False
-    obtain z where z: "decode_sym bt bs i = Some z" and r: "(case z of (s, i) \<Rightarrow>
-        if s < 16 then f bt n bs i s (acc @ [s])
-        else if s = 16 then do {
-          (r, i) \<leftarrow> get_bits bs i 2;
-          if n < length acc + (3 + r) then None else f bt n bs i l (acc @ replicate (3 + r) l)
-        } else if s = 17 then do {
-          (r, i) \<leftarrow> get_bits bs i 3;
-          if n < length acc + (3 + r) then None else f bt n bs i 0 (acc @ replicate (3 + r) 0)
-        } else do {
-          (r, i) \<leftarrow> get_bits bs i 7;
-          if n < length acc + (11 + r) then None else f bt n bs i 0 (acc @ replicate (11 + r) 0)
-        }) = Some y"
-      using p(2) False by (auto simp: bind_eq_Some_conv)
-    obtain sy j where zj: "z = (sy, j)"
-      by (cases z)
-    have ij: "i \<le> j"
-      using decode_sym_pos z zj by blast
-    show ?thesis
-      using r ij unfolding zj
-      by (auto simp: bind_eq_Some_conv split: if_splits dest!: p(1) get_bits_pos)
-  qed
-  done
-
-lemma inflate_stored_pos: "inflate_stored bs i = Some (ts, i') \<Longrightarrow> i \<le> i'"
-proof -
-  assume "inflate_stored bs i = Some (ts, i')"
-  then obtain n xs where "i' = (i + 7) div 8 * 8 + 32 + 8 * n"
-    by (rule inflate_stored_SomeE) blast
-  moreover have "i \<le> (i + 7) div 8 * 8"
-  proof -
-    have "(i + 7) div 8 * 8 + (i + 7) mod 8 = i + 7"
-      by simp
-    moreover have "(i + 7) mod 8 < 8"
-      by simp
-    ultimately show ?thesis
-      by linarith
-  qed
-  ultimately show ?thesis
-    by simp
-qed
-
-lemma inflate_dynamic_pos: "inflate_dynamic bs i = Some (ts, i') \<Longrightarrow> i \<le> i'"
-proof -
-  assume a: "inflate_dynamic bs i = Some (ts, i')"
-  show ?thesis
-    using a
-  proof (cases rule: inflate_dynamic_SomeE)
-    case (1 hl i1 hd i2 hc i3 cl i4 lens i5)
-    have "i1 = i + 5" "i2 = i1 + 5" "i3 = i2 + 4"
-      using 1(1-3) get_bits_pos by blast+
-    moreover have "i4 = i3 + 3 * (4 + hc)"
-      using get_bits_list_nth[OF 1(6)] by simp
-    moreover have "i4 \<le> i5"
-      using read_lens_pos[OF 1(8)] by simp
-    moreover have "i5 \<le> i'"
-      using inflate_codes_pos[OF 1(11)] by simp
-    ultimately show ?thesis
-      by simp
-  qed
-qed
-
 definition blk_dec :: "nat \<Rightarrow> bool list \<Rightarrow> nat \<Rightarrow> (token list \<times> nat) option" where
   "blk_dec ty bs i = (if ty = 0 then inflate_stored bs i
      else if ty = 1 then inflate_codes fixed_lit_lens fixed_dist_lens bs i
@@ -291,7 +219,7 @@ lemma rd_ok_bk_inptr:
   assumes dk: "dec_ok cs i s" and la: "unat (bk_'' s) \<le> 8 * unat (inptr_'' s) + 7"
     and ql: "(i + unat (bk_'' s)) div 8 \<le> length cs"
     and b: "unat b = unat (bk_'' s) mod 8" and p: "unat p = unat (inptr_'' s) - unat (bk_'' s) div 8"
-  shows "rd_ok cs ((i + 7) div 8) (s\<lparr>bk_'' := b, inptr_'' := p\<rparr>)"
+  shows "src_ok cs (s\<lparr>bk_'' := b, inptr_'' := p\<rparr>) \<and> inb_ok cs ((i + 7) div 8) (s\<lparr>bk_'' := b, inptr_'' := p\<rparr>)"
 proof -
   define q where "q = (i + unat (bk_'' s)) div 8"
   define r where "r = unat (bk_'' s) div 8"
@@ -373,7 +301,7 @@ lemma bk_loop_rd:
   fixes s :: lifted_globals
   assumes dk: "dec_ok cs i s" and la: "unat (bk_'' s) \<le> 8 * unat (inptr_'' s) + 7"
     and ql: "(i + unat (bk_'' s)) div 8 \<le> length cs"
-  shows "bk_loop \<bullet> s \<lbrace>\<lambda>r t. \<exists>b p. t = s\<lparr>bk_'' := b, inptr_'' := p\<rparr> \<and> rd_ok cs ((i + 7) div 8) t\<rbrace>"
+  shows "bk_loop \<bullet> s \<lbrace>\<lambda>r t. \<exists>b p. t = s\<lparr>bk_'' := b, inptr_'' := p\<rparr> \<and> src_ok cs t \<and> inb_ok cs ((i + 7) div 8) t\<rbrace>"
 proof -
   define K where "K = unat (bk_'' s)"
   define P where "P = unat (inptr_'' s)"
@@ -471,14 +399,15 @@ definition gi_tail :: "(int, int, lifted_globals) exn_monad" where
 text \<open>Flushing the window writes only to \<open>dst\<close>; the input reader is kept.\<close>
 
 lemma rd_ok_flush:
-  assumes rd: "rd_ok cs q s" and m: "mem_ok s" and e: "out_erase t = out_erase s"
+  assumes rd: "src_ok cs s \<and> inb_ok cs q s" and m: "mem_ok s" and e: "out_erase t = out_erase s"
     and h: "\<forall>p. \<not> in_buf (dst_'' s) (unat (dst_cap_'' s)) p \<longrightarrow> heap_w8 t p = heap_w8 s p"
+    and oc: "outcnt_'' t = 0"
   shows "rd_ok cs q t"
 proof -
   note sel = out_erase_sel[OF e] out_erase_sel2[OF e]
   note val = out_erase_valid[OF e]
   have sok: "src_ok cs s" and ib: "inb_ok cs q s"
-    using rd by (simp_all add: rd_ok_def)
+    using rd by simp_all
   have slen: "unat (src_len_'' s) = length cs"
     using sok by (simp add: src_ok_def)
   have dsrc: "\<forall>j<unat (dst_cap_'' s). \<not> in_buf (src_'' s) (unat (src_len_'' s)) (dst_'' s +\<^sub>p int j)"
@@ -493,7 +422,7 @@ proof -
   moreover have "inb_ok cs q t"
     by (rule inb_ok_cong[OF ib]) (use hin in \<open>simp_all add: sel\<close>)
   ultimately show ?thesis
-    by (simp add: rd_ok_def)
+    using oc by (simp add: rd_ok_def)
 qed
 
 lemma inb_ok_fresh_hu [simp]:
@@ -539,9 +468,13 @@ proof -
       define u where "u = s\<lparr>bk_'' := b, inptr_'' := p, fresh_'' := 0\<rparr>"
       have raw: "out_raw obs out u" and mu: "mem_ok u"
         using o m unfolding u_def by (simp_all add: out_ok_def out_raw_def out_hist_def mem_ok_def valid_buf_def)
+      have i24: "i + 24 \<le> 8 * length cs"
+        using ql by presburger
+      have e0: "src_eof_'' u = 0"
+        using dec_ok_eof0[OF dk i24] by (simp add: u_def)
       have ov: "gz_dst_overflow_'' u = 0"
-        using raw by (simp add: out_raw_def)
-      have ru: "rd_ok cs ((i + 7) div 8) u"
+        using raw e0 by (simp add: out_raw_def)
+      have ru: "src_ok cs u \<and> inb_ok cs ((i + 7) div 8) u"
         using q unfolding u_def by simp
       show ?thesis
         apply runs_to_vcg
@@ -573,7 +506,7 @@ proof -
               by simp
           qed
           ultimately show ?thesis
-            using w ov by (simp add: u_def)
+            using w ov e0 by (simp add: u_def)
         qed
         done
     qed
@@ -860,18 +793,18 @@ qed
 lemma hd_frame_eq:
   assumes "hd_frame s t"
   shows "t = s\<lparr>heap_w8 := heap_w8 t, bb_'' := bb_'' t, bk_'' := bk_'' t, inptr_'' := inptr_'' t,
-    insize_'' := insize_'' t, src_pos_'' := src_pos_'' t, src_eof_'' := src_eof_'' t, crc_'' := crc_'' t\<rparr>"
+    insize_'' := insize_'' t, src_pos_'' := src_pos_'' t, src_eof_'' := src_eof_'' t, crc_'' := crc_'' t, exit_code_'' := exit_code_'' t\<rparr>"
 proof -
   have e: "(dec_erase t)\<lparr>crc_'' := 0\<rparr> = (dec_erase s)\<lparr>crc_'' := 0\<rparr>"
     using assms by (simp add: hd_frame_def)
   have "t = ((dec_erase t)\<lparr>crc_'' := 0\<rparr>)\<lparr>heap_w8 := heap_w8 t, bb_'' := bb_'' t, bk_'' := bk_'' t,
-      inptr_'' := inptr_'' t, insize_'' := insize_'' t, src_pos_'' := src_pos_'' t, src_eof_'' := src_eof_'' t, crc_'' := crc_'' t\<rparr>"
+      inptr_'' := inptr_'' t, insize_'' := insize_'' t, src_pos_'' := src_pos_'' t, src_eof_'' := src_eof_'' t, crc_'' := crc_'' t, exit_code_'' := exit_code_'' t\<rparr>"
     by (simp add: dec_erase_def)
   also have "\<dots> = ((dec_erase s)\<lparr>crc_'' := 0\<rparr>)\<lparr>heap_w8 := heap_w8 t, bb_'' := bb_'' t, bk_'' := bk_'' t,
-      inptr_'' := inptr_'' t, insize_'' := insize_'' t, src_pos_'' := src_pos_'' t, src_eof_'' := src_eof_'' t, crc_'' := crc_'' t\<rparr>"
+      inptr_'' := inptr_'' t, insize_'' := insize_'' t, src_pos_'' := src_pos_'' t, src_eof_'' := src_eof_'' t, crc_'' := crc_'' t, exit_code_'' := exit_code_'' t\<rparr>"
     unfolding e ..
   also have "\<dots> = s\<lparr>heap_w8 := heap_w8 t, bb_'' := bb_'' t, bk_'' := bk_'' t, inptr_'' := inptr_'' t,
-      insize_'' := insize_'' t, src_pos_'' := src_pos_'' t, src_eof_'' := src_eof_'' t, crc_'' := crc_'' t\<rparr>"
+      insize_'' := insize_'' t, src_pos_'' := src_pos_'' t, src_eof_'' := src_eof_'' t, crc_'' := crc_'' t, exit_code_'' := exit_code_'' t\<rparr>"
     by (simp add: dec_erase_def)
   finally show ?thesis .
 qed

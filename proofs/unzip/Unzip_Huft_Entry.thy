@@ -425,23 +425,23 @@ qed
 
 lemma ptr_add_inj_huft:
   fixes p :: "huft_C ptr"
-  assumes "p +\<^sub>p int i = p +\<^sub>p int j" "i < 0x4000" "j < 0x4000"
+  assumes "p +\<^sub>p int i = p +\<^sub>p int j" "i < 0x40000" "j < 0x40000"
   shows "i = j"
 proof -
-  have e: "(word_of_nat i :: addr) * 6 = word_of_nat j * 6"
+  have e: "(word_of_nat i :: addr) * 8 = word_of_nat j * 8"
     using assms(1) by (simp add: ptr_add_def)
-  have "(word_of_nat (i * 6) :: addr) = word_of_nat (j * 6)"
+  have "(word_of_nat (i * 8) :: addr) = word_of_nat (j * 8)"
     using e by (metis of_nat_mult of_nat_numeral)
-  then have "take_bit LENGTH(addr_bitsize) (i * 6) = take_bit LENGTH(addr_bitsize) (j * 6)"
+  then have "take_bit LENGTH(addr_bitsize) (i * 8) = take_bit LENGTH(addr_bitsize) (j * 8)"
     by (simp only: word_of_nat_eq_iff)
-  moreover have "take_bit LENGTH(addr_bitsize) (i * 6) = i * 6" "take_bit LENGTH(addr_bitsize) (j * 6) = j * 6"
+  moreover have "take_bit LENGTH(addr_bitsize) (i * 8) = i * 8" "take_bit LENGTH(addr_bitsize) (j * 8) = j * 8"
     using assms(2,3) by (simp_all add: take_bit_nat_eq_self_iff)
   ultimately show ?thesis
     by simp
 qed
 
 lemma pool_of_heap_upd:
-  assumes x0: "x0 < 0x4000" "IS_VALID(huft_C) u (huft_pool_'' u +\<^sub>p int x0)"
+  assumes x0: "x0 < 0x40000" "IS_VALID(huft_C) u (huft_pool_'' u +\<^sub>p int x0)"
   shows "pool_of (heap_huft_C_update (\<lambda>h. h(huft_pool_'' u +\<^sub>p int x0 := r)) u) = (pool_of u)(x0 := Some (ent_of r))"
 proof
   fix x
@@ -456,7 +456,7 @@ proof
   next
     case False
     show ?thesis
-    proof (cases "x < 0x4000")
+    proof (cases "x < 0x40000")
       case True
       then have "huft_pool_'' u +\<^sub>p int x \<noteq> huft_pool_'' u +\<^sub>p int x0"
         using ptr_add_inj_huft x0(1) False by blast
@@ -514,7 +514,7 @@ next
 qed
 
 definition pool_valid :: "lifted_globals \<Rightarrow> bool" where
-  "pool_valid u \<longleftrightarrow> (\<forall>x < 0x4000. IS_VALID(huft_C) u (huft_pool_'' u +\<^sub>p int x))"
+  "pool_valid u \<longleftrightarrow> (\<forall>x < 0x40000. IS_VALID(huft_C) u (huft_pool_'' u +\<^sub>p int x))"
 
 definition bmatch :: "lifted_globals \<Rightarrow> 32 word \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool" where
   "bmatch u iv L h \<longleftrightarrow> unat iv mod 2 ^ (h * L) = unat (hb_x_'' u.[h])"
@@ -565,12 +565,12 @@ lemma entry_tail_correct:
   assumes kw: "hb_k_'' s = of_nat k" "hb_w_'' s = of_nat w" "hb_h_'' s = of_nat H" "hb_l_'' s = of_nat L"
       "w = H * L" "1 \<le> L" "w < k" "k \<le> 16" "H \<le> 16"
     and z: "unat (hb_z_'' s) = 2 ^ zb" "k \<le> w + zb" "zb \<le> 16"
-    and q: "unat (hb_q_'' s) = q" "q + 2 ^ zb \<le> 0x4000"
+    and q: "unat (hb_q_'' s) = q" "q + 2 ^ zb \<le> 0x40000"
     and pv: "pool_valid s"
     and i: "hb_i_'' s = of_nat (rv k c)" "c < 2 ^ k"
     and x0: "hb_x_'' s.[0] = 0"
   shows "entry_tail r \<bullet> s \<lbrace>\<lambda>res t. res = Result () \<and>
-     pool_of t = (\<lambda>x. if x < 0x4000 \<and> (\<exists>j < 2 ^ zb. x = q + j \<and> j mod 2 ^ (k - w) = rv k c div 2 ^ w)
+     pool_of t = (\<lambda>x. if x < 0x40000 \<and> (\<exists>j < 2 ^ zb. x = q + j \<and> j mod 2 ^ (k - w) = rv k c div 2 ^ w)
        then Some (ent_of r) else pool_of s x) \<and>
      hb_i_'' t = of_nat (incv k c) \<and>
      (\<exists>h'. h' \<le> H \<and> hb_h_'' t = of_nat h' \<and> hb_w_'' t = of_nat (h' * L) \<and> bmatch s (hb_i_'' t) L h' \<and>
@@ -625,7 +625,7 @@ proof -
     apply (rule runs_to_whileLoop_res'[where
           I = "\<lambda>j u. \<exists>tt. unat j = J0 + tt * F \<and> (tt = 0 \<or> J0 + (tt - 1) * F < 2 ^ zb) \<and>
             u = s\<lparr>heap_huft_C := heap_huft_C u\<rparr> \<and>
-            pool_of u = (\<lambda>x. if x < 0x4000 \<and> (\<exists>t' < tt. x = q + (J0 + t' * F)) then Some (ent_of r) else pool_of s x)"
+            pool_of u = (\<lambda>x. if x < 0x40000 \<and> (\<exists>t' < tt. x = q + (J0 + t' * F)) then Some (ent_of r) else pool_of s x)"
           and R = "measure (\<lambda>(j, u). 2 ^ zb + F - unat j)"])
     subgoal by simp
     subgoal using uj0 by (intro exI[of _ 0]) simp
@@ -634,7 +634,7 @@ proof -
     proof -
       obtain tt where tt: "unat j = J0 + tt * F" "tt = 0 \<or> J0 + (tt - 1) * F < 2 ^ zb"
         "u = s\<lparr>heap_huft_C := heap_huft_C u\<rparr>"
-        "pool_of u = (\<lambda>x. if x < 0x4000 \<and> (\<exists>t' < tt. x = q + (J0 + t' * F)) then Some (ent_of r) else pool_of s x)"
+        "pool_of u = (\<lambda>x. if x < 0x40000 \<and> (\<exists>t' < tt. x = q + (J0 + t' * F)) then Some (ent_of r) else pool_of s x)"
         using bp(2) by blast
       have sel: "hb_z_'' u = hb_z_'' s" "hb_q_'' u = hb_q_'' s" "huft_pool_'' u = huft_pool_'' s"
         "hb_k_'' u = hb_k_'' s" "hb_w_'' u = hb_w_'' s"
@@ -643,7 +643,7 @@ proof -
         by (subst tt(3)) simp
       have jz: "unat j < 2 ^ zb"
         using bp(1) sel z(1) by (simp add: word_less_nat_alt)
-      have x0: "q + unat j < 0x4000"
+      have x0: "q + unat j < 0x40000"
         using jz q(2) by simp
       have uqn: "unat (hb_q_'' u + j) = q + unat j"
         using sel q(1) x0 by (simp add: unat_add_lem[THEN iffD1])
@@ -659,7 +659,7 @@ proof -
       then have vx: "IS_VALID(huft_C) u (huft_pool_'' u +\<^sub>p int (q + unat j))"
         by (simp only: valid sel)
       have pu: "pool_of (heap_huft_C_update (\<lambda>h. h(huft_pool_'' u +\<^sub>p int (q + unat j) := r)) u) =
-          (\<lambda>x. if x < 0x4000 \<and> (\<exists>t' < Suc tt. x = q + (J0 + t' * F)) then Some (ent_of r) else pool_of s x)"
+          (\<lambda>x. if x < 0x40000 \<and> (\<exists>t' < Suc tt. x = q + (J0 + t' * F)) then Some (ent_of r) else pool_of s x)"
       proof -
         have "pool_of (heap_huft_C_update (\<lambda>h. h(huft_pool_'' u +\<^sub>p int (q + unat j) := r)) u) =
             (pool_of u)(q + unat j := Some (ent_of r))"
@@ -694,7 +694,7 @@ proof -
     proof -
       obtain tt where tt: "unat jj = J0 + tt * F" "tt = 0 \<or> J0 + (tt - 1) * F < 2 ^ zb"
         "u = s\<lparr>heap_huft_C := heap_huft_C u\<rparr>"
-        "pool_of u = (\<lambda>x. if x < 0x4000 \<and> (\<exists>t' < tt. x = q + (J0 + t' * F)) then Some (ent_of r) else pool_of s x)"
+        "pool_of u = (\<lambda>x. if x < 0x40000 \<and> (\<exists>t' < tt. x = q + (J0 + t' * F)) then Some (ent_of r) else pool_of s x)"
         using pr(2) by blast
       have sel: "hb_z_'' u = hb_z_'' s" "hb_q_'' u = hb_q_'' s" "huft_pool_'' u = huft_pool_'' s"
         "hb_k_'' u = hb_k_'' s" "hb_w_'' u = hb_w_'' s" "hb_i_'' u = hb_i_'' s" "hb_h_'' u = hb_h_'' s"
@@ -702,7 +702,7 @@ proof -
         by (subst tt(3), simp)+
       have Zj: "2 ^ zb \<le> unat jj"
         using pr(1) sel z(1) by (simp add: word_less_nat_alt)
-      have pool: "pool_of u = (\<lambda>x. if x < 0x4000 \<and> (\<exists>j < 2 ^ zb. x = q + j \<and> j mod 2 ^ (k - w) = rv k c div 2 ^ w)
+      have pool: "pool_of u = (\<lambda>x. if x < 0x40000 \<and> (\<exists>j < 2 ^ zb. x = q + j \<and> j mod 2 ^ (k - w) = rv k c div 2 ^ w)
           then Some (ent_of r) else pool_of s x)"
       proof -
         have fs: "(\<exists>t' < tt. j = J0 + t' * F) \<longleftrightarrow> j < 2 ^ zb \<and> j mod F = J0" for j

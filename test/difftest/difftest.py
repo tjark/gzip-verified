@@ -17,12 +17,20 @@ check  reruns the requests in FILE against BATCH (another build or a
 Each case expands into requests (mode, level, input, capacity, expect),
 where level + RSYNC stands for --rsyncable:
   expect = ('eq', bytes)  the extracted code must return 0 and produce exactly bytes
-           ('err',)       the extracted code must return an error (gzip: format violated)
-           ('err', 'header')  the extracted code must return -1 (unsupported or
-                          damaged header: gzip says not in gzip format, not
-                          supported, or wrong header checksum)
-           ('err', 'eof') the extracted code must return 4 (gzip: unexpected
-                          end of file, T6)
+           ('eq', bytes, status)  the same for decompression, and exit_code must
+                          be gzip's exit status (2 after trailing garbage, T5)
+           ('err',)       the extracted code must return an error (files saved
+                          before the error kinds below)
+           ('err', KIND, bytes)  the extracted code must return the error code
+                          for KIND and have produced exactly bytes, the output
+                          that gzip wrote before it stopped:
+                          'format' (gzip: format violated): 1 or 2;
+                          'crc', 'length' (gzip: crc or length error): 1;
+                          'eof' (gzip: unexpected end of file, T6): 4;
+                          'header' (gzip: not in gzip format, not supported,
+                          or wrong header checksum): -1
+           ('err', 'header') / ('err', 'eof')  as above, output not compared
+                          (files saved before)
            ('any',)       outcome not compared, only crashes and sanitizer
                           errors count (no longer generated; files saved before
                           T6 used it for unexpected end of file)
@@ -129,13 +137,19 @@ def gz_decompress_expect(member):
     p = subprocess.run(['gzip', '-dc'], input=member, capture_output=True)
     err = p.stderr.decode(errors='replace')
     if any(m in err for m in GZ_REJECT_HEADER):
-        return ('err', 'header'), len(p.stdout)
+        return ('err', 'header', p.stdout), len(p.stdout)
+    if 'crc error' in err:
+        return ('err', 'crc', p.stdout), len(p.stdout)
+    if 'length error' in err:
+        return ('err', 'length', p.stdout), len(p.stdout)
+    if 'format violated' in err:
+        return ('err', 'format', p.stdout), len(p.stdout)
     if any(m in err for m in GZ_REJECT):
-        return ('err',), len(p.stdout)
+        return ('other', err.strip()), len(p.stdout)
     if 'unexpected end of file' in err:
-        return ('err', 'eof'), len(p.stdout)
+        return ('err', 'eof', p.stdout), len(p.stdout)
     if p.returncode == 0 or 'trailing garbage ignored' in err:
-        return ('eq', p.stdout), len(p.stdout)
+        return ('eq', p.stdout, p.returncode), len(p.stdout)
     return ('other', err.strip()), len(p.stdout)
 
 def decompress_request(member):
@@ -182,7 +196,7 @@ class Batch:
         return err
 
     def call(self, mode, level, data, cap, quick=False):
-        """(ret, overflow, output) or ('hang', msg) or ('crash', msg)."""
+        """(ret, overflow, output, exit_code) or ('hang', msg) or ('crash', msg)."""
         timeout = (2 if quick else 20) + len(data) / 2e6 + cap / 2e7
         try:
             self.p.stdin.write(mode.encode() + bytes([level]) +
@@ -191,16 +205,16 @@ class Batch:
         except BrokenPipeError:
             return ('crash', self.restart())
         deadline = time.time() + timeout
-        hd = self.read(12, deadline)
+        hd = self.read(16, deadline)
         if hd is None:
             return ('hang', self.restart())
-        if hd == b'EOF' or len(hd) < 12:
+        if hd == b'EOF' or len(hd) < 16:
             return ('crash', self.restart())
-        ret, ovf, n = struct.unpack('<III', hd)
+        ret, ovf, ec, n = struct.unpack('<IIII', hd)
         out = self.read(n, deadline) if n else b''
         if out is None or out == b'EOF':
             return ('crash', self.restart())
-        return (ret, ovf, out)
+        return (ret, ovf, out, ec)
 
 def judge(res, exp):
     """None if the result is acceptable, else a description."""
@@ -210,16 +224,23 @@ def judge(res, exp):
         if exp[0] == 'any' and res[0] == 'hang':
             return None
         return '%s: %s' % (res[0], res[1][-2000:])
-    ret, ovf, out = res
+    ret, ovf, out, ec = res
     if exp[0] == 'any':
         return None
     if exp[0] == 'err':
         if ret == 0:
             return 'gzip rejects, the extracted code accepts (%d bytes)' % len(out)
-        if exp[1:] == ('header',) and ret != 0xffffffff:
-            return 'gzip rejects the header, the extracted code returned %d, not -1' % ret
-        if exp[1:] == ('eof',) and ret != 4:
-            return 'gzip reports an unexpected end of file, the extracted code returned %d, not 4' % ret
+        want = {'header': (0xffffffff,), 'eof': (4,), 'crc': (1,), 'length': (1,),
+                'format': (1, 2)}
+        if len(exp) > 1 and ret not in want[exp[1]]:
+            return 'gzip: %s, the extracted code returned %d, not %s' % (
+                exp[1], ret if ret != 0xffffffff else -1,
+                ' or '.join(str(c if c != 0xffffffff else -1) for c in want[exp[1]]))
+        if len(exp) > 2 and out != exp[2]:
+            k = next((i for i in range(min(len(out), len(exp[2])))
+                      if out[i] != exp[2][i]), min(len(out), len(exp[2])))
+            return 'gzip: %s; output before the error differs at byte %d (lengths %d vs %d)' % (
+                exp[1], k, len(out), len(exp[2]))
         return None
     if ret != 0:
         return 'the extracted code returned %d, gzip succeeds' % ret
@@ -229,6 +250,8 @@ def judge(res, exp):
         k = next((i for i in range(min(len(out), len(exp[1])))
                   if out[i] != exp[1][i]), min(len(out), len(exp[1])))
         return 'output differs at byte %d (lengths %d vs %d)' % (k, len(out), len(exp[1]))
+    if len(exp) > 2 and ec != exp[2]:
+        return 'gzip exits with status %d, exit_code is %d' % (exp[2], ec)
     return None
 
 # ------------------------------------------------------------ generators
@@ -536,6 +559,62 @@ def gen_stream(r, mode='ok'):
         data = b''
     return gz_member(raw, data)
 
+def lengths_block(w, final, ll, dl, r):
+    """A dynamic block header for the given (possibly invalid) code lengths."""
+    nl, nd = len(ll), len(dl)
+    items = rle_lengths(r, ll + dl)
+    cf = [0] * 19
+    for sym, _ in items: cf[sym] += 1
+    cl = huffman_lens(cf, 19, 7) or [5 if c else 0 for c in cf]
+    order = [cl[x] for x in BORDER]
+    hc = max(4, max(i + 1 for i, l in enumerate(order) if l))
+    w.put(final, 1); w.put(2, 2); w.put(nl - 257, 5); w.put(nd - 1, 5); w.put(hc - 4, 4)
+    for l in order[:hc]: w.put(l, 3)
+    cc = canonical(cl)
+    for sym, x in items:
+        w.code(*cc[sym])
+        if sym == 16: w.put(x, 2)
+        elif sym == 17: w.put(x, 3)
+        elif sym == 18: w.put(x, 7)
+
+def gen_huft(r):
+    """Dynamic blocks with long and incomplete codes, which make huft_build
+    build its largest tables (T12), after a few valid blocks."""
+    w = Bits()
+    for _ in range(r.choice([0, 0, 1, 3])):    # some output before
+        w.put(0, 1); w.put(1, 2)
+        lc = canonical(FIXED_LIT)
+        for x in r.randbytes(r.randint(0, 5000)): w.code(*lc[x])
+        w.code(*lc[256])
+    kind = r.choice(['dist', 'dist', 'lit', 'both'])
+    long = lambda: r.choice([12, 13, 14, 14, 15, 15])
+    if kind == 'dist':                          # complete literal code
+        ll = [0] * 257; ll[65] = 1; ll[256] = 1
+        if r.random() < 0.5:                    # or a bigger complete one
+            ll = huffman_lens([r.randint(1, 1000) for _ in range(286)], 286, 15)
+    else:
+        n = r.randint(257, 286)
+        ll = [long() if r.random() < r.choice([0.01, 0.1, 0.5]) else 0 for _ in range(n)]
+        ll[256] = long()
+        if r.random() < 0.3:
+            ll[r.randrange(n)] = r.randint(1, 11)
+    if kind == 'lit':
+        dl = [r.randint(1, 15) for _ in range(r.randint(1, 30))]
+    else:
+        nd = r.randint(1, 30)
+        dl = [long() if r.random() < r.choice([0.1, 0.5, 1]) else 0 for _ in range(nd)]
+        if r.random() < 0.3:
+            dl = [0] * nd; dl[0] = 14; dl[-1] = 15
+        if not any(dl): dl[0] = long()
+    lengths_block(w, 1, ll, dl, r)
+    for x in r.randbytes(r.randint(0, 64)): w.put(x, 8)
+    raw = w.bytes()
+    try:
+        data = zlib.decompressobj(-15).decompress(raw)
+    except zlib.error:
+        data = b''
+    return gz_member(raw, data)
+
 # ----------------------------------------------------------- the cases
 
 def compress_requests(data, levels=range(1, 10)):
@@ -668,6 +747,8 @@ def case(gen, seed):
                 data = data[:r.randint(0, len(data))]
             reqs.append(decompress_request(data))
         return reqs
+    if gen == 'huft':
+        return [decompress_request(gen_huft(r)) for _ in range(5)]
     if gen in ('stream', 'stream_bad', 'stream_far'):
         mode = {'stream': 'ok', 'stream_bad': 'bad', 'stream_far': 'far'}[gen]
         reqs = []
@@ -682,7 +763,7 @@ GENERATORS = {'sizes': gen_sizes, 'periodic': gen_periodic, 'text': gen_text,
               'mixed': gen_mixed, 'chains': gen_chains, 'literals': gen_literals,
               'file': gen_file, 'big': gen_big}
 ALL_GENS = list(GENERATORS) + ['mutate', 'truncate', 'header', 'concat', 'name',
-                               'stream', 'stream_bad', 'stream_far']
+                               'stream', 'stream_bad', 'stream_far', 'huft']
 
 # ------------------------------------------------------------ workers
 

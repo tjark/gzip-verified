@@ -198,7 +198,7 @@ definition tables_rest :: "32 word \<Rightarrow> huft_C \<Rightarrow> (int, huft
        (modify (\<lambda>s. s\<lparr>huft_t_'' := hb_q_'' s + 1\<rparr>))
        (do {
        guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint (hb_t_'' s)));
-     modify (\<lambda>s. heap_huft_C_update (\<lambda>a. a(huft_pool_'' s +\<^sub>p uint (hb_t_'' s) := t_C_update (\<lambda>a. UCAST(32 \<rightarrow> 16) (hb_q_'' s) + 1) (a (huft_pool_'' s +\<^sub>p uint (hb_t_'' s))))) s)
+     modify (\<lambda>s. heap_huft_C_update (\<lambda>a. a(huft_pool_'' s +\<^sub>p uint (hb_t_'' s) := t_C_update (\<lambda>a. hb_q_'' s + 1) (a (huft_pool_'' s +\<^sub>p uint (hb_t_'' s))))) s)
      });
      modify (\<lambda>s. s\<lparr>hb_t_'' := hb_q_'' s\<rparr>);
      guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint (hb_t_'' s)));
@@ -214,7 +214,7 @@ definition tables_rest :: "32 word \<Rightarrow> huft_C \<Rightarrow> (int, huft
      guard (\<lambda>s. hb_w_'' s - hb_l_'' s <s 0x20);
      guard (\<lambda>s. - INT_MAX - 1 \<le> sint (hb_w_'' s) - sint (hb_l_'' s));
      guard (\<lambda>s. sint (hb_w_'' s) - sint (hb_l_'' s) \<le> INT_MAX);
-     r \<leftarrow> gets (\<lambda>s. t_C_update (\<lambda>r. UCAST(32 \<rightarrow> 16) (hb_q_'' s)) (b_C_update (\<lambda>r. SCAST(32 signed \<rightarrow> 8) (hb_l_'' s)) (e_C_update (\<lambda>v. 0x10 + UCAST(32 \<rightarrow> 8) j) r)));
+     r \<leftarrow> gets (\<lambda>s. t_C_update (\<lambda>r. hb_q_'' s) (b_C_update (\<lambda>r. SCAST(32 signed \<rightarrow> 8) (hb_l_'' s)) (e_C_update (\<lambda>v. 0x10 + UCAST(32 \<rightarrow> 8) j) r)));
      j \<leftarrow> gets (\<lambda>s. hb_i_'' s >> unat (hb_w_'' s - hb_l_'' s));
      guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint (hb_u_'' s.[unat (hb_h_'' s - 1)] + j)));
      guard (\<lambda>s. hb_h_'' s - 1 <s 0x10);
@@ -389,7 +389,7 @@ text \<open>The state after creating the table for a code of length \<open>k\<cl
 definition newtab :: "lifted_globals \<Rightarrow> lifted_globals \<Rightarrow> int \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool" where
   "newtab s t H L zb used pc \<longleftrightarrow>
      hb_h_'' t = word_of_int (H + 1) \<and> hb_w_'' t = of_nat (nat ((H + 1) * int L)) \<and>
-     unat (hb_z_'' t) = 2 ^ zb \<and> unat (hb_q_'' t) = used + 2 \<and> unat (huft_used_'' t) = used + 1 + 2 ^ zb \<and> used + 1 + 2 ^ zb \<le> 0x3FFF \<and>
+     unat (hb_z_'' t) = 2 ^ zb \<and> unat (hb_q_'' t) = used + 2 \<and> unat (huft_used_'' t) = used + 1 + 2 ^ zb \<and> used + 1 + 2 ^ zb \<le> 0x3FFFF \<and>
      hb_u_'' t = Arrays.update (hb_u_'' s) (nat (H + 1)) (of_nat (used + 2)) \<and> unat (hb_t_'' t) = used + 1 \<and>
      (H = -1 \<longrightarrow> unat (huft_t_'' t) = used + 2 \<and> hb_x_'' t = hb_x_'' s) \<and>
      (0 \<le> H \<longrightarrow> huft_t_'' t = huft_t_'' s \<and>
@@ -419,8 +419,8 @@ lemma pool_valid_cong:
 lemma pool_of_two:
   assumes h: "heap_huft_C t = (heap_huft_C u)(huft_pool_'' u +\<^sub>p int x1 := r1, huft_pool_'' u +\<^sub>p int x2 := r2)"
     and p: "huft_pool_'' t = huft_pool_'' u" "IS_VALID(huft_C) t = IS_VALID(huft_C) u"
-    and x: "x1 < 0x4000" "IS_VALID(huft_C) u (huft_pool_'' u +\<^sub>p int x1)"
-      "x2 < 0x4000" "IS_VALID(huft_C) u (huft_pool_'' u +\<^sub>p int x2)"
+    and x: "x1 < 0x40000" "IS_VALID(huft_C) u (huft_pool_'' u +\<^sub>p int x1)"
+      "x2 < 0x40000" "IS_VALID(huft_C) u (huft_pool_'' u +\<^sub>p int x2)"
   shows "pool_of t = (pool_of u)(x1 := Some (ent_of r1), x2 := Some (ent_of r2))"
 proof -
   let ?m = "heap_huft_C_update (\<lambda>h. h(huft_pool_'' u +\<^sub>p int x1 := r1)) u"
@@ -438,9 +438,9 @@ qed
 lemma pool_of_three:
   assumes h: "heap_huft_C t = (heap_huft_C u)(huft_pool_'' u +\<^sub>p int x0 := r0, huft_pool_'' u +\<^sub>p int x1 := r1, huft_pool_'' u +\<^sub>p int x2 := r2)"
     and p: "huft_pool_'' t = huft_pool_'' u" "IS_VALID(huft_C) t = IS_VALID(huft_C) u"
-    and x: "x0 < 0x4000" "IS_VALID(huft_C) u (huft_pool_'' u +\<^sub>p int x0)"
-      "x1 < 0x4000" "IS_VALID(huft_C) u (huft_pool_'' u +\<^sub>p int x1)"
-      "x2 < 0x4000" "IS_VALID(huft_C) u (huft_pool_'' u +\<^sub>p int x2)"
+    and x: "x0 < 0x40000" "IS_VALID(huft_C) u (huft_pool_'' u +\<^sub>p int x0)"
+      "x1 < 0x40000" "IS_VALID(huft_C) u (huft_pool_'' u +\<^sub>p int x1)"
+      "x2 < 0x40000" "IS_VALID(huft_C) u (huft_pool_'' u +\<^sub>p int x2)"
   shows "pool_of t = (pool_of u)(x0 := Some (ent_of r0), x1 := Some (ent_of r1), x2 := Some (ent_of r2))"
 proof -
   let ?m = "heap_huft_C_update (\<lambda>h. h(huft_pool_'' u +\<^sub>p int x0 := r0)) u"
@@ -467,16 +467,16 @@ lemma newtab_sub_intro:
       huft_pool_'' s +\<^sub>p int (used + 1) := ra, huft_pool_'' s +\<^sub>p int pc := rb)"
     and p: "huft_pool_'' t = huft_pool_'' s" "IS_VALID(huft_C) t = IS_VALID(huft_C) s"
     and e: "fst (ent_of rb) = 16 + zb" "fst (snd (ent_of rb)) = L" "snd (snd (snd (ent_of rb))) = used + 2"
-    and b: "used + 1 < 0x4000" "pc < used + 1" "unat (hb_t_'' s) < 0x4000"
+    and b: "used + 1 < 0x40000" "pc < used + 1" "unat (hb_t_'' s) < 0x40000"
     and pv: "pool_valid s"
     and te: "tab_erase t = tab_erase s"
-    and nb: "used + 1 + 2 ^ zb \<le> 0x3FFF"
+    and nb: "used + 1 + 2 ^ zb \<le> 0x3FFFF"
   shows "newtab s t H L zb used pc"
 proof -
   have v: "IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p int (used + 1))" "IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p int pc)"
     "IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p int (unat (hb_t_'' s)))"
   proof -
-    have "pc < 0x4000"
+    have "pc < 0x40000"
       using b by simp
     then show "IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p int (used + 1))" "IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p int pc)"
       "IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p int (unat (hb_t_'' s)))"
@@ -498,11 +498,11 @@ lemma tables_rest_correct:
     and hu: "hb_h_'' u = word_of_int (H + 1)" "hb_w_'' u = of_nat d'" "int d' = (H + 1) * int L"
       "-1 \<le> H" "H \<le> 14" "1 \<le> L" "L \<le> 16" "hb_l_'' s = of_nat L" "hb_w_'' s = word_of_int (H * int L)"
     and zb: "zb \<le> L" and d16: "d' < 16"
-    and used: "unat (huft_used_'' s) = used" "used \<le> 0x3FFF"
+    and used: "unat (huft_used_'' s) = used" "used \<le> 0x3FFFF"
     and pv: "pool_valid s"
     and par: "0 \<le> H \<Longrightarrow> unat (hb_u_'' s.[nat H]) + 2 ^ L \<le> used + 1"
     and ii: "0 \<le> H \<Longrightarrow> unat (hb_i_'' s) < 2 ^ d'"
-    and fit: "used + 1 + 2 ^ zb \<le> 0x3FFF"
+    and fit: "used + 1 + 2 ^ zb \<le> 0x3FFFF"
     and ht: "H = -1 \<Longrightarrow> hb_t_'' s = 0" "0 \<le> H \<Longrightarrow> hb_t_'' s \<noteq> 0 \<and> unat (hb_t_'' s) \<le> used"
   defines "pc \<equiv> unat (hb_u_'' s.[nat H]) + unat (hb_i_'' s) div 2 ^ nat (H * int L)"
   shows "tables_rest (of_nat zb) r \<bullet> u \<lbrace>\<lambda>res t. (\<exists>r'. res = Result r') \<and> newtab s t H L zb used pc\<rbrace>"
@@ -556,9 +556,9 @@ proof -
   qed
   have pu: "pool_of u = pool_of s"
     by (rule pool_of_cong) (use sel in simp_all)
-  have vq: "IS_VALID(huft_C) u (huft_pool_'' u +\<^sub>p uint (1 + huft_used_'' u))" if uf: "used < 0x3FFF"
+  have vq: "IS_VALID(huft_C) u (huft_pool_'' u +\<^sub>p uint (1 + huft_used_'' u))" if uf: "used < 0x3FFFF"
   proof -
-    have "used + 1 < 0x4000"
+    have "used + 1 < 0x40000"
       using uf by simp
     then have "IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p int (used + 1))"
       using pv unfolding pool_valid_def by blast
@@ -566,7 +566,7 @@ proof -
       unfolding q1(2) by (simp only: sel)
   qed
   show ?thesis
-  proof (cases "used < 0x3FFF")
+  proof (cases "used < 0x3FFFF")
     case False
     then show ?thesis
       using fit by simp
@@ -580,11 +580,11 @@ proof -
     then show False
       using q1(1) by simp
   qed
-  have nofail: "\<not> 0x3FFF - huft_used_'' u < (2::32 word) ^ zb + 1"
+  have nofail: "\<not> 0x3FFFF - huft_used_'' u < (2::32 word) ^ zb + 1"
   proof -
     have "unat ((2::32 word) ^ zb + 1) = 2 ^ zb + 1"
       using uzz pz by (simp add: unat_add_lem[THEN iffD1])
-    moreover have "unat (0x3FFF - (of_nat used :: 32 word)) = 0x3FFF - used"
+    moreover have "unat (0x3FFFF - (of_nat used :: 32 word)) = 0x3FFFF - used"
       using used(2) by (simp add: unat_sub word_le_nat_alt unat_of_nat_eq)
     ultimately show ?thesis
       using fit us by (simp add: word_less_nat_alt)
@@ -609,7 +609,7 @@ proof -
       subgoal using swu slu hu(7) by (simp add: INT_MAX_def)
       subgoal premises nf
       proof -
-        have nfu: "used + 1 + 2 ^ zb \<le> 0x3FFF"
+        have nfu: "used + 1 + 2 ^ zb \<le> 0x3FFFF"
           by (rule fit)
         let ?T = "hb_u_''_update (\<lambda>a. Arrays.update a (unat (0 :: 32 signed word)) (2 + huft_used_'' u))
            (hb_q_''_update ((\<lambda>a. a + 1) \<circ> (\<lambda>old. 1 + huft_used_'' u))
@@ -694,7 +694,7 @@ proof -
       using ht(2)[OF H0] by simp
     have vht: "IS_VALID(huft_C) u (huft_pool_'' u +\<^sub>p uint (hb_t_'' u))"
     proof -
-      have "unat (hb_t_'' s) < 0x4000"
+      have "unat (hb_t_'' s) < 0x40000"
         using htu used(2) by simp
       then have "IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p int (unat (hb_t_'' s)))"
         using pv unfolding pool_valid_def by blast
@@ -746,7 +746,7 @@ proof -
       using upc by (metis uint_nat)
     have vpc: "IS_VALID(huft_C) u (huft_pool_'' u +\<^sub>p uint (hb_u_'' s.[nat H] + (hb_i_'' u >> nat (H * int L))))"
     proof -
-      have "pc < 0x4000"
+      have "pc < 0x40000"
         using pcl used(2) by simp
       then have "IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p int pc)"
         using pv unfolding pool_valid_def by blast
@@ -776,7 +776,7 @@ proof -
       subgoal using shu shm swl swu slu HL hl1 hu(5) hu(7) H0 vpc by (simp add: word_sless_alt word_sle_eq INT_MAX_def)
       subgoal premises nf
       proof -
-        have nfu: "used + 1 + 2 ^ zb \<le> 0x3FFF"
+        have nfu: "used + 1 + 2 ^ zb \<le> 0x3FFFF"
           by (rule fit)
         have w2: "(2 + of_nat used :: 32 word) = of_nat (used + 2)" "(1 + of_nat used :: 32 word) + 1 = of_nat (used + 2)"
           by simp_all
@@ -793,7 +793,7 @@ proof -
         qed
         have dn: "d' = nat ((H + 1) * int L)"
           by (simp add: hu(3)[symmetric])
-        let ?rb = "t_C_update (\<lambda>r. UCAST(32 \<rightarrow> 16) (2 + huft_used_'' u))
+        let ?rb = "t_C_update (\<lambda>r. 2 + huft_used_'' u)
             (b_C_update (\<lambda>r. SCAST(32 signed \<rightarrow> 8) (hb_l_'' u)) (e_C_update (\<lambda>v. 0x10 + UCAST(32 \<rightarrow> 8) (of_nat zb :: 32 word)) r))"
         have e2: "fst (ent_of ?rb) = 16 + zb" "fst (snd (ent_of ?rb)) = L" "snd (snd (snd (ent_of ?rb))) = used + 2"
         proof -
@@ -805,8 +805,8 @@ proof -
             by (rule scast_ucast_down_same) simp
           have eb: "unat (SCAST(32 signed \<rightarrow> 8) (hb_l_'' u)) = L"
             unfolding sc sel(1) hu(8) using hu(7) by (simp add: unat_ucast unat_of_nat_eq)
-          have et: "unat (UCAST(32 \<rightarrow> 16) (2 + huft_used_'' u)) = used + 2"
-            unfolding us w2(1) using used(2) u2 by (simp add: unat_ucast)
+          have et: "unat (2 + huft_used_'' u) = used + 2"
+            unfolding us w2(1) using u2 by simp
           show "fst (ent_of ?rb) = 16 + zb" "fst (snd (ent_of ?rb)) = L" "snd (snd (snd (ent_of ?rb))) = used + 2"
             using ea eb et by (simp_all add: ent_of_def)
         qed
@@ -817,7 +817,7 @@ proof -
         have ne: "huft_pool_'' s +\<^sub>p int (used + 1) \<noteq> huft_pool_'' s +\<^sub>p int (unat (hb_t_'' s))"
           using ptr_add_inj_huft[of "huft_pool_'' s" "used + 1" "unat (hb_t_'' s)"] ht1 uf htu used(2) by auto
         show ?thesis
-          apply (rule newtab_sub_intro[where rz = "t_C_update (\<lambda>a. UCAST(32 \<rightarrow> 16) (1 + huft_used_'' u) + 1)
+          apply (rule newtab_sub_intro[where rz = "t_C_update (\<lambda>a. 1 + huft_used_'' u + 1)
                   (heap_huft_C s (huft_pool_'' s +\<^sub>p int (unat (hb_t_'' s))))"
                 and ra = "t_C_update (\<lambda>a. 0) (heap_huft_C s (huft_pool_'' s +\<^sub>p int (used + 1)))"
                 and rb = ?rb])
@@ -861,11 +861,11 @@ lemma huft_tables'_correct:
     and pv: "pool_valid s"
     and par: "int k > (H + 1) * int L \<Longrightarrow> 0 \<le> H \<Longrightarrow> unat (hb_u_'' s.[nat H]) + 2 ^ L \<le> used + 1"
     and ii: "int k > (H + 1) * int L \<Longrightarrow> 0 \<le> H \<Longrightarrow> unat (hb_i_'' s) < 2 ^ nat ((H + 1) * int L)"
-    and aa: "unat a < 2 ^ 16" and ub: "used \<le> 0x3FFF"
+    and aa: "unat a < 2 ^ 16" and ub: "used \<le> 0x3FFFF"
   defines "d' \<equiv> nat ((H + 1) * int L)"
   defines "zb \<equiv> tsize cc d' (min (G - d') L) k (unat a)"
   defines "pc \<equiv> unat (hb_u_'' s.[nat H]) + unat (hb_i_'' s) div 2 ^ nat (H * int L)"
-  assumes fit: "d' < k \<Longrightarrow> used + 1 + 2 ^ zb \<le> 0x3FFF"
+  assumes fit: "d' < k \<Longrightarrow> used + 1 + 2 ^ zb \<le> 0x3FFFF"
     and ht: "H = -1 \<Longrightarrow> hb_t_'' s = 0" "d' < k \<Longrightarrow> 0 \<le> H \<Longrightarrow> hb_t_'' s \<noteq> 0 \<and> unat (hb_t_'' s) \<le> used"
   shows "huft_tables' a \<bullet> s \<lbrace>\<lambda>r t.
      r = Result 0 \<and> (\<not> d' < k \<longrightarrow> t = s) \<and> (d' < k \<longrightarrow> newtab s t H L zb used pc)\<rbrace>"

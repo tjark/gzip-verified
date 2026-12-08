@@ -77,7 +77,7 @@ proof -
     by (rule ht)
   have ok: "hb.tabs_ok (pool_of t) TBL (length ks)" and sh: "hb.shape_ok TBL" and pa: "hb.paths_ok TBL (length ks)"
     and bd: "hb.bounded TBL" and rg: "hb.region TBL used" and po: "hb.path_ok pth TBL (length ks)"
-    and us: "unat (huft_used_'' t) = used" "used \<le> 0x3FFF"
+    and us: "unat (huft_used_'' t) = used" "used \<le> 0x3FFFF"
     and htt: "huft_t_'' t = of_nat (tu (pth ! 0))" and tz0: "tz (pth ! 0) = L"
     using br unfolding brel_def bcore_def by blast+
   have pne: "pth \<noteq> []"
@@ -88,7 +88,7 @@ proof -
     using bd p0 unfolding hb.bounded_def by fastforce
   have "tu (pth ! 0) + 2 ^ tz (pth ! 0) \<le> Suc used"
     using rg p0 unfolding hb.region_def by blast
-  then have "tu (pth ! 0) \<le> 16384"
+  then have "tu (pth ! 0) \<le> 262144"
     using us by linarith
   then have "tu (pth ! 0) < 2 ^ 32"
     by simp
@@ -297,14 +297,14 @@ theorem huft_build_tab:
     and l15: "\<forall>x \<in> set ls. x \<le> 15"
     and m: "huft_m_'' s = of_nat m0" "1 \<le> m0" "m0 \<le> 9"
     and sy: "\<forall>k. unat sa + k < unat n \<longrightarrow> IS_VALID(16 word) s (e +\<^sub>p int k) \<and> IS_VALID(16 word) s (d +\<^sub>p int k)"
-    and us: "unat (huft_used_'' s) = used" "used \<le> 0x3FFF" and pv: "pool_valid s"
+    and us: "unat (huft_used_'' s) = used" "used \<le> 0x3FFFF" and pv: "pool_valid s"
   defines "G \<equiv> fold max ls 0"
   defines "j0 \<equiv> LEAST k. 1 \<le> k \<and> count_list ls k \<noteq> 0"
   defines "L \<equiv> min (max m0 j0) G"
   defines "y \<equiv> 2 ^ G - kraft G ls"
   assumes kr: "kraft G ls \<le> 2 ^ G"
     and few: "(kraft G ls = 2 ^ G \<and> length (syms ls G) < 2 ^ Suc L) \<or> G \<le> 2 * L"
-    and bud3: "used + 3 \<le> 0x3FFF" and bud: "used + tb (length (hks ls G y)) G L \<le> 0x3FFF"
+    and bud3: "used + 3 \<le> 0x3FFFF" and bud: "used + tb (length (hks ls G y)) G L \<le> 0x3FFFF"
   shows "huft_build' b n sa d e \<bullet> s \<lbrace>\<lambda>r t.
     (G = 0 \<and> r = Result 0 \<and> huft_m_'' t = 1 \<and> unat (huft_used_'' t) = used + 3 \<and> unat (huft_t_'' t) = used + 2 \<and>
        (\<forall>j < 2. \<exists>nn tt. pool_of t (used + 2 + j) = Some (99, 1, nn, tt)) \<and> pool_valid t \<and>
@@ -314,7 +314,7 @@ theorem huft_build_tab:
      (\<exists>V. tab_ok ls G L V (pool_of t) (unat (huft_t_'' t)) (unat (huft_used_'' t)) \<and>
         (\<forall>v < length ls. ls ! v \<noteq> 0 \<longrightarrow> V (idx ls v) = symv (heap_w16 s) sa d e v)) \<and>
      used \<le> unat (huft_used_'' t) \<and> unat (huft_used_'' t) \<le> used + tb (length (hks ls G y)) G L \<and>
-     unat (huft_used_'' t) \<le> 0x3FFF \<and> pool_valid t \<and>
+     unat (huft_used_'' t) \<le> 0x3FFFF \<and> pool_valid t \<and>
      (\<forall>x \<le> used. pool_of t x = pool_of s x))\<rbrace>"
 proof -
   have lsG: "\<forall>x \<in> set ls. x \<le> G"
@@ -356,7 +356,7 @@ proof -
         done
       have tab: "tab_ok ls G L (\<lambda>m. hval (s0\<lparr>hb_p_'' := of_nat (min m (length (syms ls G)))\<rparr>)) (pool_of t) (unat (huft_t_'' t)) used'"
         by (rule brel_tab_ok[OF br su _ lsG]) (simp add: y_def)
-      have ut: "unat (huft_used_'' t) = used'" "used' \<le> 0x3FFF" "pool_valid t"
+      have ut: "unat (huft_used_'' t) = used'" "used' \<le> 0x3FFFF" "pool_valid t"
         and pf: "pfr s0 t TBL used'"
         using br unfolding brel_def bcore_def by blast+
       have uu: "used \<le> used'" and pfx: "\<forall>x \<le> used. pool_of t x = pool_of s x"
@@ -387,7 +387,7 @@ proof -
       have exV: "\<exists>V. tab_ok ls G L V (pool_of t) (unat (huft_t_'' t)) (unat (huft_used_'' t)) \<and>
           (\<forall>v < length ls. ls ! v \<noteq> 0 \<longrightarrow> V (idx ls v) = symv (heap_w16 s) sa d e v)"
         using tab[folded ut(1)] val by blast
-      have uu': "used \<le> unat (huft_used_'' t)" "unat (huft_used_'' t) \<le> 0x3FFF"
+      have uu': "used \<le> unat (huft_used_'' t)" "unat (huft_used_'' t) \<le> 0x3FFFF"
         using uu ut by simp_all
       have ub: "unat (huft_used_'' t) \<le> used + tb (length (hks ls G y)) G L"
         using brel_budget[OF br su] ut(1) ps0(2) us(1) unfolding y_def by simp

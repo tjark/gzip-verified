@@ -74,7 +74,12 @@ DECLARE(uch BUFFER_ALIGNED, window, 2L*WSIZE);
                 /* local variables */
 
 /* (T1) option and file variables omitted */
+#ifndef DEBUG
+static
+#endif
+       int verbose = 0;      /* be verbose (-v) */
        int level = 6;        /* compression level */
+       int exit_code = OK;   /* program exit code */
 
 /* (T7) gzip's option parsing in main: case '1' .. '9': level = optc - '0' */
 void set_level (int n)
@@ -215,6 +220,7 @@ get_method (bool first)                 /* (T1) no in */
         method = get_byte();
         if (method != DEFLATED) {
             /* (T1) gzip: "unknown method %d -- not supported" */
+            exit_code = ERROR;
             return -1;
         }
         /* (T1) work = unzip; omitted */
@@ -222,11 +228,13 @@ get_method (bool first)                 /* (T1) no in */
 
         if ((flags & ENCRYPTED) != 0) {
             /* (T1) gzip: "is encrypted -- not supported" */
+            exit_code = ERROR;
             return -1;
         }
         if ((flags & RESERVED) != 0) {
-            /* (T1) gzip: "has flags 0x%x -- not supported"; no --force */
-            return -1;
+            /* (T1) gzip: "has flags 0x%x -- not supported" */
+            exit_code = ERROR;
+            return -1;        /* (T1) no --force: if (force <= 1) */
         }
         stamp  = (ulg)get_byte();
         stamp |= ((ulg)get_byte()) << 8;
@@ -283,8 +291,9 @@ get_method (bool first)                 /* (T1) no in */
             if (header16 != crc16)
               {
                 /* (T1) gzip: "header checksum 0x%04x != computed
-                   checksum 0x%04x"; no --force */
-                return -1;
+                   checksum 0x%04x" */
+                exit_code = ERROR;
+                return -1;    /* (T1) no --force: if (force <= 1) */
               }
           }
 
@@ -301,6 +310,7 @@ get_method (bool first)                 /* (T1) no in */
 
     if (first) {                   /* (T1) part_nb == 1 */
         /* (T1) gzip: "not in gzip format" */
+        exit_code = ERROR;
         return -1;
     } else {
         if (hdr[0] == 0)               /* (T10) */
@@ -310,13 +320,15 @@ get_method (bool first)                 /* (T1) no in */
               continue;
             if (inbyte == EOF)
               {
-                /* (T1) gzip -v: "decompression OK, trailing zero bytes
-                   ignored" */
+                if (verbose)
+                  WARN ((stderr, "\n%s: %s: decompression OK, trailing zero bytes ignored\n",
+                         program_name, quotef (ifname)));
                 return -3;
               }
           }
 
-        /* (T1) gzip: "decompression OK, trailing garbage ignored" */
+        WARN((stderr, "\n%s: %s: decompression OK, trailing garbage ignored\n",
+              program_name, quotef (ifname)));
         return -2;
     }
 }
