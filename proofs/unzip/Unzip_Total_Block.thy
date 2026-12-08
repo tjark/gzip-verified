@@ -14,20 +14,20 @@ definition blk_decT :: "nat \<Rightarrow> bool list \<Rightarrow> nat \<Rightarr
 
 theorem inflate_block_total:
   fixes s :: lifted_globals
-  assumes st: "dec_state cs i os s" and i8: "i \<le> 8 * length cs"
+  assumes st: "dec_state cs obs i os s" and i8: "i \<le> 8 * length cs"
     and us: "unat (huft_used_'' s) = used" "used \<le> 4000" and pv: "pool_valid s" and ct: "ctabs_ok s"
-    and RL: "8 * length cs + 2 ^ 20 \<le> R" and bud: "length os + 258 * (R - i) \<le> unat (dst_cap_'' s)"
+    and RL: "8 * length cs + 2 ^ 20 \<le> R" and bud: "length obs + length os + 258 * (R - i) \<le> unat (dst_cap_'' s)"
   defines "fin \<equiv> pbits cs i 1" and "ty \<equiv> pbits cs (i + 1) 2"
-  shows "inflate_block' \<bullet> s \<lbrace>\<lambda>r t. r \<noteq> Result 0 \<or> (\<exists>i3 os2 ts. dec_state cs i3 os2 t \<and> i < i3 \<and>
-    lz_decode ts os = Some os2 \<and> length os2 + 258 * (R - i3) \<le> unat (dst_cap_'' s) \<and>
+  shows "inflate_block' \<bullet> s \<lbrace>\<lambda>r t. r \<noteq> Result 0 \<or> (\<exists>i3 os2 ts. dec_state cs obs i3 os2 t \<and> i < i3 \<and>
+    lz_decode ts os = Some os2 \<and> length obs + length os2 + 258 * (R - i3) \<le> unat (dst_cap_'' s) \<and>
     ((inflate_e_'' t = 0) \<longleftrightarrow> fin = 0) \<and> dst_cap_'' t = dst_cap_'' s \<and> pool_valid t \<and> dst_'' t = dst_'' s \<and>
-    ctabs_ok t \<and>
+    ctabs_ok t \<and> gfr s t \<and>
     (i3 \<le> 8 * length cs \<longrightarrow> blk_decT ty (bytes_bits cs) (i + 3) = Some (ts, i3)))\<rbrace>"
 proof -
   define i1 where "i1 = i + 1"
   define i2 where "i2 = i + 3"
   define w where "w = outcnt_'' s"
-  have st0: "dec_statel cs i os (bb_'' s) (bk_'' s) w s" and oc: "outcnt_'' s = w"
+  have st0: "dec_statel cs obs i os (bb_'' s) (bk_'' s) w s" and oc: "outcnt_'' s = w"
     using st by (simp_all add: dec_state_statel w_def)
   have W1: "unat (1 :: 32 word) \<le> 16" and M1: "(1 :: 32 word) = mask (unat (1 :: 32 word))"
     and W2: "unat (2 :: 32 word) \<le> 16" and M3: "(3 :: 32 word) = mask (unat (2 :: 32 word))"
@@ -41,13 +41,13 @@ proof -
     proof -
       obtain b1 k1 where r: "r = Result (b1, k1)" and mv1': "u32_of_ulg b1 AND 1 = (of_nat (pbits cs i (unat (1 :: 32 word))) :: 32 word)"
         and f2': "pbits cs i (unat (1 :: 32 word)) < 2 ^ unat (1 :: 32 word)"
-        and st1': "dec_statel cs (i + unat (1 :: 32 word)) os (b1 >> unat (1 :: 32 word)) (k1 - 1) w u1" and o1: "outcnt_'' u1 = w"
+        and st1': "dec_statel cs obs (i + unat (1 :: 32 word)) os (b1 >> unat (1 :: 32 word)) (k1 - 1) w u1" and o1: "outcnt_'' u1 = w"
         and e1: "dec_erase u1 = dec_erase s"
         using p by blast
       have u1w: "unat (1 :: 32 word) = 1"
         by simp
       have mv1: "u32_of_ulg b1 AND 1 = (of_nat fin :: 32 word)" and f2: "fin < 2"
-        and st1: "dec_statel cs i1 os (b1 >> 1) (k1 - 1) w u1"
+        and st1: "dec_statel cs obs i1 os (b1 >> 1) (k1 - 1) w u1"
         using mv1' f2' st1' unfolding fin_def i1_def u1w by simp_all
       define e where "e = UCAST(addr_bitsize \<rightarrow> 32 signed) b1 AND 1"
       have ee: "(e = 0) \<longleftrightarrow> fin = 0"
@@ -68,7 +68,7 @@ proof -
           by (metis unat_eq_zero)
       qed
       define u1' where "u1' = inflate_e_''_update (\<lambda>old. e) u1"
-      have st1': "dec_statel cs i1 os (b1 >> 1) (k1 - 1) w u1'" and o1': "outcnt_'' u1' = w"
+      have st1': "dec_statel cs obs i1 os (b1 >> 1) (k1 - 1) w u1'" and o1': "outcnt_'' u1' = w"
         using st1 o1 by (simp_all add: u1'_def)
       show ?thesis
         unfolding r
@@ -81,18 +81,18 @@ proof -
           obtain b2 k2 where r2: "r2 = Result (b2, k2)"
             and mv2': "u32_of_ulg b2 AND 3 = (of_nat (pbits cs i1 (unat (2 :: 32 word))) :: 32 word)"
             and ty4': "pbits cs i1 (unat (2 :: 32 word)) < 2 ^ unat (2 :: 32 word)"
-            and st2': "dec_statel cs (i1 + unat (2 :: 32 word)) os (b2 >> unat (2 :: 32 word)) (k2 - 2) w u2" and o2: "outcnt_'' u2 = w"
+            and st2': "dec_statel cs obs (i1 + unat (2 :: 32 word)) os (b2 >> unat (2 :: 32 word)) (k2 - 2) w u2" and o2: "outcnt_'' u2 = w"
             and e2: "dec_erase u2 = dec_erase u1'"
             using p2 by blast
           have u2w: "unat (2 :: 32 word) = 2" "i1 + 2 = i2" "pbits cs i1 2 = ty"
             unfolding i1_def i2_def ty_def by simp_all
           have mv2: "u32_of_ulg b2 AND 3 = (of_nat ty :: 32 word)" and ty4: "ty < 4"
-            and st2: "dec_statel cs i2 os (b2 >> 2) (k2 - 2) w u2"
+            and st2: "dec_statel cs obs i2 os (b2 >> 2) (k2 - 2) w u2"
             using mv2' ty4' st2' unfolding u2w by simp_all
           define u where "u = bk_''_update (\<lambda>old. k2 - 2) (bb_''_update (\<lambda>old. b2 >> 2) u2)"
           have e7: "u2\<lparr>outcnt_'' := w\<rparr> = u2"
             by (simp add: o2[symmetric])
-          have stu: "dec_state cs i2 os u"
+          have stu: "dec_state cs obs i2 os u"
             using statel_writeback[OF st2] unfolding u_def by (subst (asm) e7) simp
           have du0: "doe u = (doe s)\<lparr>inflate_e_'' := e\<rparr>"
           proof -
@@ -144,7 +144,7 @@ proof -
                 show "pool_valid u = pool_valid s"
                   using h by (simp add: pool_valid_def)
               qed
-              have budu: "length os + 258 * (R - i2) \<le> unat (dst_cap_'' u)"
+              have budu: "length obs + length os + 258 * (R - i2) \<le> unat (dst_cap_'' u)"
               proof -
                 have "258 * (R - i2) \<le> 258 * (R - i)"
                   unfolding i2_def by simp
@@ -185,18 +185,18 @@ proof -
                     then show ?thesis by simp
                   next
                     case True
-                    obtain xs i' where w1: "dec_state cs i' (os @ xs) t" "i2 < i'"
-                      "length (os @ xs) + 258 * (R - i') \<le> unat (dst_cap_'' u)" "doe t = doe u"
+                    obtain xs i' where w1: "dec_state cs obs i' (os @ xs) t" "i2 < i'"
+                      "length obs + length (os @ xs) + 258 * (R - i') \<le> unat (dst_cap_'' u)" "doe t = doe u"
                       "i' \<le> 8 * length cs \<longrightarrow> inflate_stored (bytes_bits cs) i2 = Some (map Lit xs, i')"
                       using w True by blast
                     have ii: "i < i'"
                       using w1(2) unfolding i2_def by simp
-                    have EX: "\<exists>i3 os2 ts. dec_state cs i3 os2 t \<and> i < i3 \<and> lz_decode ts os = Some os2 \<and>
-                        length os2 + 258 * (R - i3) \<le> unat (dst_cap_'' s) \<and> ((inflate_e_'' t = 0) \<longleftrightarrow> fin = 0) \<and>
-                        dst_cap_'' t = dst_cap_'' s \<and> pool_valid t \<and> dst_'' t = dst_'' s \<and> ctabs_ok t \<and>
+                    have EX: "\<exists>i3 os2 ts. dec_state cs obs i3 os2 t \<and> i < i3 \<and> lz_decode ts os = Some os2 \<and>
+                        length obs + length os2 + 258 * (R - i3) \<le> unat (dst_cap_'' s) \<and> ((inflate_e_'' t = 0) \<longleftrightarrow> fin = 0) \<and>
+                        dst_cap_'' t = dst_cap_'' s \<and> pool_valid t \<and> dst_'' t = dst_'' s \<and> ctabs_ok t \<and> gfr s t \<and>
                         (i3 \<le> 8 * length cs \<longrightarrow> blk_decT 0 (bytes_bits cs) (i + 3) = Some (ts, i3))"
                       apply (rule exI[of _ i'], rule exI[of _ "os @ xs"], rule exI[of _ "map Lit xs"])
-                      using w1 ii doe_sel[OF w1(4)] fin_e[of t] fr pvu ctabs_ok_doe[OF w1(4)] ctu lz_decode_lits[of xs os] 1
+                      using w1 ii doe_sel[OF w1(4)] fin_e[of t] fr pvu ctabs_ok_doe[OF w1(4)] ctu gfr_doe[OF w1(4) du0] lz_decode_lits[of xs os] 1
                       unfolding i2_def by (simp add: blk_decT_def)
                     show ?thesis
                       using EX by blast
@@ -214,19 +214,19 @@ proof -
                     then show ?thesis by simp
                   next
                     case True
-                    obtain i' os' toks where w1: "dec_state cs i' os' t" "i2 < i'" "lz_decode toks os = Some os'"
-                      "length os' + 258 * (R - i') \<le> unat (dst_cap_'' u)"
+                    obtain i' os' toks where w1: "dec_state cs obs i' os' t" "i2 < i'" "lz_decode toks os = Some os'"
+                      "length obs + length os' + 258 * (R - i') \<le> unat (dst_cap_'' u)"
                       "i' \<le> 8 * length cs \<longrightarrow> inflate_codes fixed_lit_lens fixed_dist_lens (bytes_bits cs) i2 = Some (toks, i')"
                       "dst_cap_'' t = dst_cap_'' u" "pool_valid t" "ble t = ble u"
                       using w True by blast
                     have ii: "i < i'"
                       using w1(2) unfolding i2_def by simp
-                    have EX: "\<exists>i3 os2 ts. dec_state cs i3 os2 t \<and> i < i3 \<and> lz_decode ts os = Some os2 \<and>
-                        length os2 + 258 * (R - i3) \<le> unat (dst_cap_'' s) \<and> ((inflate_e_'' t = 0) \<longleftrightarrow> fin = 0) \<and>
-                        dst_cap_'' t = dst_cap_'' s \<and> pool_valid t \<and> dst_'' t = dst_'' s \<and> ctabs_ok t \<and>
+                    have EX: "\<exists>i3 os2 ts. dec_state cs obs i3 os2 t \<and> i < i3 \<and> lz_decode ts os = Some os2 \<and>
+                        length obs + length os2 + 258 * (R - i3) \<le> unat (dst_cap_'' s) \<and> ((inflate_e_'' t = 0) \<longleftrightarrow> fin = 0) \<and>
+                        dst_cap_'' t = dst_cap_'' s \<and> pool_valid t \<and> dst_'' t = dst_'' s \<and> ctabs_ok t \<and> gfr s t \<and>
                         (i3 \<le> 8 * length cs \<longrightarrow> blk_decT (Suc 0) (bytes_bits cs) (i + 3) = Some (ts, i3))"
                       apply (rule exI[of _ i'], rule exI[of _ os'], rule exI[of _ toks])
-                      using w1 ii ble_sel(3,4)[OF w1(8)] fin_e[of t] fr ctabs_ok_ble[OF w1(8)] ctu 2
+                      using w1 ii ble_sel(3,4)[OF w1(8)] fin_e[of t] fr ctabs_ok_ble[OF w1(8)] ctu gfr_ble[OF w1(8) du0] 2
                       unfolding i2_def by (simp add: blk_decT_def)
                     show ?thesis
                       using EX by blast
@@ -244,19 +244,19 @@ proof -
                     then show ?thesis by simp
                   next
                     case True
-                    obtain i' os' toks where w1: "dec_state cs i' os' t" "i2 < i'" "lz_decode toks os = Some os'"
-                      "length os' + 258 * (R - i') \<le> unat (dst_cap_'' u)"
+                    obtain i' os' toks where w1: "dec_state cs obs i' os' t" "i2 < i'" "lz_decode toks os = Some os'"
+                      "length obs + length os' + 258 * (R - i') \<le> unat (dst_cap_'' u)"
                       "i' \<le> 8 * length cs \<longrightarrow> inflate_dynamic (bytes_bits cs) i2 = Some (toks, i')"
                       "dst_cap_'' t = dst_cap_'' u" "pool_valid t" "ble t = ble u"
                       using w True by blast
                     have ii: "i < i'"
                       using w1(2) unfolding i2_def by simp
-                    have EX: "\<exists>i3 os2 ts. dec_state cs i3 os2 t \<and> i < i3 \<and> lz_decode ts os = Some os2 \<and>
-                        length os2 + 258 * (R - i3) \<le> unat (dst_cap_'' s) \<and> ((inflate_e_'' t = 0) \<longleftrightarrow> fin = 0) \<and>
-                        dst_cap_'' t = dst_cap_'' s \<and> pool_valid t \<and> dst_'' t = dst_'' s \<and> ctabs_ok t \<and>
+                    have EX: "\<exists>i3 os2 ts. dec_state cs obs i3 os2 t \<and> i < i3 \<and> lz_decode ts os = Some os2 \<and>
+                        length obs + length os2 + 258 * (R - i3) \<le> unat (dst_cap_'' s) \<and> ((inflate_e_'' t = 0) \<longleftrightarrow> fin = 0) \<and>
+                        dst_cap_'' t = dst_cap_'' s \<and> pool_valid t \<and> dst_'' t = dst_'' s \<and> ctabs_ok t \<and> gfr s t \<and>
                         (i3 \<le> 8 * length cs \<longrightarrow> blk_decT 2 (bytes_bits cs) (i + 3) = Some (ts, i3))"
                       apply (rule exI[of _ i'], rule exI[of _ os'], rule exI[of _ toks])
-                      using w1 ii ble_sel(3,4)[OF w1(8)] fin_e[of t] fr ctabs_ok_ble[OF w1(8)] ctu 3
+                      using w1 ii ble_sel(3,4)[OF w1(8)] fin_e[of t] fr ctabs_ok_ble[OF w1(8)] ctu gfr_ble[OF w1(8) du0] 3
                       unfolding i2_def by (simp add: blk_decT_def)
                     show ?thesis
                       using EX by blast

@@ -164,8 +164,8 @@ qed
 text \<open>Reading input keeps the output state and the memory layout.\<close>
 
 lemma out_ok_dec_frame:
-  assumes ok: "out_ok os s" and mem: "mem_ok s" and fr: "dec_frame s t"
-  shows "out_ok os t"
+  assumes ok: "out_ok obs os s" and mem: "mem_ok s" and fr: "dec_frame s t"
+  shows "out_ok obs os t"
 proof -
   have er: "dec_erase t = dec_erase s"
     and ht: "\<forall>p. \<not> in_buf (inbuf_'' s) 32768 p \<longrightarrow> heap_w8 t p = heap_w8 s p"
@@ -181,14 +181,14 @@ proof -
     using ht din that by blast
   have hist: "out_hist os t"
     using ok hw unfolding out_ok_def out_raw_def out_hist_def by (simp add: sel)
-  have dl: "\<forall>j<length os - unat (outcnt_'' s). heap_w8 t (dst_'' s +\<^sub>p int j) = os ! j"
+  have dl: "\<forall>j<length obs + (length os - unat (outcnt_'' s)). heap_w8 t (dst_'' s +\<^sub>p int j) = (obs @ os) ! j"
   proof (intro allI impI)
-    fix j assume j: "j < length os - unat (outcnt_'' s)"
-    have "length os \<le> unat (dst_cap_'' s)"
+    fix j assume j: "j < length obs + (length os - unat (outcnt_'' s))"
+    have "length obs + length os \<le> unat (dst_cap_'' s)"
       using ok by (simp add: out_ok_def out_raw_def)
     then have "j < unat (dst_cap_'' s)"
       using j by simp
-    then show "heap_w8 t (dst_'' s +\<^sub>p int j) = os ! j"
+    then show "heap_w8 t (dst_'' s +\<^sub>p int j) = (obs @ os) ! j"
       using hd ok j by (simp add: out_ok_def out_raw_def Let_def)
   qed
   show ?thesis
@@ -243,8 +243,8 @@ qed
 
 subsection \<open>Primitives on the whole decoder state\<close>
 
-definition dec_state :: "byte list \<Rightarrow> nat \<Rightarrow> byte list \<Rightarrow> lifted_globals \<Rightarrow> bool" where
-  "dec_state cs i os s \<longleftrightarrow> dec_ok cs i s \<and> out_ok os s \<and> mem_ok s"
+definition dec_state :: "byte list \<Rightarrow> byte list \<Rightarrow> nat \<Rightarrow> byte list \<Rightarrow> lifted_globals \<Rightarrow> bool" where
+  "dec_state cs obs i os s \<longleftrightarrow> dec_ok cs i s \<and> out_ok obs os s \<and> mem_ok s"
 
 lemma dumpbits_frame: "dec_frame s (s\<lparr>bb_'' := x, bk_'' := y\<rparr>)"
   by (simp add: dec_frame_def dec_erase_def)
@@ -395,23 +395,23 @@ lemma doe_writeback [simp]: "doe (s\<lparr>outcnt_'' := w, bb_'' := x, bk_'' := 
 subsection \<open>The decoder state with the local copies \<open>b\<close>, \<open>k\<close>, \<open>w\<close>\<close>
 
 text \<open>
-  \<open>dec_statel cs i os b k w s\<close>: \<open>dec_state\<close> with the bit buffer in the locals \<open>b\<close>, \<open>k\<close> and the
+  \<open>dec_statel cs obs i os b k w s\<close>: \<open>dec_state\<close> with the bit buffer in the locals \<open>b\<close>, \<open>k\<close> and the
   window position in the local \<open>w\<close>; the globals \<open>bb\<close>, \<open>bk\<close>, \<open>outcnt\<close> are not meaningful.
 \<close>
 
-definition dec_statel :: "byte list \<Rightarrow> nat \<Rightarrow> byte list \<Rightarrow> ulg \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> lifted_globals \<Rightarrow> bool" where
-  "dec_statel cs i os b k w s \<longleftrightarrow> dec_okl cs i b k s \<and> out_ok os (s\<lparr>outcnt_'' := w\<rparr>) \<and> mem_ok s"
+definition dec_statel :: "byte list \<Rightarrow> byte list \<Rightarrow> nat \<Rightarrow> byte list \<Rightarrow> ulg \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> lifted_globals \<Rightarrow> bool" where
+  "dec_statel cs obs i os b k w s \<longleftrightarrow> dec_okl cs i b k s \<and> out_ok obs os (s\<lparr>outcnt_'' := w\<rparr>) \<and> mem_ok s"
 
 text \<open>Inside a code (after \<open>NEEDBITS\<close>, before \<open>DUMPBITS\<close>), the lookahead is tracked separately.\<close>
 
-definition dec_statelr :: "byte list \<Rightarrow> nat \<Rightarrow> byte list \<Rightarrow> ulg \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> lifted_globals \<Rightarrow> bool" where
-  "dec_statelr cs i os b k w s \<longleftrightarrow> dec_oklr cs i b k s \<and> out_ok os (s\<lparr>outcnt_'' := w\<rparr>) \<and> mem_ok s"
+definition dec_statelr :: "byte list \<Rightarrow> byte list \<Rightarrow> nat \<Rightarrow> byte list \<Rightarrow> ulg \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> lifted_globals \<Rightarrow> bool" where
+  "dec_statelr cs obs i os b k w s \<longleftrightarrow> dec_oklr cs i b k s \<and> out_ok obs os (s\<lparr>outcnt_'' := w\<rparr>) \<and> mem_ok s"
 
-lemma dec_statel_r: "dec_statel cs i os b k w s \<longleftrightarrow> dec_statelr cs i os b k w s \<and> la 7 k s"
+lemma dec_statel_r: "dec_statel cs obs i os b k w s \<longleftrightarrow> dec_statelr cs obs i os b k w s \<and> la 7 k s"
   by (auto simp: dec_statel_def dec_statelr_def dec_okl_def)
 
 lemma out_ok_bbk [simp]:
-  "out_ok os (bb_''_update fb x) = out_ok os x" "out_ok os (bk_''_update f x) = out_ok os x"
+  "out_ok obs os (bb_''_update fb x) = out_ok obs os x" "out_ok obs os (bk_''_update f x) = out_ok obs os x"
   by (simp_all add: out_ok_def out_raw_def out_hist_def)
 
 lemma mem_ok_upd [simp]:
@@ -426,22 +426,22 @@ lemma dec_okl_bbk [simp]:
   "dec_okl cs i b k (bb_''_update fb x) = dec_okl cs i b k x" "dec_okl cs i b k (bk_''_update f x) = dec_okl cs i b k x"
   by (simp_all add: dec_okl_def dec_oklr_def la_def)
 
-lemma dec_state_statel: "dec_state cs i os s \<longleftrightarrow> dec_statel cs i os (bb_'' s) (bk_'' s) (outcnt_'' s) s"
+lemma dec_state_statel: "dec_state cs obs i os s \<longleftrightarrow> dec_statel cs obs i os (bb_'' s) (bk_'' s) (outcnt_'' s) s"
   by (simp add: dec_state_def dec_statel_def dec_ok_dec_okl out_ok_outcnt_same)
 
 lemma statel_writeback:
-  assumes "dec_statel cs i os b k w s"
-  shows "dec_state cs i os (s\<lparr>outcnt_'' := w, bb_'' := b, bk_'' := k\<rparr>)"
+  assumes "dec_statel cs obs i os b k w s"
+  shows "dec_state cs obs i os (s\<lparr>outcnt_'' := w, bb_'' := b, bk_'' := k\<rparr>)"
 proof -
-  have "dec_okl cs i b k s" "out_ok os (s\<lparr>outcnt_'' := w\<rparr>)" "mem_ok s"
+  have "dec_okl cs i b k s" "out_ok obs os (s\<lparr>outcnt_'' := w\<rparr>)" "mem_ok s"
     using assms by (simp_all add: dec_statel_def)
   then show ?thesis
     unfolding dec_state_def dec_ok_dec_okl by simp
 qed
 
 lemma DUMPBITS_statelr:
-  assumes "dec_statelr cs i os b k w s" "n \<le> k"
-  shows "dec_statelr cs (i + unat n) os (b >> unat n) (k - n) w s"
+  assumes "dec_statelr cs obs i os b k w s" "n \<le> k"
+  shows "dec_statelr cs obs (i + unat n) os (b >> unat n) (k - n) w s"
 proof -
   have d: "dec_oklr cs i b k s"
     using assms(1) by (simp add: dec_statelr_def)
@@ -460,10 +460,10 @@ proof -
 qed
 
 lemma DUMPBITS_statel:
-  assumes "dec_statel cs i os b k w s" "n \<le> k"
-  shows "dec_statel cs (i + unat n) os (b >> unat n) (k - n) w s"
+  assumes "dec_statel cs obs i os b k w s" "n \<le> k"
+  shows "dec_statel cs obs (i + unat n) os (b >> unat n) (k - n) w s"
 proof -
-  have r: "dec_statelr cs i os b k w s" and l: "la 7 k s"
+  have r: "dec_statelr cs obs i os b k w s" and l: "la 7 k s"
     using assms(1) by (simp_all add: dec_statel_r)
   have "la 7 (k - n) s"
     using la_mono[OF la_dump[OF l assms(2)]] by simp
@@ -479,8 +479,8 @@ lemma la_need_dump:
   using la_mono[OF la_dump[OF assms(1,2)]] assms(3) by simp
 
 lemma dec_framel_out_ok:
-  assumes ok: "out_ok os (s\<lparr>outcnt_'' := w\<rparr>)" and mem: "mem_ok s" and fr: "dec_framel s t"
-  shows "out_ok os (t\<lparr>outcnt_'' := w\<rparr>)"
+  assumes ok: "out_ok obs os (s\<lparr>outcnt_'' := w\<rparr>)" and mem: "mem_ok s" and fr: "dec_framel s t"
+  shows "out_ok obs os (t\<lparr>outcnt_'' := w\<rparr>)"
 proof -
   have "dec_frame (s\<lparr>outcnt_'' := w\<rparr>) (t\<lparr>outcnt_'' := w\<rparr>)"
   proof -
@@ -530,7 +530,7 @@ proof -
 qed
 
 lemma NEEDBITS_full:
-  assumes "dec_statelr cs i os b k w s" "la L k s" "n \<le> 16"
+  assumes "dec_statelr cs obs i os b k w s" "la L k s" "n \<le> 16"
   shows "whileLoop (\<lambda>(b, k) s. k < n)
       (\<lambda>(b, k).
           do {
@@ -550,10 +550,10 @@ lemma NEEDBITS_full:
             return (b, k + 8)
           })
       (b, k) \<bullet> s
-    \<lbrace>\<lambda>r t. \<exists>b' k'. r = Result (b', k') \<and> dec_statelr cs i os b' k' w t \<and> la (max L (unat n - 1)) k' t \<and> n \<le> k' \<and>
+    \<lbrace>\<lambda>r t. \<exists>b' k'. r = Result (b', k') \<and> dec_statelr cs obs i os b' k' w t \<and> la (max L (unat n - 1)) k' t \<and> n \<le> k' \<and>
        dst_cap_'' t = dst_cap_'' s \<and> doe t = doe s \<and> (outcnt_'' s = w \<longrightarrow> outcnt_'' t = w)\<rbrace>"
 proof -
-  have d: "dec_oklr cs i b k s" and o: "out_ok os (s\<lparr>outcnt_'' := w\<rparr>)" and m: "mem_ok s"
+  have d: "dec_oklr cs i b k s" and o: "out_ok obs os (s\<lparr>outcnt_'' := w\<rparr>)" and m: "mem_ok s"
     using assms(1) by (simp_all add: dec_statelr_def)
   show ?thesis
     apply (rule runs_to_weaken[OF NEEDBITS_loop[OF d assms(2,3)]])
@@ -562,7 +562,7 @@ proof -
       obtain b' k' where q: "r = Result (b', k')" "dec_oklr cs i b' k' t" "n \<le> k'" "dec_framel s t"
         "outcnt_'' s = w \<longrightarrow> outcnt_'' t = w" "la (max L (unat n - 1)) k' t"
         using p by blast
-      have "out_ok os (t\<lparr>outcnt_'' := w\<rparr>)" "mem_ok t" "doe t = doe s" "dst_cap_'' t = dst_cap_'' s"
+      have "out_ok obs os (t\<lparr>outcnt_'' := w\<rparr>)" "mem_ok t" "doe t = doe s" "dst_cap_'' t = dst_cap_'' s"
         using dec_framel_out_ok[OF o m q(4)] dec_framel_mem_ok[OF m q(4)] dec_framel_doe[OF q(4)] by simp_all
       then show ?thesis
         using q unfolding dec_statelr_def by blast
@@ -571,17 +571,17 @@ proof -
 qed
 
 lemma put_slide_full:
-  assumes "dec_statel cs i os b k w s" "length os < unat (dst_cap_'' s)"
-  shows "put_slide C w \<bullet> s \<lbrace>\<lambda>r t. \<exists>w'. r = Result w' \<and> dec_statel cs i (os @ [C s]) b k w' t \<and>
+  assumes "dec_statel cs obs i os b k w s" "length obs + length os < unat (dst_cap_'' s)"
+  shows "put_slide C w \<bullet> s \<lbrace>\<lambda>r t. \<exists>w'. r = Result w' \<and> dec_statel cs obs i (os @ [C s]) b k w' t \<and>
            dst_cap_'' t = dst_cap_'' s \<and> doe t = doe s\<rbrace>"
 proof -
-  have d: "dec_okl cs i b k s" and o: "out_ok os (s\<lparr>outcnt_'' := w\<rparr>)" and m: "mem_ok s"
+  have d: "dec_okl cs i b k s" and o: "out_ok obs os (s\<lparr>outcnt_'' := w\<rparr>)" and m: "mem_ok s"
     using assms(1) by (simp_all add: dec_statel_def)
   show ?thesis
   proof (rule runs_to_weaken[OF put_slide_correct[OF o m assms(2)]])
     fix r t
-    assume a: "\<exists>w'. r = Result w' \<and> out_ok (os @ [C s]) (t\<lparr>outcnt_'' := w'\<rparr>) \<and> out_frame s t"
-    then obtain w' where a: "r = Result w'" "out_ok (os @ [C s]) (t\<lparr>outcnt_'' := w'\<rparr>)" "out_frame s t"
+    assume a: "\<exists>w'. r = Result w' \<and> out_ok obs (os @ [C s]) (t\<lparr>outcnt_'' := w'\<rparr>) \<and> out_frame s t"
+    then obtain w' where a: "r = Result w'" "out_ok obs (os @ [C s]) (t\<lparr>outcnt_'' := w'\<rparr>)" "out_frame s t"
       by blast
     then have er: "out_erase t = out_erase s"
       by (simp add: out_frame_def)
@@ -589,7 +589,7 @@ proof -
       using dec_okl_out_frame[OF d m a(3)] .
     have "mem_ok t"
       using mem_ok_out_frame[OF m a(3)] .
-    then show "\<exists>w'. r = Result w' \<and> dec_statel cs i (os @ [C s]) b k w' t \<and>
+    then show "\<exists>w'. r = Result w' \<and> dec_statel cs obs i (os @ [C s]) b k w' t \<and>
            dst_cap_'' t = dst_cap_'' s \<and> doe t = doe s"
       using a dt out_erase_sel[OF er] doe_out[OF er] by (auto simp: dec_statel_def)
   qed
@@ -598,7 +598,7 @@ qed
 subsection \<open>Reading values from the bit buffer\<close>
 
 lemma read16:
-  assumes "dec_statelr cs j os b k w t" "16 \<le> k" "get_bits (bytes_bits cs) j 16 = Some (v, j + 16)"
+  assumes "dec_statelr cs obs j os b k w t" "16 \<le> k" "get_bits (bytes_bits cs) j 16 = Some (v, j + 16)"
   shows "unat (b AND 0xFFFF) = v"
 proof -
   have bo: "buf_ok cs j (unat k) (unat b)"
@@ -614,7 +614,7 @@ proof -
 qed
 
 lemma read_byte:
-  assumes "dec_statelr cs j os b k w t" "8 \<le> k" "j + 8 \<le> 8 * length cs"
+  assumes "dec_statelr cs obs j os b k w t" "8 \<le> k" "j + 8 \<le> 8 * length cs"
   shows "UCAST(addr_bitsize \<rightarrow> 8) b = of_nat (bits_nat (take 8 (drop j (bytes_bits cs))))"
 proof -
   have bo: "buf_ok cs j (unat k) (unat b)"
@@ -632,10 +632,10 @@ qed
 subsection \<open>\<open>inflate_stored\<close>\<close>
 
 theorem inflate_stored'_correct:
-  assumes st: "dec_state cs i os s"
+  assumes st: "dec_state cs obs i os s"
     and sp: "inflate_stored (bytes_bits cs) i = Some (map Lit xs, i')"
-    and room: "length os + length xs \<le> unat (dst_cap_'' s)"
-  shows "inflate_stored' \<bullet> s \<lbrace>\<lambda>r t. r = Result 0 \<and> dec_state cs i' (os @ xs) t \<and> doe t = doe s\<rbrace>"
+    and room: "length obs + length os + length xs \<le> unat (dst_cap_'' s)"
+  shows "inflate_stored' \<bullet> s \<lbrace>\<lambda>r t. r = Result 0 \<and> dec_state cs obs i' (os @ xs) t \<and> doe t = doe s\<rbrace>"
 proof -
   let ?p = "(i + 7) div 8 * 8" and ?bs = "bytes_bits cs"
   obtain n ys where g1: "get_bits ?bs ?p 16 = Some (n, ?p + 16)"
@@ -645,7 +645,7 @@ proof -
     by (rule inflate_stored_SomeE[OF sp])
   have ys: "ys = xs"
     using ts by (simp add: inj_map_eq_map inj_def)
-  have stl: "dec_statel cs i os (bb_'' s) (bk_'' s) (outcnt_'' s) s"
+  have stl: "dec_statel cs obs i os (bb_'' s) (bk_'' s) (outcnt_'' s) s"
     using st by (simp add: dec_state_statel)
   have d: "dec_ok cs i s"
     using st by (simp add: dec_state_def)
@@ -660,7 +660,7 @@ proof -
   qed
   have le7: "bk_'' s AND 7 \<le> bk_'' s"
     by (rule word_and_le2)
-  have st0: "dec_statel cs ?p os (bb_'' s >> unat (bk_'' s AND 7)) (bk_'' s - (bk_'' s AND 7)) (outcnt_'' s) s"
+  have st0: "dec_statel cs obs ?p os (bb_'' s >> unat (bk_'' s AND 7)) (bk_'' s - (bk_'' s AND 7)) (outcnt_'' s) s"
     using DUMPBITS_statel[OF stl le7] p by simp
   note st0' = st0[unfolded dec_statel_r]
   have len_bs: "length ?bs = 8 * length cs"
@@ -676,7 +676,7 @@ proof -
       by (simp add: word_less_nat_alt)
   qed
   define I where "I = (\<lambda>(b :: ulg, k :: 32 word, m :: 32 word, w :: 32 word) t. \<exists>j \<le> n. unat m = n - j \<and>
-      dec_statel cs (?p + 32 + 8 * j) (os @ take j xs) b k w t \<and> dst_cap_'' t = dst_cap_'' s \<and> doe t = doe s)"
+      dec_statel cs obs (?p + 32 + 8 * j) (os @ take j xs) b k w t \<and> dst_cap_'' t = dst_cap_'' s \<and> doe t = doe s)"
   show ?thesis
     unfolding inflate_stored'_def
     apply (simp only: put_slide_bind)
@@ -686,12 +686,12 @@ proof -
     apply clarsimp
     subgoal premises p0 for t b' k'
     proof -
-      from p0 have s1: "dec_statelr cs ?p os b' k' (outcnt_'' s) t" and s1l: "la 15 k' t" and s1k: "0x10 \<le> k'"
+      from p0 have s1: "dec_statelr cs obs ?p os b' k' (outcnt_'' s) t" and s1l: "la 15 k' t" and s1k: "0x10 \<le> k'"
         and c1: "dst_cap_'' t = dst_cap_'' s" and d1: "doe t = doe s"
         by simp_all
       have v1: "unat (b' AND 0xFFFF) = n"
         using read16[OF s1 s1k] g1 by simp
-      have st2: "dec_statel cs (?p + 16) os (b' >> 16) (k' - 0x10) (outcnt_'' s) t"
+      have st2: "dec_statel cs obs (?p + 16) os (b' >> 16) (k' - 0x10) (outcnt_'' s) t"
       proof -
         have "la (max 7 (unat (0x10 :: 32 word) - 1)) k' t"
           using s1l by simp
@@ -707,7 +707,7 @@ proof -
         apply clarsimp
         subgoal premises p1 for t2 b2 k2
         proof -
-          from p1 have s3: "dec_statelr cs (?p + 16) os b2 k2 (outcnt_'' s) t2" and s3l: "la 15 k2 t2"
+          from p1 have s3: "dec_statelr cs obs (?p + 16) os b2 k2 (outcnt_'' s) t2" and s3l: "la 15 k2 t2"
             and s3k: "0x10 \<le> k2"
             and c2: "dst_cap_'' t2 = dst_cap_'' s" and d2: "doe t2 = doe s"
             using c1 d1 by simp_all
@@ -715,7 +715,7 @@ proof -
             using read16[OF s3 s3k] g2 by simp
           have eq: "b' AND 0xFFFF = NOT b2 AND 0xFFFF"
             using v1 v3 unat_not_and_FFFF[of b2] n by (simp add: word_unat_eq_iff)
-          have st4: "dec_statel cs (?p + 32) os (b2 >> 16) (k2 - 0x10) (outcnt_'' s) t2"
+          have st4: "dec_statel cs obs (?p + 32) os (b2 >> 16) (k2 - 0x10) (outcnt_'' s) t2"
           proof -
             have "la (max 7 (unat (0x10 :: 32 word) - 1)) k2 t2"
               using s3l by simp
@@ -737,7 +737,7 @@ proof -
             subgoal premises pe for b k m w t
             proof -
               obtain j where j: "j \<le> n" "unat m = n - j"
-                and sj: "dec_statel cs (?p + 32 + 8 * j) (os @ take j xs) b k w t"
+                and sj: "dec_statel cs obs (?p + 32 + 8 * j) (os @ take j xs) b k w t"
                 and cj: "dst_cap_'' t = dst_cap_'' s" and dj: "doe t = doe s"
                 using pe unfolding I_def by auto
               have jn: "j = n"
@@ -751,14 +751,14 @@ proof -
             subgoal premises pb for b k m w t
             proof -
               obtain j where j: "j \<le> n" "unat m = n - j"
-                and sj: "dec_statel cs (?p + 32 + 8 * j) (os @ take j xs) b k w t"
+                and sj: "dec_statel cs obs (?p + 32 + 8 * j) (os @ take j xs) b k w t"
                 and cj: "dst_cap_'' t = dst_cap_'' s" and dj: "doe t = doe s"
                 using pb unfolding I_def by auto
               have m0': "m \<noteq> 0"
                 using pb by simp
               have jn: "j < n"
                 using j m0' by (simp add: unat_eq_zero[symmetric])
-              have roomj: "length (os @ take j xs) < unat (dst_cap_'' t)"
+              have roomj: "length obs + length (os @ take j xs) < unat (dst_cap_'' t)"
                 using room jn nx cj by simp
               have um: "unat (m - 1) = n - Suc j"
               proof -
@@ -774,7 +774,7 @@ proof -
                 apply clarsimp
                 subgoal premises pn for t3 b3 k3
                 proof -
-                  from pn have s5: "dec_statel cs (?p + 32 + 8 * j) (os @ take j xs) b3 k3 w t3"
+                  from pn have s5: "dec_statel cs obs (?p + 32 + 8 * j) (os @ take j xs) b3 k3 w t3"
                     and k8: "8 \<le> k3" and c3: "dst_cap_'' t3 = dst_cap_'' s" and d3: "doe t3 = doe s"
                     using cj dj by (simp_all add: dec_statel_r)
                   have pos: "?p + 32 + 8 * j + 8 \<le> 8 * length cs"
@@ -786,7 +786,7 @@ proof -
                     then show ?thesis
                       using xs jn by simp
                   qed
-                  have room3: "length (os @ take j xs) < unat (dst_cap_'' t3)"
+                  have room3: "length obs + length (os @ take j xs) < unat (dst_cap_'' t3)"
                     using roomj c3 cj by simp
                   show ?thesis
                     apply runs_to_vcg
@@ -794,13 +794,13 @@ proof -
                     apply clarsimp
                     subgoal premises pw for w4 t4
                     proof -
-                      from pw have s6: "dec_statel cs (?p + 32 + 8 * j) (os @ take j xs @ [UCAST(addr_bitsize \<rightarrow> 8) b3]) b3 k3 w4 t4"
+                      from pw have s6: "dec_statel cs obs (?p + 32 + 8 * j) (os @ take j xs @ [UCAST(addr_bitsize \<rightarrow> 8) b3]) b3 k3 w4 t4"
                         and c4: "dst_cap_'' t4 = dst_cap_'' s" and d4: "doe t4 = doe s"
                         using c3 d3 by simp_all
-                      have "dec_statel cs (?p + 32 + 8 * j + unat (8 :: 32 word)) (os @ take j xs @ [UCAST(addr_bitsize \<rightarrow> 8) b3])
+                      have "dec_statel cs obs (?p + 32 + 8 * j + unat (8 :: 32 word)) (os @ take j xs @ [UCAST(addr_bitsize \<rightarrow> 8) b3])
                               (b3 >> unat (8 :: 32 word)) (k3 - 8) w4 t4"
                         using DUMPBITS_statel[OF s6 k8] .
-                      then have s7: "dec_statel cs (?p + 32 + 8 * Suc j) (os @ take (Suc j) xs) (b3 >> 8) (k3 - 8) w4 t4"
+                      then have s7: "dec_statel cs obs (?p + 32 + 8 * Suc j) (os @ take (Suc j) xs) (b3 >> 8) (k3 - 8) w4 t4"
                         using byte jn nx by (simp add: take_Suc_conv_app_nth add.assoc)
                       have "unat (m - 1) < unat m"
                         using um j jn by simp

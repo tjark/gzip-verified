@@ -1946,9 +1946,6 @@ proof -
     by simp_all
   have e1: "hbe ?s1 = hbe s" "pool_of ?s1 = pool_of s" "huft_used_'' ?s1 = huft_used_'' s"
     by (simp_all add: hbe_def pool_of_hbupd)
-  have kne: "kraft (fold max ls 0) ls \<le> 2 ^ fold max ls 0 \<Longrightarrow>
-      (kraft (fold max ls 0) ls < 2 ^ fold max ls 0) = (2 ^ fold max ls 0 \<noteq> kraft (fold max ls 0) ls)"
-    by auto
   note rc = hb_rest_total[OF ls1 n l15 m1 m(2,3) sy1 hs1 us1 us(2) pv1]
   show ?thesis
     unfolding huft_build_split
@@ -1971,8 +1968,13 @@ proof -
     apply (rule disjI2)
     apply (elim conjE exE)
     apply (intro conjI)
-    apply (assumption | simp add: not_le kne)+
-    apply blast+
+         apply assumption
+        apply assumption
+       apply (simp only: neq0_conv One_nat_def)
+      apply assumption
+     apply assumption
+    apply (intro exI conjI)
+    apply assumption+
     done
 qed
 

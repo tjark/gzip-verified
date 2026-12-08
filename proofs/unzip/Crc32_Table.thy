@@ -8,8 +8,8 @@ subsection \<open>The table\<close>
 
 text \<open>The entries of \<open>crc32_sliceby8_table\<close> (\<^file>\<open>../../code/gnulib/crc-sliceby8.h\<close>), row, column and value.\<close>
 
-definition tab_list :: "(nat \<times> nat \<times> 32 word) list" where
-  "tab_list = [
+definition tab_row0 :: "(nat \<times> nat \<times> 32 word) list" where
+  "tab_row0 = [
      (0, 0, 0x00000000),
      (0, 1, 0x77073096),
      (0, 2, 0xEE0E612C),
@@ -265,7 +265,10 @@ definition tab_list :: "(nat \<times> nat \<times> 32 word) list" where
      (0, 252, 0xB40BBE37),
      (0, 253, 0xC30C8EA1),
      (0, 254, 0x5A05DF1B),
-     (0, 255, 0x2D02EF8D),
+     (0, 255, 0x2D02EF8D)]"
+
+definition tab_row1 :: "(nat \<times> nat \<times> 32 word) list" where
+  "tab_row1 = [
      (1, 0, 0x00000000),
      (1, 1, 0x191B3141),
      (1, 2, 0x32366282),
@@ -521,7 +524,10 @@ definition tab_list :: "(nat \<times> nat \<times> 32 word) list" where
      (1, 252, 0xB809AEB1),
      (1, 253, 0xA1129FF0),
      (1, 254, 0x8A3FCC33),
-     (1, 255, 0x9324FD72),
+     (1, 255, 0x9324FD72)]"
+
+definition tab_row2 :: "(nat \<times> nat \<times> 32 word) list" where
+  "tab_row2 = [
      (2, 0, 0x00000000),
      (2, 1, 0x01C26A37),
      (2, 2, 0x0384D46E),
@@ -777,7 +783,10 @@ definition tab_list :: "(nat \<times> nat \<times> 32 word) list" where
      (2, 252, 0xBCDE8AB4),
      (2, 253, 0xBD1CE083),
      (2, 254, 0xBF5A5EDA),
-     (2, 255, 0xBE9834ED),
+     (2, 255, 0xBE9834ED)]"
+
+definition tab_row3 :: "(nat \<times> nat \<times> 32 word) list" where
+  "tab_row3 = [
      (3, 0, 0x00000000),
      (3, 1, 0xB8BC6765),
      (3, 2, 0xAA09C88B),
@@ -1033,7 +1042,10 @@ definition tab_list :: "(nat \<times> nat \<times> 32 word) list" where
      (3, 252, 0xCCB0A91F),
      (3, 253, 0x740CCE7A),
      (3, 254, 0x66B96194),
-     (3, 255, 0xDE0506F1),
+     (3, 255, 0xDE0506F1)]"
+
+definition tab_row4 :: "(nat \<times> nat \<times> 32 word) list" where
+  "tab_row4 = [
      (4, 0, 0x00000000),
      (4, 1, 0x3D6029B0),
      (4, 2, 0x7AC05360),
@@ -1289,7 +1301,10 @@ definition tab_list :: "(nat \<times> nat \<times> 32 word) list" where
      (4, 252, 0x8DC4BD5C),
      (4, 253, 0xB0A494EC),
      (4, 254, 0xF704EE3C),
-     (4, 255, 0xCA64C78C),
+     (4, 255, 0xCA64C78C)]"
+
+definition tab_row5 :: "(nat \<times> nat \<times> 32 word) list" where
+  "tab_row5 = [
      (5, 0, 0x00000000),
      (5, 1, 0xCB5CD3A5),
      (5, 2, 0x4DC8A10B),
@@ -1545,7 +1560,10 @@ definition tab_list :: "(nat \<times> nat \<times> 32 word) list" where
      (5, 252, 0x6250D962),
      (5, 253, 0xA90C0AC7),
      (5, 254, 0x2F987869),
-     (5, 255, 0xE4C4ABCC),
+     (5, 255, 0xE4C4ABCC)]"
+
+definition tab_row6 :: "(nat \<times> nat \<times> 32 word) list" where
+  "tab_row6 = [
      (6, 0, 0x00000000),
      (6, 1, 0xA6770BB4),
      (6, 2, 0x979F1129),
@@ -1801,7 +1819,10 @@ definition tab_list :: "(nat \<times> nat \<times> 32 word) list" where
      (6, 252, 0xA3DE50AD),
      (6, 253, 0x05A95B19),
      (6, 254, 0x34414184),
-     (6, 255, 0x92364A30),
+     (6, 255, 0x92364A30)]"
+
+definition tab_row7 :: "(nat \<times> nat \<times> 32 word) list" where
+  "tab_row7 = [
      (7, 0, 0x00000000),
      (7, 1, 0xCCAA009E),
      (7, 2, 0x4225077D),
@@ -2059,6 +2080,11 @@ definition tab_list :: "(nat \<times> nat \<times> 32 word) list" where
      (7, 254, 0xEAE10678),
      (7, 255, 0x264B06E6)]"
 
+text \<open>The whole table, row by row (eight definitions keep each command short).\<close>
+
+definition tab_list :: "(nat \<times> nat \<times> 32 word) list" where
+  "tab_list = tab_row0 @ tab_row1 @ tab_row2 @ tab_row3 @ tab_row4 @ tab_row5 @ tab_row6 @ tab_row7"
+
 definition tupd :: "nat \<times> nat \<times> 32 word \<Rightarrow> 32 word[256][8] \<Rightarrow> 32 word[256][8]" where
   "tupd e a = (case e of (i, j, v) \<Rightarrow> fupdate i (fupdate j (\<lambda>_. v)) a)"
 
@@ -2084,16 +2110,78 @@ fun fold_tupd_conv ct =
 
 lemma table_fold: "crc32_sliceby8_table = fold tupd tab_list (ARRAY _ _. 0)"
   apply (subst crc32_sliceby8_table_def)
-  apply (subst tab_list_def)
-  apply (tactic \<open>CONVERSION (HOLogic.Trueprop_conv (Conv.arg_conv fold_tupd_conv)) 1\<close>)
+  apply (simp only: tab_list_def fold_append comp_apply)
+  apply (simp only: tab_row0_def tab_row1_def tab_row2_def tab_row3_def
+    tab_row4_def tab_row5_def tab_row6_def tab_row7_def)
+  apply (tactic \<open>CONVERSION (HOLogic.Trueprop_conv (Conv.arg_conv
+    (Conv.bottom_conv (K (Conv.try_conv fold_tupd_conv)) \<^context>))) 1\<close>)
   apply (simp only: One_nat_def)
   done
 
+text \<open>The entries and their positions, checked by evaluation row by row.\<close>
+
+lemma tab_row0_values: "\<forall>(i, j, v) \<in> set tab_row0. v = (crc32_shift ^^ (8 * Suc i)) (of_nat j)"
+  by eval
+
+lemma tab_row1_values: "\<forall>(i, j, v) \<in> set tab_row1. v = (crc32_shift ^^ (8 * Suc i)) (of_nat j)"
+  by eval
+
+lemma tab_row2_values: "\<forall>(i, j, v) \<in> set tab_row2. v = (crc32_shift ^^ (8 * Suc i)) (of_nat j)"
+  by eval
+
+lemma tab_row3_values: "\<forall>(i, j, v) \<in> set tab_row3. v = (crc32_shift ^^ (8 * Suc i)) (of_nat j)"
+  by eval
+
+lemma tab_row4_values: "\<forall>(i, j, v) \<in> set tab_row4. v = (crc32_shift ^^ (8 * Suc i)) (of_nat j)"
+  by eval
+
+lemma tab_row5_values: "\<forall>(i, j, v) \<in> set tab_row5. v = (crc32_shift ^^ (8 * Suc i)) (of_nat j)"
+  by eval
+
+lemma tab_row6_values: "\<forall>(i, j, v) \<in> set tab_row6. v = (crc32_shift ^^ (8 * Suc i)) (of_nat j)"
+  by eval
+
+lemma tab_row7_values: "\<forall>(i, j, v) \<in> set tab_row7. v = (crc32_shift ^^ (8 * Suc i)) (of_nat j)"
+  by eval
+
 lemma tab_list_values: "\<forall>(i, j, v) \<in> set tab_list. v = (crc32_shift ^^ (8 * Suc i)) (of_nat j)"
+  unfolding tab_list_def set_append ball_Un
+  using tab_row0_values tab_row1_values tab_row2_values tab_row3_values
+    tab_row4_values tab_row5_values tab_row6_values tab_row7_values by blast
+
+lemma tab_row0_keys: "map (\<lambda>(i, j, v). (i, j)) tab_row0 = map (Pair 0) [0..<256]"
+  by eval
+
+lemma tab_row1_keys: "map (\<lambda>(i, j, v). (i, j)) tab_row1 = map (Pair 1) [0..<256]"
+  by eval
+
+lemma tab_row2_keys: "map (\<lambda>(i, j, v). (i, j)) tab_row2 = map (Pair 2) [0..<256]"
+  by eval
+
+lemma tab_row3_keys: "map (\<lambda>(i, j, v). (i, j)) tab_row3 = map (Pair 3) [0..<256]"
+  by eval
+
+lemma tab_row4_keys: "map (\<lambda>(i, j, v). (i, j)) tab_row4 = map (Pair 4) [0..<256]"
+  by eval
+
+lemma tab_row5_keys: "map (\<lambda>(i, j, v). (i, j)) tab_row5 = map (Pair 5) [0..<256]"
+  by eval
+
+lemma tab_row6_keys: "map (\<lambda>(i, j, v). (i, j)) tab_row6 = map (Pair 6) [0..<256]"
+  by eval
+
+lemma tab_row7_keys: "map (\<lambda>(i, j, v). (i, j)) tab_row7 = map (Pair 7) [0..<256]"
+  by eval
+
+lemma upt_256_rows: "concat (map (\<lambda>i. map (Pair i) [0..<256]) [0..<8]) =
+    map (Pair 0) [0..<256] @ map (Pair 1) [0..<256] @ map (Pair 2) [0..<256] @ map (Pair 3) [0..<256] @
+    map (Pair 4) [0..<256] @ map (Pair 5) [0..<256] @ map (Pair 6) [0..<256] @ map (Pair 7) [0..<256]"
   by eval
 
 lemma tab_list_keys: "map (\<lambda>(i, j, v). (i, j)) tab_list = concat (map (\<lambda>i. map (Pair i) [0..<256]) [0..<8])"
-  by eval
+  unfolding upt_256_rows tab_list_def map_append
+  by (simp only: tab_row0_keys tab_row1_keys tab_row2_keys tab_row3_keys
+    tab_row4_keys tab_row5_keys tab_row6_keys tab_row7_keys)
 
 lemma fold_tupd_other:
   assumes "(i, j) \<notin> set (map (\<lambda>(i, j, v). (i, j)) L)" "i < 8" "j < 256"
@@ -2154,7 +2242,7 @@ theorem table_entry:
   shows "crc32_sliceby8_table.[i].[j] = (crc32_shift ^^ (8 * Suc i)) (of_nat j)"
 proof -
   have d: "distinct (map (\<lambda>(i, j, v). (i, j)) tab_list)"
-    by eval
+    unfolding tab_list_keys by eval
   have "(i, j) \<in> set (map (\<lambda>(i, j, v). (i, j)) tab_list)"
     unfolding tab_list_keys using assms by force
   then obtain v where m: "(i, j, v) \<in> set tab_list"

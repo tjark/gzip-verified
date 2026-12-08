@@ -135,28 +135,28 @@ proof -
 qed
 
 lemma framel_statel:
-  assumes st: "dec_statel cs i os b k w s" and fr: "dec_framel s t" and ok: "dec_okl cs i b' k' t"
-  shows "dec_statel cs i os b' k' w t"
+  assumes st: "dec_statel cs obs i os b k w s" and fr: "dec_framel s t" and ok: "dec_okl cs i b' k' t"
+  shows "dec_statel cs obs i os b' k' w t"
 proof -
-  have o: "out_ok os (s\<lparr>outcnt_'' := w\<rparr>)" and m: "mem_ok s"
+  have o: "out_ok obs os (s\<lparr>outcnt_'' := w\<rparr>)" and m: "mem_ok s"
     using st by (simp_all add: dec_statel_def)
   show ?thesis
     unfolding dec_statel_def using ok dec_framel_out_ok[OF o m fr] dec_framel_mem_ok[OF m fr] by simp
 qed
 
 lemma framel_statelr:
-  assumes st: "dec_statelr cs i os b k w s" and fr: "dec_framel s t" and ok: "dec_oklr cs i b' k' t"
-  shows "dec_statelr cs i os b' k' w t"
+  assumes st: "dec_statelr cs obs i os b k w s" and fr: "dec_framel s t" and ok: "dec_oklr cs i b' k' t"
+  shows "dec_statelr cs obs i os b' k' w t"
 proof -
-  have o: "out_ok os (s\<lparr>outcnt_'' := w\<rparr>)" and m: "mem_ok s"
+  have o: "out_ok obs os (s\<lparr>outcnt_'' := w\<rparr>)" and m: "mem_ok s"
     using st by (simp_all add: dec_statelr_def)
   show ?thesis
     unfolding dec_statelr_def using ok dec_framel_out_ok[OF o m fr] dec_framel_mem_ok[OF m fr] by simp
 qed
 
 lemma NBU_dyn:
-  assumes st: "dec_statelr cs i os b k w s" and l: "la L k s" and oc: "outcnt_'' s = w" and n: "n \<le> 16"
-  shows "NBU n w (b, k) \<bullet> s \<lbrace>\<lambda>r t. \<exists>b' k'. r = Result (b', k') \<and> dec_statelr cs i os b' k' w t \<and>
+  assumes st: "dec_statelr cs obs i os b k w s" and l: "la L k s" and oc: "outcnt_'' s = w" and n: "n \<le> 16"
+  shows "NBU n w (b, k) \<bullet> s \<lbrace>\<lambda>r t. \<exists>b' k'. r = Result (b', k') \<and> dec_statelr cs obs i os b' k' w t \<and>
     la (max L (unat n - 1)) k' t \<and> n \<le> k' \<and> outcnt_'' t = w \<and> dec_erase t = dec_erase s\<rbrace>"
 proof -
   have d: "dec_oklr cs i b k s"
@@ -178,8 +178,8 @@ proof -
 qed
 
 lemma NB_dyn:
-  assumes st: "dec_statelr cs i os b k w s" and l: "la L k s" and oc: "outcnt_'' s = w" and n: "n \<le> 16"
-  shows "NB n w (b, k) \<bullet> s \<lbrace>\<lambda>r t. \<exists>b' k'. r = Result (b', k') \<and> dec_statelr cs i os b' k' w t \<and>
+  assumes st: "dec_statelr cs obs i os b k w s" and l: "la L k s" and oc: "outcnt_'' s = w" and n: "n \<le> 16"
+  shows "NB n w (b, k) \<bullet> s \<lbrace>\<lambda>r t. \<exists>b' k'. r = Result (b', k') \<and> dec_statelr cs obs i os b' k' w t \<and>
     la (max L (unat n - 1)) k' t \<and> n \<le> k' \<and> outcnt_'' t = w \<and> dec_erase t = dec_erase s\<rbrace>"
 proof -
   have d: "dec_oklr cs i b k s"
@@ -203,11 +203,11 @@ qed
 text \<open>Reading a field of \<open>W\<close> bits: the value, and the state after \<open>DUMPBITS(W)\<close>.\<close>
 
 lemma NBU_field:
-  assumes st: "dec_statel cs j os b k w s" and oc: "outcnt_'' s = w"
+  assumes st: "dec_statel cs obs j os b k w s" and oc: "outcnt_'' s = w"
     and W: "unat W \<le> 16" and M: "M = mask (unat W)"
     and gb: "get_bits (bytes_bits cs) j (unat W) = Some (r, j')"
   shows "NBU W w (b, k) \<bullet> s \<lbrace>\<lambda>res t. \<exists>b' k'. res = Result (b', k') \<and> (u32_of_ulg b' AND M :: 32 word) = of_nat r \<and> r < 2 ^ unat W \<and>
-    dec_statel cs j' os (b' >> unat W) (k' - W) w t \<and> outcnt_'' t = w \<and> dec_erase t = dec_erase s\<rbrace>"
+    dec_statel cs obs j' os (b' >> unat W) (k' - W) w t \<and> outcnt_'' t = w \<and> dec_erase t = dec_erase s\<rbrace>"
 proof -
   have rv: "r = pbits cs j (unat W)" "j' = j + unat W"
     using get_bits_pbits[OF gb] by simp_all
@@ -220,7 +220,7 @@ proof -
           st[unfolded dec_statel_r, THEN conjunct2] oc Wl]])
     subgoal premises p for res t
     proof -
-      obtain b' k' where q: "res = Result (b', k')" "dec_statelr cs j os b' k' w t" "W \<le> k'"
+      obtain b' k' where q: "res = Result (b', k')" "dec_statelr cs obs j os b' k' w t" "W \<le> k'"
         "outcnt_'' t = w" "dec_erase t = dec_erase s" "la (max 7 (unat W - 1)) k' t"
         using p by blast
       have bo: "buf_ok cs j (unat k') (unat b')"
@@ -238,7 +238,7 @@ proof -
       qed
       have mw: "u32_of_ulg b' AND M = (of_nat r :: 32 word)"
         using mv by (metis word_unat.Rep_inverse)
-      have sd: "dec_statel cs j' os (b' >> unat W) (k' - W) w t"
+      have sd: "dec_statel cs obs j' os (b' >> unat W) (k' - W) w t"
         using DUMPBITS_statelr[OF q(2) q(3)] la_need_dump[OF q(6) q(3)] rv(2) by (simp add: dec_statel_r)
       show ?thesis
         using q mw rl sd by blast
@@ -339,9 +339,9 @@ lemma RLD_bind:
 
 lemma RLD_correct:
   assumes tabs: "bl_tab bt (nat bl) tlb (pool_of s)" "length bt = 19" and b: "0 \<le> bl" "bl \<le> 16"
-    and st: "dec_statel cs j os b k w s" and oc: "outcnt_'' s = w"
+    and st: "dec_statel cs obs j os b k w s" and oc: "outcnt_'' s = w"
     and dec: "decode_sym bt (bytes_bits cs) j = Some (sy, j1)"
-  shows "RLD tlb bl w b k \<bullet> s \<lbrace>\<lambda>r t. \<exists>b' k'. r = Result (b', of_nat sy, k') \<and> dec_statel cs j1 os b' k' w t \<and>
+  shows "RLD tlb bl w b k \<bullet> s \<lbrace>\<lambda>r t. \<exists>b' k'. r = Result (b', of_nat sy, k') \<and> dec_statel cs obs j1 os b' k' w t \<and>
     outcnt_'' t = w \<and> dec_erase t = dec_erase s\<rbrace>"
 proof -
   obtain tt where pe: "pool_of s (unat tlb + sbits (pbit cs) j (nat bl)) = Some (16, bt ! sy, sy, tt)"
@@ -364,7 +364,7 @@ proof -
     apply (simp only: Result_eq_Result Result_neq_Exn simp_thms prod.case case_exception_or_result_Result)
     subgoal premises p for r u b1 k1
     proof -
-      have st1: "dec_statelr cs j os b1 k1 w u" and bk1: "nat bl \<le> unat k1" and o1: "outcnt_'' u = w"
+      have st1: "dec_statelr cs obs j os b1 k1 w u" and bk1: "nat bl \<le> unat k1" and o1: "outcnt_'' u = w"
         and e1: "dec_erase u = dec_erase s" and la1: "la (max 7 (nat bl - 1)) k1 u"
         using p lw by (simp_all add: word_le_nat_alt)
       have pu: "pool_of u = pool_of s"
@@ -401,7 +401,7 @@ proof -
         using bL l16 by (simp add: unat_of_nat_eq)
       have bk1': "(of_nat (bt ! sy) :: 32 word) \<le> k1"
         using bL bk1 ub by (simp add: word_le_nat_alt)
-      have st2: "dec_statel cs j1 os (b1 >> bt ! sy) (k1 - of_nat (bt ! sy)) w u"
+      have st2: "dec_statel cs obs j1 os (b1 >> bt ! sy) (k1 - of_nat (bt ! sy)) w u"
       proof -
         have "la (max 7 (unat (word_of_int bl :: 32 word) - 1)) k1 u"
           using la1 lw by simp
@@ -426,7 +426,7 @@ qed
 
 subsection \<open>Repeating a code length\<close>
 
-lemma dec_statel_ll [simp]: "dec_statel cs i os b k w (ll_''_update f y) = dec_statel cs i os b k w y"
+lemma dec_statel_ll [simp]: "dec_statel cs obs i os b k w (ll_''_update f y) = dec_statel cs obs i os b k w y"
   by (simp add: dec_statel_def dec_okl_def dec_oklr_def la_def out_ok_def out_raw_def out_hist_def mem_ok_def valid_buf_def
       src_ok_def bytes_at_def inb_ok_def inb_hist_def eof_ok_def)
 
@@ -491,7 +491,7 @@ qed
 
 lemma rep_branch:
   fixes s :: lifted_globals and n W C M x R :: "32 word" and i :: int
-  assumes st: "dec_statel cs j os b k w s" and oc: "outcnt_'' s = w"
+  assumes st: "dec_statel cs obs j os b k w s" and oc: "outcnt_'' s = w"
     and W: "unat W \<le> 16" "Wn = unat W" and M: "M = mask (unat W)" and C: "unat C + 2 ^ unat W \<le> 139"
     and gb: "get_bits (bytes_bits cs) j (unat W) = Some (r, j')"
     and i0: "0 \<le> i" and room: "nat i + (unat C + r) \<le> unat n" and n316: "unat n \<le> 316"
@@ -511,7 +511,7 @@ lemma rep_branch:
        })
      } :: (int, ulg \<times> int \<times> 32 word \<times> 32 word, lifted_globals) exn_monad) \<bullet> s
     \<lbrace>\<lambda>res t. \<exists>b' k'. res = Result (b', i + int (unat C + r), k', R) \<and>
-      dec_statel cs j' os b' k' w t \<and> outcnt_'' t = w \<and> lerase t = lerase s \<and>
+      dec_statel cs obs j' os b' k' w t \<and> outcnt_'' t = w \<and> lerase t = lerase s \<and>
       ll_'' t = afill (ll_'' s) (nat i) (nat i + (unat C + r)) x\<rbrace>"
 proof -
   have r139: "r < 139"
@@ -529,7 +529,7 @@ proof -
     apply (simp only: Result_eq_Result Result_neq_Exn simp_thms prod.case case_exception_or_result_Result)
     subgoal premises p for res u b1 k1
     proof -
-      have mw: "u32_of_ulg b1 AND M = (of_nat r :: 32 word)" and st1: "dec_statel cs j' os (b1 >> unat W) (k1 - W) w u"
+      have mw: "u32_of_ulg b1 AND M = (of_nat r :: 32 word)" and st1: "dec_statel cs obs j' os (b1 >> unat W) (k1 - W) w u"
         and o1: "outcnt_'' u = w" and e1: "dec_erase u = dec_erase s"
         using p by simp_all
       have cw: "C + (u32_of_ulg b1 AND M) = of_nat (unat C + r)"
@@ -633,10 +633,10 @@ definition rl_body :: "32 word \<Rightarrow> int \<Rightarrow> 32 word \<Rightar
               })))
    })"
 
-definition rlq :: "nat list \<Rightarrow> nat \<Rightarrow> byte list \<Rightarrow> byte list \<Rightarrow> nat list \<Rightarrow> nat \<Rightarrow> nat list \<Rightarrow> 32 word \<Rightarrow>
+definition rlq :: "byte list \<Rightarrow> nat list \<Rightarrow> nat \<Rightarrow> byte list \<Rightarrow> byte list \<Rightarrow> nat list \<Rightarrow> nat \<Rightarrow> nat list \<Rightarrow> 32 word \<Rightarrow>
     lifted_globals \<Rightarrow> (int option, ulg \<times> int \<times> 32 word \<times> 32 word) exception_or_result \<Rightarrow> lifted_globals \<Rightarrow> bool" where
-  "rlq bt N cs os lens i' acc w s r t \<longleftrightarrow> lerase t = lerase s \<and> (\<exists>b2 i2 k2 l2 j2 acc2. r = Result (b2, i2, k2, l2) \<and>
-     dec_statel cs j2 os b2 k2 w t \<and> outcnt_'' t = w \<and> read_lens bt N (bytes_bits cs) j2 (unat l2) acc2 = Some (lens, i') \<and>
+  "rlq obs bt N cs os lens i' acc w s r t \<longleftrightarrow> lerase t = lerase s \<and> (\<exists>b2 i2 k2 l2 j2 acc2. r = Result (b2, i2, k2, l2) \<and>
+     dec_statel cs obs j2 os b2 k2 w t \<and> outcnt_'' t = w \<and> read_lens bt N (bytes_bits cs) j2 (unat l2) acc2 = Some (lens, i') \<and>
      0 \<le> i2 \<and> nat i2 = length acc2 \<and> length acc < length acc2 \<and> length acc2 \<le> N \<and>
      (\<forall>k < length acc2. aview (ll_'' t) k = acc2 ! k) \<and> unat l2 < 16)"
 
@@ -655,7 +655,7 @@ qed
 
 lemma rep_case:
   fixes s :: lifted_globals and n W C M x :: "32 word" and i :: int
-  assumes st: "dec_statel cs j1 os b1 k1 w u" and o1: "outcnt_'' u = w" and lu: "lerase u = lerase s"
+  assumes st: "dec_statel cs obs j1 os b1 k1 w u" and o1: "outcnt_'' u = w" and lu: "lerase u = lerase s"
     and llu: "ll_'' u = ll_'' s"
     and W: "unat W \<le> 16" "Wn = unat W" and M: "M = mask (unat W)" and C: "unat C + 2 ^ unat W \<le> 139"
     and gb: "get_bits (bytes_bits cs) j1 (unat W) = Some (r, j')"
@@ -678,7 +678,7 @@ lemma rep_case:
          return (shiftr b Wn, i, k - W, x)
        })
      } :: (int, ulg \<times> int \<times> 32 word \<times> 32 word, lifted_globals) exn_monad) \<bullet> u
-    \<lbrace>rlq bt (unat n) cs os lens i' acc w s\<rbrace>"
+    \<lbrace>rlq obs bt (unat n) cs os lens i' acc w s\<rbrace>"
 proof -
   have room': "nat i + (unat C + r) \<le> unat n"
     using room ia by simp
@@ -689,7 +689,7 @@ proof -
     apply (rule runs_to_weaken[OF rep_branch[OF st o1 W M C gb i0 room' n316]])
     subgoal premises q for res t
     proof -
-      obtain b' k' where q1: "res = Result (b', i + int (unat C + r), k', x)" "dec_statel cs j' os b' k' w t"
+      obtain b' k' where q1: "res = Result (b', i + int (unat C + r), k', x)" "dec_statel cs obs j' os b' k' w t"
         "outcnt_'' t = w" "lerase t = lerase u" "ll_'' t = afill (ll_'' u) (nat i) (nat i + (unat C + r)) x"
         using q by blast
       have av: "\<forall>k < length (acc @ replicate (unat C + r) (unat x)). aview (ll_'' t) k = (acc @ replicate (unat C + r) (unat x)) ! k"
@@ -712,11 +712,11 @@ qed
 lemma rl_step:
   fixes s :: lifted_globals and n tlb l :: "32 word" and bl i :: int
   assumes tabs: "bl_tab bt (nat bl) tlb (pool_of s)" "length bt = 19" and b: "0 \<le> bl" "bl \<le> 16"
-    and st: "dec_statel cs j os b k w s" and oc: "outcnt_'' s = w"
+    and st: "dec_statel cs obs j os b k w s" and oc: "outcnt_'' s = w"
     and sp: "read_lens bt (unat n) (bytes_bits cs) j (unat l) acc = Some (lens, i')"
     and i0: "0 \<le> i" and ia: "nat i = length acc" and lt: "length acc < unat n" and n316: "unat n \<le> 316"
     and la: "\<forall>k < length acc. aview (ll_'' s) k = acc ! k" and l16: "unat l < 16"
-  shows "rl_body tlb bl n w (b, i, k, l) \<bullet> s \<lbrace>rlq bt (unat n) cs os lens i' acc w s\<rbrace>"
+  shows "rl_body tlb bl n w (b, i, k, l) \<bullet> s \<lbrace>rlq obs bt (unat n) cs os lens i' acc w s\<rbrace>"
   using sp lt
 proof (cases rule: read_lens_SomeE)
   case (lit sy j1)
@@ -732,7 +732,7 @@ proof (cases rule: read_lens_SomeE)
     apply (rule runs_to_weaken[OF RLD_correct[OF tabs b st oc lit(1)]])
     subgoal premises p for r t
     proof -
-      obtain b1 k1 where r: "r = Result (b1, of_nat sy, k1)" and st1: "dec_statel cs j1 os b1 k1 w t"
+      obtain b1 k1 where r: "r = Result (b1, of_nat sy, k1)" and st1: "dec_statel cs obs j1 os b1 k1 w t"
         and o1: "outcnt_'' t = w" and e1: "dec_erase t = dec_erase s"
         using p by blast
       have llt: "ll_'' t = ll_'' s"
@@ -785,7 +785,7 @@ next
     apply (rule runs_to_weaken[OF RLD_correct[OF tabs b st oc rep(1)]])
     subgoal premises p for ra t
     proof -
-      obtain b1 k1 where r: "ra = Result (b1, of_nat 16, k1)" and st1: "dec_statel cs j1 os b1 k1 w t"
+      obtain b1 k1 where r: "ra = Result (b1, of_nat 16, k1)" and st1: "dec_statel cs obs j1 os b1 k1 w t"
         and o1: "outcnt_'' t = w" and e1: "dec_erase t = dec_erase s"
         using p by blast
       have llt: "ll_'' t = ll_'' s"
@@ -815,7 +815,7 @@ next
     apply (rule runs_to_weaken[OF RLD_correct[OF tabs b st oc z3(1)]])
     subgoal premises p for ra t
     proof -
-      obtain b1 k1 where r: "ra = Result (b1, of_nat 17, k1)" and st1: "dec_statel cs j1 os b1 k1 w t"
+      obtain b1 k1 where r: "ra = Result (b1, of_nat 17, k1)" and st1: "dec_statel cs obs j1 os b1 k1 w t"
         and o1: "outcnt_'' t = w" and e1: "dec_erase t = dec_erase s"
         using p by blast
       have llt: "ll_'' t = ll_'' s"
@@ -849,7 +849,7 @@ next
     apply (rule runs_to_weaken[OF RLD_correct[OF tabs b st oc z7(1)]])
     subgoal premises p for ra t
     proof -
-      obtain b1 k1 where r: "ra = Result (b1, of_nat 18, k1)" and st1: "dec_statel cs j1 os b1 k1 w t"
+      obtain b1 k1 where r: "ra = Result (b1, of_nat 18, k1)" and st1: "dec_statel cs obs j1 os b1 k1 w t"
         and o1: "outcnt_'' t = w" and e1: "dec_erase t = dec_erase s"
         using p sy18 by blast
       have llt: "ll_'' t = ll_'' s"
@@ -870,15 +870,15 @@ subsection \<open>The loop reading the code lengths\<close>
 theorem rl_loop:
   fixes s :: lifted_globals and n tlb :: "32 word" and bl :: int
   assumes tabs: "bl_tab bt (nat bl) tlb (pool_of s)" "length bt = 19" and b: "0 \<le> bl" "bl \<le> 16"
-    and st: "dec_statel cs i os b0 k0 w s" and oc: "outcnt_'' s = w"
+    and st: "dec_statel cs obs i os b0 k0 w s" and oc: "outcnt_'' s = w"
     and sp: "read_lens bt (unat n) (bytes_bits cs) i 0 [] = Some (lens, i')"
     and n316: "unat n \<le> 316"
   shows "whileLoop (\<lambda>(b, i, k, l) s. word_of_int i < n) (rl_body tlb bl n w) (b0, 0, k0, 0) \<bullet> s
-    \<lbrace>\<lambda>r t. \<exists>b' i2 k' l'. r = Result (b', i2, k', l') \<and> dec_statel cs i' os b' k' w t \<and> outcnt_'' t = w \<and>
+    \<lbrace>\<lambda>r t. \<exists>b' i2 k' l'. r = Result (b', i2, k', l') \<and> dec_statel cs obs i' os b' k' w t \<and> outcnt_'' t = w \<and>
       length lens = unat n \<and> (\<forall>k < unat n. aview (ll_'' t) k = lens ! k) \<and> lerase t = lerase s\<rbrace>"
 proof -
   define W where "W = (\<lambda>(v :: ulg \<times> int \<times> 32 word \<times> 32 word) (t :: lifted_globals). case v of (b, i, k, l) \<Rightarrow>
-    \<exists>j2 acc2. dec_statel cs j2 os b k w t \<and> outcnt_'' t = w \<and>
+    \<exists>j2 acc2. dec_statel cs obs j2 os b k w t \<and> outcnt_'' t = w \<and>
     read_lens bt (unat n) (bytes_bits cs) j2 (unat l) acc2 = Some (lens, i') \<and> 0 \<le> i \<and> nat i = length acc2 \<and>
     length acc2 \<le> unat n \<and> (\<forall>k < length acc2. aview (ll_'' t) k = acc2 ! k) \<and> unat l < 16)"
   define LI where "LI = (\<lambda>(r :: (int option, ulg \<times> int \<times> 32 word \<times> 32 word) exception_or_result) (t :: lifted_globals).
@@ -905,7 +905,7 @@ proof -
         by (cases v) auto
       have nl: "\<not> word_of_int i2 < n" and lt: "lerase t = lerase s" and w: "W (b2, i2, k2, l2) t"
         using p unfolding LI_def v by simp_all
-      obtain j2 acc2 where w1: "dec_statel cs j2 os b2 k2 w t" "outcnt_'' t = w"
+      obtain j2 acc2 where w1: "dec_statel cs obs j2 os b2 k2 w t" "outcnt_'' t = w"
         "read_lens bt (unat n) (bytes_bits cs) j2 (unat l2) acc2 = Some (lens, i')" "0 \<le> i2" "nat i2 = length acc2"
         "length acc2 \<le> unat n" "\<forall>k < length acc2. aview (ll_'' t) k = acc2 ! k"
         using w unfolding W_def by auto
@@ -924,7 +924,7 @@ proof -
         by (cases v) auto
       have il: "word_of_int i2 < n" and lt: "lerase t = lerase s" and w: "W (b2, i2, k2, l2) t"
         using p unfolding LI_def v by simp_all
-      obtain j2 acc2 where w1: "dec_statel cs j2 os b2 k2 w t" "outcnt_'' t = w"
+      obtain j2 acc2 where w1: "dec_statel cs obs j2 os b2 k2 w t" "outcnt_'' t = w"
         "read_lens bt (unat n) (bytes_bits cs) j2 (unat l2) acc2 = Some (lens, i')" "0 \<le> i2" "nat i2 = length acc2"
         "length acc2 \<le> unat n" "\<forall>k < length acc2. aview (ll_'' t) k = acc2 ! k" "unat l2 < 16"
         using w unfolding W_def by auto
@@ -938,7 +938,7 @@ proof -
         subgoal premises q for r u
         proof -
           obtain b3 i3 k3 l3 j3 acc3 where q1: "lerase u = lerase t" "r = Result (b3, i3, k3, l3)"
-            "dec_statel cs j3 os b3 k3 w u" "outcnt_'' u = w"
+            "dec_statel cs obs j3 os b3 k3 w u" "outcnt_'' u = w"
             "read_lens bt (unat n) (bytes_bits cs) j3 (unat l3) acc3 = Some (lens, i')"
             "0 \<le> i3" "nat i3 = length acc3" "length acc2 < length acc3" "length acc3 \<le> unat n"
             "\<forall>k < length acc3. aview (ll_'' u) k = acc3 ! k" "unat l3 < 16"

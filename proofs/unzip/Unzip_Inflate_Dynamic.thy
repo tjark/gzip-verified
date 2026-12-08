@@ -132,16 +132,16 @@ subsection \<open>Frames\<close>
 
 lemma dec_statel_hbe:
   assumes "hbe t = hbe y"
-  shows "dec_statel cs i os b k w t = dec_statel cs i os b k w y"
+  shows "dec_statel cs obs i os b k w t = dec_statel cs obs i os b k w y"
 proof -
-  have e: "dec_statel cs i os b k w (hbe x) = dec_statel cs i os b k w x" for x
+  have e: "dec_statel cs obs i os b k w (hbe x) = dec_statel cs obs i os b k w x" for x
     by (simp add: hbe_def dec_statel_def dec_okl_def dec_oklr_def la_def out_ok_def out_raw_def out_hist_def mem_ok_def
         valid_buf_def src_ok_def bytes_at_def inb_ok_def inb_hist_def eof_ok_def)
   show ?thesis
     using e[of t] e[of y] assms by simp
 qed
 
-lemma dec_statel_hm [simp]: "dec_statel cs i os b k w (huft_m_''_update g y) = dec_statel cs i os b k w y"
+lemma dec_statel_hm [simp]: "dec_statel cs obs i os b k w (huft_m_''_update g y) = dec_statel cs obs i os b k w y"
   by (simp add: dec_statel_def dec_okl_def dec_oklr_def la_def out_ok_def out_raw_def out_hist_def mem_ok_def
       valid_buf_def src_ok_def bytes_at_def inb_ok_def inb_hist_def eof_ok_def)
 
@@ -468,10 +468,10 @@ subsection \<open>The code length code lengths\<close>
 
 lemma bl_loop1:
   fixes s :: lifted_globals and nb :: "32 word"
-  assumes st: "dec_statel cs j os b0 k0 w s" and oc: "outcnt_'' s = w"
+  assumes st: "dec_statel cs obs j os b0 k0 w s" and oc: "outcnt_'' s = w"
     and gl: "get_bits_list (bytes_bits cs) j 3 (unat nb) = Some (cl, j')" and nb: "unat nb \<le> 19"
   shows "whileLoop (\<lambda>(ba, j, k) s. j < nb) (bl_body w) (b0, 0, k0) \<bullet> s
-    \<lbrace>\<lambda>r t. \<exists>b' k'. r = Result (b', nb, k') \<and> dec_statel cs j' os b' k' w t \<and> outcnt_'' t = w \<and> lerase t = lerase s \<and>
+    \<lbrace>\<lambda>r t. \<exists>b' k'. r = Result (b', nb, k') \<and> dec_statel cs obs j' os b' k' w t \<and> outcnt_'' t = w \<and> lerase t = lerase s \<and>
       (\<forall>k < unat nb. aview (ll_'' t) (Deflate_Spec.border ! k) = cl ! k) \<and>
       (\<forall>k. unat nb \<le> k \<longrightarrow> k < 19 \<longrightarrow> aview (ll_'' t) (Deflate_Spec.border ! k) = aview (ll_'' s) (Deflate_Spec.border ! k))\<rbrace>"
 proof -
@@ -480,7 +480,7 @@ proof -
   have Bd: "\<And>a b. a < 19 \<Longrightarrow> b < 19 \<Longrightarrow> B ! a = B ! b \<longleftrightarrow> a = b"
     unfolding B_def using border_facts(1,2) by (simp add: nth_eq_iff_index_eq)
   define I where "I = (\<lambda>(v :: ulg \<times> 32 word \<times> 32 word) (t :: lifted_globals). case v of (b, jw, k) \<Rightarrow>
-    unat jw \<le> unat nb \<and> dec_statel cs (j + 3 * unat jw) os b k w t \<and> outcnt_'' t = w \<and> lerase t = lerase s \<and>
+    unat jw \<le> unat nb \<and> dec_statel cs obs (j + 3 * unat jw) os b k w t \<and> outcnt_'' t = w \<and> lerase t = lerase s \<and>
     (\<forall>k < unat jw. aview (ll_'' t) (B ! k) = cl ! k) \<and>
     (\<forall>k. unat jw \<le> k \<longrightarrow> k < 19 \<longrightarrow> aview (ll_'' t) (B ! k) = aview (ll_'' s) (B ! k)))"
   show ?thesis
@@ -503,7 +503,7 @@ proof -
     proof -
       obtain b jw k where v: "v = (b, jw, k)"
         by (cases v) auto
-      have jl: "jw < nb" and il: "unat jw \<le> unat nb" and stt: "dec_statel cs (j + 3 * unat jw) os b k w t"
+      have jl: "jw < nb" and il: "unat jw \<le> unat nb" and stt: "dec_statel cs obs (j + 3 * unat jw) os b k w t"
         and ot: "outcnt_'' t = w" and lt: "lerase t = lerase s"
         and done1: "\<forall>k < unat jw. aview (ll_'' t) (B ! k) = cl ! k"
         and rest: "\<forall>k. unat jw \<le> k \<longrightarrow> k < 19 \<longrightarrow> aview (ll_'' t) (B ! k) = aview (ll_'' s) (B ! k)"
@@ -534,7 +534,7 @@ proof -
         subgoal premises q for r u
         proof -
           obtain b1 k1 where r: "r = Result (b1, k1)" and mv: "u32_of_ulg b1 AND 7 = of_nat (cl ! unat jw)"
-            and st1: "dec_statel cs (j + 3 * unat jw + 3) os (b1 >> unat (3 :: 32 word)) (k1 - 3) w u"
+            and st1: "dec_statel cs obs (j + 3 * unat jw + 3) os (b1 >> unat (3 :: 32 word)) (k1 - 3) w u"
             and o1: "outcnt_'' u = w" and e1: "dec_erase u = dec_erase t"
             using q by blast
           have llu: "ll_'' u = ll_'' t"
@@ -578,7 +578,7 @@ proof -
           qed
           have e3: "j + 3 * unat (jw + 1) = j + 3 * unat jw + 3"
             using ui1 by simp
-          have st1': "dec_statel cs (j + 3 * unat (jw + 1)) os (b1 >> 3) (k1 - 3) w u1"
+          have st1': "dec_statel cs obs (j + 3 * unat (jw + 1)) os (b1 >> 3) (k1 - 3) w u1"
             unfolding e3 u1_def using st1 by simp
           have o1': "outcnt_'' u1 = w" and l1': "lerase u1 = lerase s"
             using o1 lerase_dec[OF e1] lt by (simp_all add: u1_def)
@@ -718,18 +718,18 @@ subsection \<open>Building the literal/length and distance tables and decoding\<
 
 lemma codes_fin:
   fixes t :: lifted_globals
-  assumes tabs: "ic_tabs lt dt Ll Ld tlb tdb (pool_of t)" and st: "dec_state cs j os t"
+  assumes tabs: "ic_tabs lt dt Ll Ld tlb tdb (pool_of t)" and st: "dec_state cs obs j os t"
     and sp: "inflate_codes lt dt (bytes_bits cs) j = Some (ts, i')" and lz: "lz_decode ts os = Some os'"
-    and room: "length os' \<le> unat (dst_cap_'' t)" and pv: "pool_valid t" and Ll: "Ll \<le> 16" and Ld: "Ld \<le> 16"
+    and room: "length obs + length os' \<le> unat (dst_cap_'' t)" and pv: "pool_valid t" and Ll: "Ll \<le> 16" and Ld: "Ld \<le> 16"
     and eb: "i' + 24 \<le> 8 * length cs"
   shows "(do { ret \<leftarrow> liftE (inflate_codes' tlb tdb (int Ll) (int Ld)); throw (if ret \<noteq> 0 then 1 else 0) }
       :: (int, int, lifted_globals) exn_monad) \<bullet> t
-    \<lbrace>\<lambda>r u. r = Exn 0 \<and> dec_state cs i' os' u \<and> dst_cap_'' u = dst_cap_'' t \<and> pool_valid u \<and> ble u = ble t\<rbrace>"
+    \<lbrace>\<lambda>r u. r = Exn 0 \<and> dec_state cs obs i' os' u \<and> dst_cap_'' u = dst_cap_'' t \<and> pool_valid u \<and> ble u = ble t\<rbrace>"
   apply runs_to_vcg
   apply (rule runs_to_weaken[OF inflate_codes'_correct[OF tabs st sp lz room Ll Ld eb]])
   subgoal premises p for r u
   proof -
-    have r: "r = Result 0" and q: "dec_state cs i' os' u" "pool_of u = pool_of t" "dst_cap_'' u = dst_cap_'' t"
+    have r: "r = Result 0" and q: "dec_state cs obs i' os' u" "pool_of u = pool_of t" "dst_cap_'' u = dst_cap_'' t"
       "doe u = doe t"
       using p by simp_all
     have pu: "pool_valid u"
@@ -797,12 +797,12 @@ lemma dyn_dist_correct:
     and hk: "huft_ok dt"
     and tl: "tab_ok lt Gl Ll Vl (pool_of y) (unat tlb) (unat (huft_used_'' y))"
     and vl: "\<forall>v < length lt. lt ! v \<noteq> 0 \<longrightarrow> v < 286 \<longrightarrow> Vl (idx lt v) = lit_v v" and Ll: "Ll \<le> 16"
-    and st: "dec_state cs j os y" and sp: "inflate_codes lt dt (bytes_bits cs) j = Some (ts, i')"
-    and lz: "lz_decode ts os = Some os'" and room: "length os' \<le> unat (dst_cap_'' y)"
+    and st: "dec_state cs obs j os y" and sp: "inflate_codes lt dt (bytes_bits cs) j = Some (ts, i')"
+    and lz: "lz_decode ts os = Some os'" and room: "length obs + length os' \<le> unat (dst_cap_'' y)"
     and us: "unat (huft_used_'' y) \<le> 15190" and pv: "pool_valid y" and ct: "ctabs_ok y"
     and eb: "i' + 24 \<le> 8 * length cs"
   shows "dyn_dist tlb (int Ll) nl nd \<bullet> y \<lbrace>\<lambda>r t.
-    (r = Exn 0 \<and> dec_state cs i' os' t \<and> dst_cap_'' t = dst_cap_'' y \<and> pool_valid t \<and> ble t = ble y)\<rbrace>"
+    (r = Exn 0 \<and> dec_state cs obs i' os' t \<and> dst_cap_'' t = dst_cap_'' y \<and> pool_valid t \<and> ble t = ble y)\<rbrace>"
 proof -
   define y1 where "y1 = huft_m_''_update (\<lambda>old. dbits) y"
   have dt1: "dt = map (\<lambda>i. aview (ll_'' y1) (unat nl + i)) [0..<unat nd]"
@@ -829,7 +829,7 @@ proof -
     using us tb_values(2) by (simp_all add: y1_def)
   have pv1: "pool_valid y1"
     using pv by (simp add: y1_def pool_valid_upd)
-  have st1: "dec_state cs j os y1"
+  have st1: "dec_state cs obs j os y1"
     using st by (simp add: y1_def dec_state_upd)
   have pl1: "pool_of y1 = pool_of y"
     by (simp add: y1_def pool_of_upd)
@@ -837,7 +837,7 @@ proof -
         unless ((0::int) = 0) (do { liftE (when ((0::int) = 1) skip); throw 0 });
         ret \<leftarrow> liftE (inflate_codes' tlb td (int Ll) bd); throw (if ret \<noteq> 0 then 1 else 0) }
         :: (int, int, lifted_globals) exn_monad) \<bullet> t
-      \<lbrace>\<lambda>r t'. (r = Exn 0 \<and> dec_state cs i' os' t' \<and> dst_cap_'' t' = dst_cap_'' y \<and> pool_valid t' \<and>
+      \<lbrace>\<lambda>r t'. (r = Exn 0 \<and> dec_state cs obs i' os' t' \<and> dst_cap_'' t' = dst_cap_'' y \<and> pool_valid t' \<and>
         ble t' = ble y)\<rbrace>"
     if ht: "hbe t = hbe y1" and fr: "\<forall>x \<le> unat (huft_used_'' y). pool_of t x = pool_of y x" and pvt: "pool_valid t"
       and hm: "huft_m_'' t = of_nat Ld" "Ld \<le> 16"
@@ -845,7 +845,7 @@ proof -
           (\<forall>v < length dt. dt ! v \<noteq> 0 \<longrightarrow> v < 30 \<longrightarrow> Vd (idx dt v) = dist_v v)) \<or> (\<forall>x \<in> set dt. x = 0)"
     for t Ld
   proof -
-    have stt: "dec_state cs j os t"
+    have stt: "dec_state cs obs j os t"
       using dec_state_hbe[OF ht] st1 by simp
     have ctt: "dst_cap_'' t = dst_cap_'' y"
       using hbe_dst_cap[OF ht] by (simp add: y1_def)
@@ -863,7 +863,7 @@ proof -
           (\<forall>v < length dt. dt ! v \<noteq> 0 \<longrightarrow> v < 30 \<longrightarrow> Vd (idx dt v) = dist_v v)) \<or> (\<forall>x \<in> set dt. x = 0)"
         by (rule dtab)
     qed
-    have roomt: "length os' \<le> unat (dst_cap_'' t)"
+    have roomt: "length obs + length os' \<le> unat (dst_cap_'' t)"
       using room ctt by simp
     have sd: "sint (huft_m_'' t) = int Ld"
       unfolding hm(1) by (rule sint_of_nat_small) (use hm(2) in simp)
@@ -950,12 +950,12 @@ lemma dyn_tail_correct:
     and dt: "dt = map (\<lambda>i. aview (ll_'' y) (unat nl + i)) [0..<unat nd]"
     and nl: "257 \<le> unat nl" "unat nl \<le> 286" and nd: "1 \<le> unat nd" "unat nd \<le> 30"
     and hl: "huft_ok lt" and hd: "huft_ok dt"
-    and st: "dec_state cs j os y" and sp: "inflate_codes lt dt (bytes_bits cs) j = Some (ts, i')"
-    and lz: "lz_decode ts os = Some os'" and room: "length os' \<le> unat (dst_cap_'' y)"
+    and st: "dec_state cs obs j os y" and sp: "inflate_codes lt dt (bytes_bits cs) j = Some (ts, i')"
+    and lz: "lz_decode ts os = Some os'" and room: "length obs + length os' \<le> unat (dst_cap_'' y)"
     and us: "unat (huft_used_'' y) = u" "u \<le> 5317" and pv: "pool_valid y" and ct: "ctabs_ok y"
     and eb: "i' + 24 \<le> 8 * length cs"
   shows "dyn_tail nl nd \<bullet> y \<lbrace>\<lambda>r t.
-    (r = Exn 0 \<and> dec_state cs i' os' t \<and> dst_cap_'' t = dst_cap_'' y \<and> pool_valid t \<and> ble t = ble y)\<rbrace>"
+    (r = Exn 0 \<and> dec_state cs obs i' os' t \<and> dst_cap_'' t = dst_cap_'' y \<and> pool_valid t \<and> ble t = ble y)\<rbrace>"
 proof -
   define y1 where "y1 = huft_m_''_update (\<lambda>old. lbits) y"
   have lt1: "lt = map (\<lambda>i. aview (ll_'' y1) (unat (0 :: 32 word) + i)) [0..<unat nl]"
@@ -1011,7 +1011,7 @@ proof -
         using hbe_ll[OF q1(2)] by (simp add: y1_def)
       have dt': "dt = map (\<lambda>i. aview (ll_'' t) (unat nl + i)) [0..<unat nd]"
         using dt llt by simp
-      have stt: "dec_state cs j os t"
+      have stt: "dec_state cs obs j os t"
         using dec_state_hbe[OF q1(2)] st by (simp add: y1_def dec_state_upd)
       have ctt: "dst_cap_'' t = dst_cap_'' y"
         using hbe_dst_cap[OF q1(2)] by (simp add: y1_def)
@@ -1019,7 +1019,7 @@ proof -
         using ble_hbe[OF q1(2)] by (simp add: y1_def)
       have cto: "ctabs_ok t"
         using ctabs_ok_hbe[OF q1(2)] ct1 by simp
-      have roomt: "length os' \<le> unat (dst_cap_'' t)"
+      have roomt: "length obs + length os' \<le> unat (dst_cap_'' t)"
         using room ctt by simp
       have nd': "1 \<le> unat nd" "unat nd \<le> 30" "unat nl + unat nd \<le> 316"
         using nl nd by simp_all
@@ -1053,17 +1053,17 @@ qed
 
 theorem inflate_dynamic'_correct:
   fixes s :: lifted_globals
-  assumes st: "dec_state cs i os s" and sp: "inflate_dynamic (bytes_bits cs) i = Some (ts, i')"
-    and lz: "lz_decode ts os = Some os'" and room: "length os' \<le> unat (dst_cap_'' s)"
+  assumes st: "dec_state cs obs i os s" and sp: "inflate_dynamic (bytes_bits cs) i = Some (ts, i')"
+    and lz: "lz_decode ts os = Some os'" and room: "length obs + length os' \<le> unat (dst_cap_'' s)"
     and us: "unat (huft_used_'' s) = used" "used \<le> 4000" and pv: "pool_valid s" and ct: "ctabs_ok s"
     and eb: "i' + 24 \<le> 8 * length cs"
   shows "inflate_dynamic' \<bullet> s \<lbrace>\<lambda>r t.
-    (r = Result 0 \<and> dec_state cs i' os' t \<and> dst_cap_'' t = dst_cap_'' s \<and> pool_valid t \<and> ble t = ble s)\<rbrace>"
+    (r = Result 0 \<and> dec_state cs obs i' os' t \<and> dst_cap_'' t = dst_cap_'' s \<and> pool_valid t \<and> ble t = ble s)\<rbrace>"
   using sp
 proof (cases rule: inflate_dynamic_SomeE)
   case (1 hl i1 hd i2 hc i3 cl i4 lens i5)
   define w where "w = outcnt_'' s"
-  have st0: "dec_statel cs i os (bb_'' s) (bk_'' s) w s" and oc: "outcnt_'' s = w"
+  have st0: "dec_statel cs obs i os (bb_'' s) (bk_'' s) w s" and oc: "outcnt_'' s = w"
     using st by (simp_all add: dec_state_statel w_def)
   have W5: "unat (5 :: 32 word) \<le> 16" and M5: "(0x1F :: 32 word) = mask (unat (5 :: 32 word))"
     and W4: "unat (4 :: 32 word) \<le> 16" and M4: "(0xF :: 32 word) = mask (unat (4 :: 32 word))"
@@ -1082,7 +1082,7 @@ proof (cases rule: inflate_dynamic_SomeE)
     subgoal premises p for r u1
     proof -
       obtain b1 k1 where r: "r = Result (b1, k1)" and mv1: "u32_of_ulg b1 AND 0x1F = of_nat hl"
-        and st1: "dec_statel cs i1 os (b1 >> 5) (k1 - 5) w u1" and o1: "outcnt_'' u1 = w"
+        and st1: "dec_statel cs obs i1 os (b1 >> 5) (k1 - 5) w u1" and o1: "outcnt_'' u1 = w"
         and e1: "dec_erase u1 = dec_erase s" and hl32: "hl < 32"
         using p by auto
       show ?thesis
@@ -1093,7 +1093,7 @@ proof (cases rule: inflate_dynamic_SomeE)
         subgoal premises p2 for r2 u2
         proof -
           obtain b2 k2 where r2: "r2 = Result (b2, k2)" and mv2: "u32_of_ulg b2 AND 0x1F = of_nat hd"
-            and st2: "dec_statel cs i2 os (b2 >> 5) (k2 - 5) w u2" and o2: "outcnt_'' u2 = w"
+            and st2: "dec_statel cs obs i2 os (b2 >> 5) (k2 - 5) w u2" and o2: "outcnt_'' u2 = w"
             and e2: "dec_erase u2 = dec_erase u1" and hd32: "hd < 32"
             using p2 by auto
           show ?thesis
@@ -1104,7 +1104,7 @@ proof (cases rule: inflate_dynamic_SomeE)
             subgoal premises p3 for r3 u3
             proof -
               obtain b3 k3 where r3: "r3 = Result (b3, k3)" and mv3: "u32_of_ulg b3 AND 0xF = of_nat hc"
-                and st3: "dec_statel cs i3 os (b3 >> 4) (k3 - 4) w u3" and o3: "outcnt_'' u3 = w"
+                and st3: "dec_statel cs obs i3 os (b3 >> 4) (k3 - 4) w u3" and o3: "outcnt_'' u3 = w"
                 and e3: "dec_erase u3 = dec_erase u2" and hc16: "hc < 16"
                 using p3 by auto
               have uNL: "unat (0x101 + of_nat hl :: 32 word) = 257 + hl"
@@ -1130,7 +1130,7 @@ proof (cases rule: inflate_dynamic_SomeE)
                 apply (rule runs_to_weaken[OF bl_loop1[OF st3 o3 gl nb19]])
                 subgoal premises p4 for r4 u4
                 proof -
-                  obtain b4 k4 where r4: "r4 = Result (b4, 4 + of_nat hc, k4)" and st4: "dec_statel cs i4 os b4 k4 w u4"
+                  obtain b4 k4 where r4: "r4 = Result (b4, 4 + of_nat hc, k4)" and st4: "dec_statel cs obs i4 os b4 k4 w u4"
                     and o4: "outcnt_'' u4 = w" and l4: "lerase u4 = lerase u3"
                     and a4: "\<forall>k < unat (4 + of_nat hc :: 32 word). aview (ll_'' u4) (Deflate_Spec.border ! k) = cl ! k"
                     using p4 by blast
@@ -1179,7 +1179,7 @@ proof (cases rule: inflate_dynamic_SomeE)
                             using s0 Some by (simp add: bl_lens_def)
                         qed
                       qed
-                      have st5: "dec_statel cs i4 os b4 k4 w u5" and o5: "outcnt_'' u5 = w"
+                      have st5: "dec_statel cs obs i4 os b4 k4 w u5" and o5: "outcnt_'' u5 = w"
                         using st4 o4 unfolding u5 by simp_all
                       have l5: "lerase u5 = lerase s"
                         using l4 lerase_dec[OF e3s] unfolding u5 by simp
@@ -1252,7 +1252,7 @@ proof (cases rule: inflate_dynamic_SomeE)
                           qed
                           have sd: "sint (huft_m_'' t6) = int L"
                             unfolding q1(3) by (rule sint_of_nat_small) (use q1(4) in simp)
-                          have stt: "dec_statel cs i4 os b4 k4 w t6"
+                          have stt: "dec_statel cs obs i4 os b4 k4 w t6"
                             using dec_statel_hbe[OF q1(2)] st5 by (simp add: y1_def)
                           have ot: "outcnt_'' t6 = w"
                             using hbe_outcnt[OF q1(2)] o5 by (simp add: y1_def)
@@ -1276,7 +1276,7 @@ proof (cases rule: inflate_dynamic_SomeE)
                             subgoal premises p7 for r7 t7
                             proof -
                               obtain b7 i7 k7 l7 where r7: "r7 = Result (b7, i7, k7, l7)"
-                                and st7: "dec_statel cs i5 os b7 k7 w t7" and o7: "outcnt_'' t7 = w"
+                                and st7: "dec_statel cs obs i5 os b7 k7 w t7" and o7: "outcnt_'' t7 = w"
                                 and len: "length lens = unat (0x102 + (word_of_nat hl + word_of_nat hd) :: 32 word)"
                                 and av: "\<forall>k < unat (0x102 + (word_of_nat hl + word_of_nat hd) :: 32 word). aview (ll_'' t7) k = lens ! k"
                                 and l7: "lerase t7 = lerase t6"
@@ -1284,7 +1284,7 @@ proof (cases rule: inflate_dynamic_SomeE)
                               define t8 where "t8 = bk_''_update (\<lambda>old. k7) (bb_''_update (\<lambda>old. b7) t7)"
                               have e7: "t7\<lparr>outcnt_'' := w\<rparr> = t7"
                                 by (simp add: o7[symmetric])
-                              have st8: "dec_state cs i5 os t8"
+                              have st8: "dec_state cs obs i5 os t8"
                                 using statel_writeback[OF st7] unfolding t8_def by (subst (asm) e7) simp
                               have lt8: "take (unat (0x101 + of_nat hl :: 32 word)) lens =
                                   map (\<lambda>i. aview (ll_'' t8) (unat (0 :: 32 word) + i)) [0..<unat (0x101 + of_nat hl :: 32 word)]"
@@ -1308,7 +1308,7 @@ proof (cases rule: inflate_dynamic_SomeE)
                                 using ble_hbe[OF q1(2)] ble_lerase[OF l5] by (simp add: y1_def)
                               have b8: "ble t8 = ble s"
                                 using ble_lerase[OF l7] b6 by (simp add: t8_def ble_def hbe_def doe_def dec_erase_def out_erase_def)
-                              have room8: "length os' \<le> unat (dst_cap_'' t8)"
+                              have room8: "length obs + length os' \<le> unat (dst_cap_'' t8)"
                                 using room ct8 by simp
                               have us8: "unat (huft_used_'' t8) = unat (huft_used_'' t6)" "unat (huft_used_'' t6) \<le> 5317"
                                 using lerase_sel(3)[OF l7] q1(7) us(2) tb_values(3) by (simp_all add: t8_def)

@@ -38,7 +38,10 @@ marks each change with its number. The main changes are:
 - pointers into Gzip's global arrays become array indices;
 - file I/O becomes in-memory buffers, and the caller supplies the time stamp
   and the file name that `zip` stores in the header;
-- `unzip` reads a single gzip member, like `gzip -dc`;
+- `unzip` decompresses all members of a gzip file and ignores trailing zero
+  bytes and other trailing garbage, like `gzip -dc`; a later member in the
+  format of `pack`, `compress` or LZH, which `gzip -d` decompresses with other
+  decoders, is an error;
 - where Gzip exits on reading past the end of its input, `unzip` returns
   error 4 instead;
 - `huft_build` is split into helper functions.
@@ -63,7 +66,7 @@ The interface, declared in `gzip.h` (where Gzip declares `zip` and `unzip`), is:
 | `set_level(n)` | set the compression level, like Gzip's options `-1` .. `-9` (default 6) |
 | `set_rsync(r)` | select `--rsyncable` if `r` is nonzero and `--no-rsyncable` (the default) otherwise |
 | `zip(in, n, out, cap, work, name, stamp)` | compress `in[0..n)` into a gzip file at `out[0..cap)`, exactly as `gzip -LEVEL [--rsyncable]` writes it for a file with time stamp `stamp` and base name `name` (`NULL` for no name, as `gzip -n` does) |
-| `unzip(in, n, out, cap, work)` | decompress the gzip file `in[0..n)` (a single member) into `out[0..cap)`, as `gzip -dc` does; returns 0, or Gzip's error code, or 1 if the CRC or the length in the trailer does not match |
+| `unzip(in, n, out, cap, work)` | decompress the gzip file `in[0..n)` (one or more members) into `out[0..cap)`, as `gzip -dc` does; returns 0, or Gzip's error code, or 1 if the CRC or the length in the trailer does not match |
 
 Both functions report the output length in `gz_dst_len`, and set
 `gz_dst_overflow` if the output did not fit into `cap` bytes. The caller
@@ -113,24 +116,25 @@ and produces a byte string `cs` with the following properties:
   overflow. Then `unzip` terminates, returns 0 and writes exactly `inp` to its
   output buffer.
 
-The decompressor is verified on its own as well: `unzip'_correct` in
-[`proofs/unzip/Unzip.thy`](proofs/unzip/Unzip.thy) shows that `unzip` decodes
-every gzip member `cs` that the specification accepts (`gunzip cs = Some (out, m)`),
-not only the output of `zip`, including headers with the optional fields
-FEXTRA, FNAME, FCOMMENT and FHCRC.
+The decompressor is verified on its own as well, for files of any number of
+members. The specification `gunzip_all` decodes a file member by member, as
+`gzip -dc` does, and concatenates the members' data. `unzip'_correct` in
+[`proofs/unzip/Unzip_Total.thy`](proofs/unzip/Unzip_Total.thy) shows that
+`unzip` decodes every file `cs` that the specification accepts
+(`gunzip_all cs = Some out`), not only the output of `zip`, including headers
+with the optional fields FEXTRA, FNAME, FCOMMENT and FHCRC, given an output
+buffer with room for `out`.
 
-`unzip` is also verified on arbitrary input: `unzip'_total` in
-[`proofs/unzip/Unzip_Total.thy`](proofs/unzip/Unzip_Total.thy) shows that on
-any input `cs` it terminates without undefined behaviour, and that if it
-returns 0, the specification accepts `cs` with the same output. This needs an
-output buffer of at least 258 bytes per input bit plus slack
-(`258 * (8 * length cs + 2^20) <= cap`) and `cap <= 2^62`. Together with
-`unzip'_correct` and the bound `gunzip_length` (at most 258 output bytes per
-input bit), `unzip'_iff` shows that `unzip` returns 0 exactly when `gunzip`
-accepts the input, with the same output. The one exception is the old gzip
-magic number `1f 9e`, which Gzip accepts and RFC 1952 does not: for such input
-`unzip` may succeed although `gunzip` rejects it; `gunzip_gz` is the
-specification with both magic numbers, and `unzip'_total` is stated for it.
+`unzip` is also verified on arbitrary input: `unzip'_iff` in the same theory
+shows that on any input `cs` it terminates without undefined behaviour,
+returns 0 exactly when `gunzip_all` accepts `cs`, and then writes its decoding
+to the output buffer. This needs an output buffer of at least 258 bytes per
+input bit plus slack (`258 * (8 * length cs + 2^20) <= cap`, as the decoder may
+write that much before it detects an error) and `cap <= 2^62`.
+[`proofs/unzip/Unzip_Member.thy`](proofs/unzip/Unzip_Member.thy) proves the
+same for a single member. The memory assumptions of these theorems include that
+Gzip's header buffer `hdr` does not overlap the output buffer, because `unzip`
+reads the header of a later member after it has written output.
 
 The theorems hold for both variants of `longest_match`: they make no
 assumption about `unaligned_ok`, and `longest_match'_correct` in
@@ -147,7 +151,14 @@ The specification, `inflate` in
 [`proofs/spec/Deflate_Spec.thy`](proofs/spec/Deflate_Spec.thy), follows RFC 1951,
 restricted to the streams that Gzip's decoder accepts; `gunzip` in
 [`proofs/spec/Gzip_Spec.thy`](proofs/spec/Gzip_Spec.thy) follows RFC 1952, with
-the CRC-32 defined bit by bit as in the RFC.
+the CRC-32 defined bit by bit as in the RFC, and `gunzip_all` extends it to
+files of several members (RFC 1952, section 2.2). They deviate from RFC 1952
+as Gzip does: they also accept the old magic number `1f 9e` of early
+versions of Gzip, where the RFC requires `1f 8b`; after the first member,
+zero bytes and other data that does not start with a magic number are
+ignored; a single nonzero byte after a member is an error; and so is a later
+member with the magic number of `pack`, `compress` or LZH (`1f 1e`,
+`1f 9d`, `1f a0`).
 [`proofs/spec/Deflate_Spec_Test.thy`](proofs/spec/Deflate_Spec_Test.thy) checks it by
 evaluation on streams from Gzip's test suite, on Gzip's output, and on
 hand-made valid and invalid streams.
@@ -178,8 +189,8 @@ others. The proofs state sizes such as `n` and `cap` with the type `ulg`, C's
   `deflate.c` assembles the 16-bit value from the two bytes instead (T13),
   and the proofs are about that.
 - **Which error `unzip` returns on invalid input.** The theorems show that
-  `unzip` rejects every input that the specification rejects (apart from the
-  old magic number, see above), but not which nonzero code it returns. Where
+  `unzip` rejects every input that the specification rejects, but not which
+  nonzero code it returns. Where
   Gzip reports an unexpected end of file, `fill_inbuf` (`util.c`) supplies
   zero bytes and records the read in `src_eof`, and `unzip` returns 4 (T18);
   the tests check this.
@@ -250,7 +261,7 @@ Everything is in one session, `Gzip` (chapter `AFP`), defined in [`ROOT`](ROOT):
 | `code/` | the C code, in files named after Gzip's (`bits.c`, `trees.c`, `deflate.c`, `inflate.c`, `util.c`, `zip.c`, `unzip.c`, `gzip.c`, `gzip.h`, `tailor.h`), gnulib's CRC-32 in `gnulib/`, and the wrapper `gzip_all.c` |
 | `.` | AutoCorres2 translation of `gzip_all.c` ([`Gzip_C.thy`](Gzip_C.thy)) and the round trip theorem `zip_round_trip` ([`Gzip_Roundtrip.thy`](Gzip_Roundtrip.thy)) |
 | `proofs/spec/` | specification of DEFLATE (`Deflate_*`) and of the gzip format and CRC-32 (`Gzip_Spec`, `Gzip_Encode`, `Crc32_Slice`), independent of the C code, and its tests |
-| `proofs/unzip/` | the decompressor `unzip` (`Unzip_*`, header in `Unzip_Header`), with the models `Bit_Buffer` of the bit buffer and `Huft_*` of `huft_build`'s tables, and gnulib's CRC-32 (`Crc32_*`); main theorems `unzip'_correct` in `Unzip` and `unzip'_total`, `unzip'_iff` in `Unzip_Total` (arbitrary input; `Huft_Safe`, `Huft_Total` and `Unzip_Total_*` for the parts) |
+| `proofs/unzip/` | the decompressor `unzip` (`Unzip_*`, header in `Unzip_Header`), with the models `Bit_Buffer` of the bit buffer and `Huft_*` of `huft_build`'s tables, and gnulib's CRC-32 (`Crc32_*`); main theorems `unzip'_correct` and `unzip'_iff` in `Unzip_Total` (all members, arbitrary input), one member in `Unzip_Member`; `Huft_Safe`, `Huft_Total` and `Unzip_Total_*` for arbitrary input |
 | `proofs/zip/` | the compressor `zip` at all levels (`Zip_*`), with the models `Huffman_Tree` and `Length_Rle`; main theorem `zip'_correct` in `Zip` |
 | `document/` | `root.tex` and `root.bib` of the proof document |
 

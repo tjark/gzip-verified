@@ -77,17 +77,17 @@ qed
 subsection \<open>Frames\<close>
 
 lemma dec_state_upd:
-  "dec_state cs i os (ll_''_update f y) = dec_state cs i os y"
-  "dec_state cs i os (huft_m_''_update g y) = dec_state cs i os y"
-  "dec_state cs i os (huft_used_''_update h y) = dec_state cs i os y"
+  "dec_state cs obs i os (ll_''_update f y) = dec_state cs obs i os y"
+  "dec_state cs obs i os (huft_m_''_update g y) = dec_state cs obs i os y"
+  "dec_state cs obs i os (huft_used_''_update h y) = dec_state cs obs i os y"
   by (simp_all add: dec_state_def dec_ok_def la_def out_ok_def out_raw_def out_hist_def mem_ok_def valid_buf_def
       src_ok_def bytes_at_def inb_ok_def inb_hist_def eof_ok_def)
 
 lemma dec_state_hbe:
   assumes "hbe t = hbe y"
-  shows "dec_state cs i os t = dec_state cs i os y"
+  shows "dec_state cs obs i os t = dec_state cs obs i os y"
 proof -
-  have e: "dec_state cs i os (hbe x) = dec_state cs i os x" for x
+  have e: "dec_state cs obs i os (hbe x) = dec_state cs obs i os x" for x
     by (simp add: hbe_def dec_state_def dec_ok_def la_def out_ok_def out_raw_def out_hist_def mem_ok_def
         valid_buf_def src_ok_def bytes_at_def inb_ok_def inb_hist_def eof_ok_def)
   show ?thesis
@@ -207,9 +207,9 @@ lemma fixed_lit_build:
   fixes y :: lifted_globals
   assumes ll: "\<forall>k < 288. aview (ll_'' y) k = fixed_lit_lens ! k" and hm: "huft_m_'' y = 7"
     and us: "unat (huft_used_'' y) = u" "u + 849 \<le> 0x3FFF" and pv: "pool_valid y"
-    and st: "dec_state cs i os y" and dc: "dst_cap_'' y = dcap" and bl: "ble y = B" and ct: "ctabs_ok y"
+    and st: "dec_state cs obs i os y" and dc: "dst_cap_'' y = dcap" and bl: "ble y = B" and ct: "ctabs_ok y"
   shows "huft_build' 0 0x120 0x101 LBp LEp \<bullet> y \<lbrace>\<lambda>r t. (r = Result 0 \<and>
-    dec_state cs i os t \<and> dst_cap_'' t = dcap \<and> ble t = B \<and> huft_m_'' t = 7 \<and>
+    dec_state cs obs i os t \<and> dst_cap_'' t = dcap \<and> ble t = B \<and> huft_m_'' t = 7 \<and>
     (\<exists>V. tab_ok fixed_lit_lens 9 7 V (pool_of t) (unat (huft_t_'' t)) (unat (huft_used_'' t)) \<and>
        (\<forall>v < length fixed_lit_lens. fixed_lit_lens ! v \<noteq> 0 \<longrightarrow> v < 286 \<longrightarrow> V (idx fixed_lit_lens v) = lit_v v)) \<and>
     unat (huft_used_'' t) \<le> u + 849 \<and> pool_valid t)\<rbrace>"
@@ -238,7 +238,7 @@ proof -
   have us': "unat (huft_used_'' y) = u" "u \<le> 0x3FFF"
     using us by simp_all
   note hb = huft_build_tab[OF ls n F(5) m sy us' pv]
-  have fr: "dec_state cs i os t \<and> dst_cap_'' t = dcap \<and> ble t = B" if "hbe t = hbe y" for t
+  have fr: "dec_state cs obs i os t \<and> dst_cap_'' t = dcap \<and> ble t = B" if "hbe t = hbe y" for t
     using dec_state_hbe[OF that] hbe_dst_cap[OF that] ble_hbe[OF that] st dc bl by simp
   have sv: "\<And>v. v < 286 \<Longrightarrow> symv (heap_w16 y) 257 LBp LEp v = lit_v v"
     by (rule symv_lit_v[OF ct])
@@ -259,10 +259,10 @@ lemma fixed_dist_build:
   fixes y :: lifted_globals
   assumes ll: "\<forall>k < 30. aview (ll_'' y) k = 5" and hm: "huft_m_'' y = 5"
     and us: "unat (huft_used_'' y) = u" "u + 33 \<le> 0x3FFF" and pv: "pool_valid y"
-    and st: "dec_state cs i os y" and dc: "dst_cap_'' y = dcap" and pf: "\<forall>x \<le> u. pool_of y x = pl x"
+    and st: "dec_state cs obs i os y" and dc: "dst_cap_'' y = dcap" and pf: "\<forall>x \<le> u. pool_of y x = pl x"
     and bl: "ble y = B" and ct: "ctabs_ok y"
   shows "huft_build' 0 0x1E 0 DBp DEp \<bullet> y \<lbrace>\<lambda>r t. (r = Result 1 \<and>
-    dec_state cs i os t \<and> dst_cap_'' t = dcap \<and> ble t = B \<and> huft_m_'' t = 5 \<and>
+    dec_state cs obs i os t \<and> dst_cap_'' t = dcap \<and> ble t = B \<and> huft_m_'' t = 5 \<and>
     (\<exists>V. tab_ok fixed_dist_lens 5 5 V (pool_of t) (unat (huft_t_'' t)) (unat (huft_used_'' t)) \<and>
        (\<forall>v < length fixed_dist_lens. fixed_dist_lens ! v \<noteq> 0 \<longrightarrow> v < 30 \<longrightarrow> V (idx fixed_dist_lens v) = dist_v v)) \<and>
     pool_valid t \<and> (\<forall>x \<le> u. pool_of t x = pl x))\<rbrace>"
@@ -291,7 +291,7 @@ proof -
   have us': "unat (huft_used_'' y) = u" "u \<le> 0x3FFF"
     using us by simp_all
   note hb = huft_build_tab[OF ls n F(5) m sy us' pv]
-  have fr: "dec_state cs i os t \<and> dst_cap_'' t = dcap \<and> ble t = B" if "hbe t = hbe y" for t
+  have fr: "dec_state cs obs i os t \<and> dst_cap_'' t = dcap \<and> ble t = B" if "hbe t = hbe y" for t
     using dec_state_hbe[OF that] hbe_dst_cap[OF that] ble_hbe[OF that] st dc bl by simp
   have pf': "\<forall>x \<le> u. pool_of t x = pl x" if "\<forall>x \<le> u. pool_of t x = pool_of y x" for t
     using that pf by simp
@@ -324,13 +324,13 @@ lemma ctabs_ok_ble: "ble t = ble y \<Longrightarrow> ctabs_ok t = ctabs_ok y"
 
 theorem inflate_fixed'_correct:
   fixes s :: lifted_globals
-  assumes st: "dec_state cs i os s"
+  assumes st: "dec_state cs obs i os s"
     and sp: "inflate_codes fixed_lit_lens fixed_dist_lens (bytes_bits cs) i = Some (ts, i')"
-    and lz: "lz_decode ts os = Some os'" and room: "length os' \<le> unat (dst_cap_'' s)"
+    and lz: "lz_decode ts os = Some os'" and room: "length obs + length os' \<le> unat (dst_cap_'' s)"
     and us: "unat (huft_used_'' s) = used" "used \<le> 4000" and pv: "pool_valid s" and ct: "ctabs_ok s"
     and eb: "i' + 24 \<le> 8 * length cs"
   shows "inflate_fixed' \<bullet> s \<lbrace>\<lambda>r t.
-    (r = Result 0 \<and> dec_state cs i' os' t \<and> dst_cap_'' t = dst_cap_'' s \<and> pool_valid t \<and> ble t = ble s)\<rbrace>"
+    (r = Result 0 \<and> dec_state cs obs i' os' t \<and> dst_cap_'' t = dst_cap_'' s \<and> pool_valid t \<and> ble t = ble s)\<rbrace>"
   unfolding inflate_fixed'_def
   apply (rule runs_to_bind)
   apply (rule runs_to_weaken[OF fill_loop[where lo = 0 and hi = 144 and v = 8]])
@@ -367,7 +367,7 @@ theorem inflate_fixed'_correct:
     from tab16_valid[OF this] q show ?thesis
       by simp
   qed
-  apply (rule runs_to_weaken[OF fixed_lit_build[where u = used and cs = cs and i = i and os = os and dcap = "dst_cap_'' s"
+  apply (rule runs_to_weaken[OF fixed_lit_build[where u = used and cs = cs and i = i and obs = obs and os = os and dcap = "dst_cap_'' s"
         and B = "ble s"]])
   subgoal by (auto simp: aview_afill fixed_lit_nth)
   subgoal by simp
@@ -380,7 +380,7 @@ theorem inflate_fixed'_correct:
   subgoal using ct by (simp add: ctabs_ok_def tab16_def)
   subgoal premises p for r t1
   proof -
-    from p consider (ok) "r = Result 0" "dec_state cs i os t1" "dst_cap_'' t1 = dst_cap_'' s"
+    from p consider (ok) "r = Result 0" "dec_state cs obs i os t1" "dst_cap_'' t1 = dst_cap_'' s"
       "ble t1 = ble s"
       "huft_m_'' t1 = 7"
       "\<exists>V. tab_ok fixed_lit_lens 9 7 V (pool_of t1) (unat (huft_t_'' t1)) (unat (huft_used_'' t1)) \<and>
@@ -421,7 +421,7 @@ theorem inflate_fixed'_correct:
           from tab16_valid[OF this] q show ?thesis
             by simp
         qed
-        apply (rule runs_to_weaken[OF fixed_dist_build[where u = "unat (huft_used_'' t1)" and cs = cs and i = i and os = os
+        apply (rule runs_to_weaken[OF fixed_dist_build[where u = "unat (huft_used_'' t1)" and cs = cs and i = i and obs = obs and os = os
               and dcap = "dst_cap_'' s" and pl = "pool_of t1" and B = "ble s"]])
         subgoal by (simp add: aview_afill)
         subgoal by simp
@@ -435,7 +435,7 @@ theorem inflate_fixed'_correct:
         subgoal using ct ctabs_ok_ble[OF ok(4)] by (simp add: ctabs_ok_def tab16_def)
         subgoal premises q for r2 t2
         proof -
-          from q consider (ok2) "r2 = Result 1" "dec_state cs i os t2"
+          from q consider (ok2) "r2 = Result 1" "dec_state cs obs i os t2"
             "dst_cap_'' t2 = dst_cap_'' s" "huft_m_'' t2 = 5" "ble t2 = ble s"
             "\<exists>V. tab_ok fixed_dist_lens 5 5 V (pool_of t2) (unat (huft_t_'' t2)) (unat (huft_used_'' t2)) \<and>
                (\<forall>v < length fixed_dist_lens. fixed_dist_lens ! v \<noteq> 0 \<longrightarrow> v < 30 \<longrightarrow> V (idx fixed_dist_lens v) = dist_v v)"
@@ -456,7 +456,7 @@ theorem inflate_fixed'_correct:
                   (\<forall>v < length fixed_dist_lens. fixed_dist_lens ! v \<noteq> 0 \<longrightarrow> v < 30 \<longrightarrow> Vd (idx fixed_dist_lens v) = dist_v v)"
                 using ok2(6) by blast
             qed
-            have room2: "length os' \<le> unat (dst_cap_'' t2)"
+            have room2: "length obs + length os' \<le> unat (dst_cap_'' t2)"
               using room ok2(3) by simp
             note IC = inflate_codes'_correct[OF tabs ok2(2) sp lz room2 _ _ eb, simplified]
             show ?thesis
@@ -468,7 +468,7 @@ theorem inflate_fixed'_correct:
               apply (rule runs_to_weaken[OF IC])
               subgoal premises w for r3 t3
               proof -
-                have w1: "r3 = Result 0" "dec_state cs i' os' t3" "pool_of t3 = pool_of t2"
+                have w1: "r3 = Result 0" "dec_state cs obs i' os' t3" "pool_of t3 = pool_of t2"
                   "dst_cap_'' t3 = dst_cap_'' t2" "doe t3 = doe t2"
                   using w by simp_all
                 show ?thesis

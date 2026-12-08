@@ -65,7 +65,7 @@ python3 -I gzip_suite.py [WORKDIR]
 | `hufts` | a stream that once crashed Gzip and the stream of Gzip bug 33501 are rejected as invalid |
 | `mixed` | the test's 71 input sizes (0..64, 32831..32833, 131071..131073) at levels 1..9: output equals the system Gzip's, and decompression gives back the input |
 | `unzip-valid` | the DEFLATE data inside the test's .zip file, put into a gzip member, decompresses to the expected text |
-| `trailing-nul` | the output of `echo 0 \| gzip` etc. decompresses correctly, also when followed by the test's extra bytes |
+| `trailing-nul` | the output of `echo 0 \| gzip` etc. decompresses correctly, also when followed by the test's zero bytes, and is rejected when followed by a single nonzero byte, as in the test |
 
 Two tests of the gzip format are not taken from Gzip's suite: `zip` stores a
 file name and time stamp exactly as `gzip` does for a file, and `unzip`
@@ -77,8 +77,7 @@ All test data (strings, sizes and streams) is read from
 [`gzip-tests/`](gzip-tests/), which holds unchanged copies of these five Gzip
 test scripts and of `hufts-segv.gz`. The parts of the scripts that test the
 Gzip file format or the command line (exit codes, error messages, `gzip -f` on
-uncompressed data in `mixed`) and concatenated members do not apply to
-the C code and are skipped.
+uncompressed data in `mixed`) do not apply to the C code and are skipped.
 
 Each test runs four times: built with `-O2`, and with AddressSanitizer and
 UndefinedBehaviorSanitizer, each without and with `-DUNALIGNED_OK` (the two
@@ -111,7 +110,10 @@ testing to check that the tests would notice a wrong change.
   header or the trailer), `truncate`, `header` (random optional header
   fields: extra field, name, comment, header CRC, time stamp, XFL, OS; now
   and then a reserved flag, another method, the old magic number, a wrong
-  header CRC or trailer, or a damaged header) and `stream`, `stream_bad`,
+  header CRC or trailer, or a damaged header), `concat` (one to five
+  members, some with random header fields or damaged, followed by nothing,
+  zero bytes, garbage, a cut-off magic number, or the magic number of a
+  pack, LZW or LZH file), and `stream`, `stream_bad`,
   `stream_far` (hand-made DEFLATE streams) for decompression. `save` also
   stores the requests with their expected results, and `check` reruns such
   a file against another build without Gzip.
@@ -124,7 +126,8 @@ violated" or a CRC or length error, it must return an error; if Gzip
 rejects the header (wrong header checksum, unsupported method or flag,
 not in gzip format), it must return -1, as it must for input
 without a gzip magic number (`1f 8b`, or the old `1f 9e`) even when
-`gzip -d` reads it as a zip, pack, LZW or LZH file; if Gzip reports
+`gzip -d` reads it as a zip, pack, LZW or LZH file, and for a later member
+in pack, LZW or LZH format; if Gzip reports
 "unexpected end of file", it must return 4 (change T18). Any hang is a
 failure, since `gzip_error` is unreachable.
 

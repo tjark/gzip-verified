@@ -75,48 +75,102 @@ definition zstr_end :: "byte list \<Rightarrow> nat \<Rightarrow> nat option" wh
      else None)"
 
 text \<open>
-  \<open>gz_header cs\<close> is the length of the header at the start of \<open>cs\<close>, if \<open>cs\<close> starts with a valid
-  header of a member with compression method 8 (DEFLATE): the magic bytes \<open>1f 8b\<close>, the method,
+  \<open>gz_header cs p\<close> is the position after the header that starts at position \<open>p\<close> of \<open>cs\<close>, if
+  there is a valid header of a member with compression method 8 (DEFLATE): the magic bytes \<open>1f 8b\<close> (or \<open>1f 9e\<close>,
+  see below), the method,
   the flags, the modification time (4 bytes), the extra flags, the operating system, and the
   optional fields: the extra field with its length (2 bytes), the original file name and the
   comment (both ended by a zero byte), and the low 16 bits of the CRC-32 of the header before them.
 \<close>
 
-definition gz_fields :: "byte list \<Rightarrow> byte \<Rightarrow> nat option" where
-  "gz_fields cs f = do {
-     p \<leftarrow> (if bit f FEXTRA then
-             if 12 \<le> length cs then Some (12 + le_nat (take 2 (drop 10 cs))) else None
-           else Some 10);
-     p \<leftarrow> (if bit f FNAME then zstr_end cs p else Some p);
-     p \<leftarrow> (if bit f FCOMMENT then zstr_end cs p else Some p);
-     p \<leftarrow> (if bit f FHCRC then
-             if p + 2 \<le> length cs \<and> le_nat (take 2 (drop p cs)) = unat (crc32 (take p cs)) mod 2 ^ 16
-             then Some (p + 2) else None
-           else Some p);
-     if p \<le> length cs then Some p else None
+definition gz_fields :: "byte list \<Rightarrow> nat \<Rightarrow> byte \<Rightarrow> nat option" where
+  "gz_fields cs p f = do {
+     q \<leftarrow> (if bit f FEXTRA then
+             if p + 12 \<le> length cs then Some (p + 12 + le_nat (take 2 (drop (p + 10) cs))) else None
+           else Some (p + 10));
+     q \<leftarrow> (if bit f FNAME then zstr_end cs q else Some q);
+     q \<leftarrow> (if bit f FCOMMENT then zstr_end cs q else Some q);
+     q \<leftarrow> (if bit f FHCRC then
+             if q + 2 \<le> length cs \<and>
+                le_nat (take 2 (drop q cs)) = unat (crc32 (take (q - p) (drop p cs))) mod 2 ^ 16
+             then Some (q + 2) else None
+           else Some q);
+     if q \<le> length cs then Some q else None
    }"
 
-definition gz_header :: "byte list \<Rightarrow> nat option" where
-  "gz_header cs = (if 10 \<le> length cs \<and> cs ! 0 = 0x1F \<and> cs ! 1 = 0x8B \<and> cs ! 2 = 8 \<and> and (cs ! 3) 0xE0 = 0
-     then gz_fields cs (cs ! 3) else None)"
+text \<open>
+  Deviation from RFC 1952: like Gzip, the specification also accepts the old magic bytes
+  \<open>1f 9e\<close> of early versions of Gzip, which RFC 1952 does not allow (it requires \<open>1f 8b\<close>).
+\<close>
+
+definition gz_header :: "byte list \<Rightarrow> nat \<Rightarrow> nat option" where
+  "gz_header cs p = (if p + 10 \<le> length cs \<and> cs ! p = 0x1F \<and> (cs ! (p + 1) = 0x8B \<or> cs ! (p + 1) = 0x9E) \<and>
+     cs ! (p + 2) = 8 \<and> and (cs ! (p + 3)) 0xE0 = 0
+     then gz_fields cs p (cs ! (p + 3)) else None)"
 
 subsection \<open>Members\<close>
 
 text \<open>
-  \<open>gunzip cs\<close> decodes the member at the start of \<open>cs\<close>: it returns the uncompressed data and the
-  length of the member. The DEFLATE stream starts after the header and ends in the byte with its
-  last bit; the trailer follows.
+  \<open>gunzip_at cs p\<close> decodes the member that starts at position \<open>p\<close> of \<open>cs\<close>: it returns the
+  uncompressed data and the position after the member. The DEFLATE stream starts after the
+  header and ends in the byte with its last bit; the trailer follows. \<open>gunzip cs\<close> decodes the
+  member at the start of \<open>cs\<close>, so the position after it is its length.
 \<close>
 
-definition gunzip :: "byte list \<Rightarrow> (byte list \<times> nat) option" where
-  "gunzip cs = do {
-     h \<leftarrow> gz_header cs;
+definition gunzip_at :: "byte list \<Rightarrow> nat \<Rightarrow> (byte list \<times> nat) option" where
+  "gunzip_at cs p = do {
+     h \<leftarrow> gz_header cs p;
      (ts, i) \<leftarrow> inflate_blocks (bytes_bits cs) (8 * h);
      out \<leftarrow> lz_decode ts [];
      if (i + 7) div 8 + 8 \<le> length cs \<and> take 4 (drop ((i + 7) div 8) cs) = le32 (crc32 out) \<and>
         take 4 (drop ((i + 7) div 8 + 4) cs) = le32 (word_of_nat (length out))
      then Some (out, (i + 7) div 8 + 8) else None
    }"
+
+definition gunzip :: "byte list \<Rightarrow> (byte list \<times> nat) option" where
+  "gunzip cs = gunzip_at cs 0"
+
+subsection \<open>Files of several members\<close>
+
+text \<open>
+  A gzip file is a sequence of members, and its decompressed data is the concatenation of the
+  members' data (RFC 1952, section 2.2). \<open>gunzip_all cs\<close> decodes a file as \<open>gzip -dc\<close> does,
+  which deviates from RFC 1952 as follows (besides the old magic bytes, see
+  \<^const>\<open>gz_header\<close>). After a member, Gzip ignores what does not start like a member:
+  zero bytes and other trailing garbage. A single nonzero byte after a member is an error (Gzip
+  expects the second magic byte), and so is a later member with the magic bytes of a pack,
+  compress or LZH file (\<open>1f 1e\<close>, \<open>1f 9d\<close>, \<open>1f a0\<close>), which Gzip decompresses with other
+  decoders.
+\<close>
+
+definition gz_magic :: "byte \<Rightarrow> byte \<Rightarrow> bool" where
+  "gz_magic a b \<longleftrightarrow> a = 0x1F \<and> (b = 0x8B \<or> b = 0x9E)"
+
+definition other_magic :: "byte \<Rightarrow> byte \<Rightarrow> bool" where
+  "other_magic a b \<longleftrightarrow> a = 0x1F \<and> (b = 0x1E \<or> b = 0x9D \<or> b = 0xA0)"
+
+text \<open>The data of the members from position \<open>p\<close> on, after the first member.\<close>
+
+partial_function (option) gunzip_rest :: "byte list \<Rightarrow> nat \<Rightarrow> byte list option" where
+  "gunzip_rest cs p =
+    (if length cs \<le> p then Some []
+     else if length cs = p + 1 then (if cs ! p = 0 then Some [] else None)
+     else if gz_magic (cs ! p) (cs ! (p + 1)) then do {
+       (out, e) \<leftarrow> gunzip_at cs p;
+       out' \<leftarrow> gunzip_rest cs e;
+       Some (out @ out')
+     }
+     else if other_magic (cs ! p) (cs ! (p + 1)) then None
+     else Some [])"
+
+definition gunzip_all :: "byte list \<Rightarrow> byte list option" where
+  "gunzip_all cs = do {
+     (out, e) \<leftarrow> gunzip cs;
+     out' \<leftarrow> gunzip_rest cs e;
+     Some (out @ out')
+   }"
+
+declare gunzip_rest.simps [code]
 
 text \<open>
   The members that Gzip's compressor writes: no extra field, no comment, no header CRC, the

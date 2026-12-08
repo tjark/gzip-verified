@@ -29,21 +29,23 @@ definition out_hist :: "byte list \<Rightarrow> lifted_globals \<Rightarrow> boo
      os ! (length os - Suc k))"
 
 text \<open>
-  \<open>out_raw os s\<close>: the output so far is \<open>os\<close>: its first part was flushed to \<open>dst\<close>, the last
+  \<open>out_raw obs os s\<close>: \<open>obs\<close> is the output of the earlier members, already in \<open>dst\<close>; the output of
+  the current member so far is \<open>os\<close>: its first part was flushed to \<open>dst\<close> after \<open>obs\<close>, the last
   \<open>outcnt\<close> bytes are still in the window. Everything fits into \<open>dst\<close>.
 \<close>
 
-definition out_raw :: "byte list \<Rightarrow> lifted_globals \<Rightarrow> bool" where
-  "out_raw os s \<longleftrightarrow> unat (outcnt_'' s) \<le> 32768 \<and> unat (outcnt_'' s) \<le> length os \<and>
-     gz_dst_overflow_'' s = 0 \<and> length os \<le> unat (dst_cap_'' s) \<and> out_hist os s \<and>
+definition out_raw :: "byte list \<Rightarrow> byte list \<Rightarrow> lifted_globals \<Rightarrow> bool" where
+  "out_raw obs os s \<longleftrightarrow> unat (outcnt_'' s) \<le> 32768 \<and> unat (outcnt_'' s) \<le> length os \<and>
+     gz_dst_overflow_'' s = 0 \<and> length obs + length os \<le> unat (dst_cap_'' s) \<and> out_hist os s \<and>
      (let d = length os - unat (outcnt_'' s) in
-       unat (gz_dst_len_'' s) = d \<and> (\<forall>j<d. heap_w8 s (dst_'' s +\<^sub>p int j) = os ! j) \<and>
-       sint (bytes_out_'' s) = int d \<and> crc_of (crc_'' s) (take d os))"
+       unat (gz_dst_len_'' s) = length obs + d \<and>
+       (\<forall>j<length obs + d. heap_w8 s (dst_'' s +\<^sub>p int j) = (obs @ os) ! j) \<and>
+       sint (bytes_out_'' s) = int (length obs + d) \<and> crc_of (crc_'' s) (take d os))"
 
 text \<open>Between calls, the window is not full, and \<open>fresh\<close> says whether nothing was flushed yet.\<close>
 
-definition out_ok :: "byte list \<Rightarrow> lifted_globals \<Rightarrow> bool" where
-  "out_ok os s \<longleftrightarrow> out_raw os s \<and> unat (outcnt_'' s) < 32768 \<and>
+definition out_ok :: "byte list \<Rightarrow> byte list \<Rightarrow> lifted_globals \<Rightarrow> bool" where
+  "out_ok obs os s \<longleftrightarrow> out_raw obs os s \<and> unat (outcnt_'' s) < 32768 \<and>
      (fresh_'' s \<noteq> 0 \<longrightarrow> length os = unat (outcnt_'' s)) \<and>
      (fresh_'' s = 0 \<longrightarrow> 32768 + unat (outcnt_'' s) \<le> length os)"
 
@@ -112,7 +114,7 @@ qed
 text \<open>The unflushed window bytes are the last \<open>outcnt\<close> output bytes.\<close>
 
 lemma out_raw_window:
-  assumes "out_raw os s" "j < unat (outcnt_'' s)"
+  assumes "out_raw obs os s" "j < unat (outcnt_'' s)"
   shows "heap_w8 s (window_'' s +\<^sub>p int j) = os ! (length os - unat (outcnt_'' s) + j)"
 proof -
   let ?W = "unat (outcnt_'' s)"
@@ -147,16 +149,18 @@ begin
 text \<open>Flushing appends the unflushed window bytes to \<open>dst\<close>.\<close>
 
 theorem flush_window'_correct:
-  assumes raw: "out_raw os s" and mem: "mem_ok s"
+  assumes raw: "out_raw obs os s" and mem: "mem_ok s"
   shows "flush_window' \<bullet> s \<lbrace>\<lambda>r t. outcnt_'' t = 0 \<and> out_erase t = out_erase s \<and> fresh_'' t = fresh_'' s \<and>
-      unat (gz_dst_len_'' t) = length os \<and> (\<forall>j<length os. heap_w8 t (dst_'' s +\<^sub>p int j) = os ! j) \<and>
+      unat (gz_dst_len_'' t) = length obs + length os \<and>
+      (\<forall>j<length obs + length os. heap_w8 t (dst_'' s +\<^sub>p int j) = (obs @ os) ! j) \<and>
       (\<forall>p. \<not> in_buf (dst_'' s) (unat (dst_cap_'' s)) p \<longrightarrow> heap_w8 t p = heap_w8 s p) \<and>
-      sint (bytes_out_'' t) = int (length os) \<and> crc_of (crc_'' t) os\<rbrace>"
+      sint (bytes_out_'' t) = int (length obs + length os) \<and> crc_of (crc_'' t) os\<rbrace>"
 proof -
-  let ?W = "unat (outcnt_'' s)" and ?D = "length os - unat (outcnt_'' s)"
-  have W: "?W \<le> 32768" "?W \<le> length os" and cap: "length os \<le> unat (dst_cap_'' s)"
-    and dl: "unat (gz_dst_len_'' s) = ?D" and dv: "\<forall>j<?D. heap_w8 s (dst_'' s +\<^sub>p int j) = os ! j"
-    and bo: "sint (bytes_out_'' s) = int ?D" and cr: "crc_of (crc_'' s) (take ?D os)"
+  let ?W = "unat (outcnt_'' s)" and ?N = "obs @ os" and ?d = "length os - unat (outcnt_'' s)"
+    and ?D = "length (obs @ os) - unat (outcnt_'' s)"
+  have W: "?W \<le> 32768" "?W \<le> length os" and cap: "length ?N \<le> unat (dst_cap_'' s)"
+    and dl: "unat (gz_dst_len_'' s) = ?D" and dv: "\<forall>j<?D. heap_w8 s (dst_'' s +\<^sub>p int j) = ?N ! j"
+    and bo: "sint (bytes_out_'' s) = int ?D" and cr: "crc_of (crc_'' s) (take ?d os)"
     using raw by (simp_all add: out_raw_def Let_def)
   have cap32: "unat (dst_cap_'' s) < 2 ^ LENGTH(addr_bitsize)"
     using unat_lt2p[of "dst_cap_'' s"] by simp
@@ -165,7 +169,7 @@ proof -
   show ?thesis
   proof (cases "outcnt_'' s = 0")
     case True
-    have D: "?D = length os"
+    have D: "?D = length ?N"
       using True by simp
     show ?thesis
       unfolding flush_window'_def
@@ -184,21 +188,21 @@ proof -
       then show ?thesis
         by (intro valid8_nonnull) simp
     qed
-    have hb: "heap_bytes s (window_'' s) ?W = drop ?D os"
+    have hb: "heap_bytes s (window_'' s) ?W = drop ?d os"
       unfolding heap_bytes_def using out_raw_window[OF raw] W by (intro nth_equalityI) simp_all
-    define c1 where "c1 = crc_step (crc_'' s) (drop ?D os)"
+    define c1 where "c1 = crc_step (crc_'' s) (drop ?d os)"
     have cc: "(if window_'' s = NULL then 0 else crc_step (crc_'' s) (heap_bytes s (window_'' s) (unat (outcnt_'' s)))) = c1"
       using nn hb unfolding c1_def by simp
     have cr1: "crc_of c1 os"
     proof -
-      have nd: "drop ?D os \<noteq> []"
+      have nd: "drop ?d os \<noteq> []"
         using W0 W(2) by auto
       show ?thesis
-        using crc_of_append[OF cr, of "drop ?D os"] unfolding c1_def by (simp only: nd if_False append_take_drop_id)
+        using crc_of_append[OF cr, of "drop ?d os"] unfolding c1_def by (simp only: nd if_False append_take_drop_id)
     qed
     define I where "I = (\<lambda>(i :: 32 word) t. unat i \<le> ?W \<and> outcnt_'' t = outcnt_'' s \<and>
         out_erase t = out_erase s \<and> fresh_'' t = fresh_'' s \<and> unat (gz_dst_len_'' t) = ?D + unat i \<and>
-        (\<forall>j<?D + unat i. heap_w8 t (dst_'' s +\<^sub>p int j) = os ! j) \<and>
+        (\<forall>j<?D + unat i. heap_w8 t (dst_'' s +\<^sub>p int j) = ?N ! j) \<and>
         (\<forall>p. \<not> in_buf (dst_'' s) (unat (dst_cap_'' s)) p \<longrightarrow> heap_w8 t p = heap_w8 s p) \<and>
         crc_'' t = c1 \<and> bytes_out_'' t = bytes_out_'' s)"
     show ?thesis
@@ -221,7 +225,7 @@ proof -
         have i: "unat i \<le> ?W" and oc: "outcnt_'' t = outcnt_'' s"
           and er: "out_erase t = out_erase s" and fr: "fresh_'' t = fresh_'' s"
           and dlt: "unat (gz_dst_len_'' t) = ?D + unat i"
-          and dvt: "\<forall>j<?D + unat i. heap_w8 t (dst_'' s +\<^sub>p int j) = os ! j"
+          and dvt: "\<forall>j<?D + unat i. heap_w8 t (dst_'' s +\<^sub>p int j) = ?N ! j"
           and ht: "\<forall>p. \<not> in_buf (dst_'' s) (unat (dst_cap_'' s)) p \<longrightarrow> heap_w8 t p = heap_w8 s p"
           and ct: "crc_'' t = c1" and bt: "bytes_out_'' t = bytes_out_'' s"
           using x unfolding I_def by simp_all
@@ -229,22 +233,22 @@ proof -
           using x by simp
         have ie: "unat i = ?W"
           using i nl oc by (simp add: word_less_nat_alt)
-        have bsum: "sint (bytes_out_'' s) + uint (outcnt_'' s) = int (length os)"
+        have bsum: "sint (bytes_out_'' s) + uint (outcnt_'' s) = int (length ?N)"
         proof -
           have u: "uint (outcnt_'' s) = int ?W"
             by (rule uint_nat)
           show ?thesis
             unfolding u using bo W(2) by simp
         qed
-        have bnd: "int (length os) < 2 ^ 63"
+        have bnd: "int (length ?N) < 2 ^ 63"
           using cap cap62 by simp
-        have bnd2: "int (length os) \<le> LONG_MAX" "- LONG_MAX - 1 \<le> int (length os)"
+        have bnd2: "int (length ?N) \<le> LONG_MAX" "- LONG_MAX - 1 \<le> int (length ?N)"
           using bnd by (simp_all add: LONG_MAX_def)
         have e: "UCAST(32 \<rightarrow> 64 signed) (outcnt_'' s) = word_of_int (uint (outcnt_'' s))"
           by (rule ucast_eq)
-        have sb: "sint (bytes_out_'' s + UCAST(32 \<rightarrow> 64 signed) (outcnt_'' s)) = int (length os)"
+        have sb: "sint (bytes_out_'' s + UCAST(32 \<rightarrow> 64 signed) (outcnt_'' s)) = int (length ?N)"
           unfolding e by (subst sint64_add) (use bsum bnd in simp_all)
-        have eq: "?D + unat i = length os"
+        have eq: "?D + unat i = length ?N"
           using ie W(2) by simp
         show ?thesis
           using bt oc bsum bnd2 er fr dlt eq dvt ht sb ct cr1 by (simp add: runs_to_iff out_erase_def)
@@ -255,7 +259,7 @@ proof -
         then have i: "unat i \<le> ?W" and oc: "outcnt_'' t = outcnt_'' s"
           and er: "out_erase t = out_erase s" and fr: "fresh_'' t = fresh_'' s"
           and dlt: "unat (gz_dst_len_'' t) = ?D + unat i"
-          and dvt: "\<forall>j<?D + unat i. heap_w8 t (dst_'' s +\<^sub>p int j) = os ! j"
+          and dvt: "\<forall>j<?D + unat i. heap_w8 t (dst_'' s +\<^sub>p int j) = ?N ! j"
           and ht: "\<forall>p. \<not> in_buf (dst_'' s) (unat (dst_cap_'' s)) p \<longrightarrow> heap_w8 t p = heap_w8 s p"
           and ct: "crc_'' t = c1" and bt: "bytes_out_'' t = bytes_out_'' s"
           by (auto simp: I_def)
@@ -279,8 +283,12 @@ proof -
           using iW W by simp
         ultimately have wnd: "\<not> in_buf (dst_'' s) (unat (dst_cap_'' s)) (window_'' s +\<^sub>p int (unat i))"
           by blast
-        have wv: "heap_w8 t (window_'' t +\<^sub>p uint i) = os ! (?D + unat i)"
-          using ht[rule_format, OF wnd] out_raw_window[OF raw iW] sel by simp
+        have DD: "?D + unat i = length obs + (?d + unat i)"
+          using W(2) by simp
+        have NN: "?N ! (?D + unat i) = os ! (?d + unat i)"
+          unfolding DD by (rule nth_append_length_plus)
+        have wv: "heap_w8 t (window_'' t +\<^sub>p uint i) = ?N ! (?D + unat i)"
+          unfolding NN using ht[rule_format, OF wnd] out_raw_window[OF raw iW] sel by simp
         have wvalid: "IS_VALID(8 word) t (window_'' t +\<^sub>p uint i)"
           using mem iW W sel valid_bufD[of s "window_'' s" 32768 "unat i"]
           by (simp add: mem_ok_def out_erase_valid[OF er])
@@ -455,24 +463,24 @@ text \<open>
 
 lemma put_window_facts:
   fixes s :: lifted_globals and c :: "8 word"
-  assumes ok: "out_ok os s" and mem: "mem_ok s" and room: "length os < unat (dst_cap_'' s)"
+  assumes ok: "out_ok obs os s" and mem: "mem_ok s" and room: "length obs + length os < unat (dst_cap_'' s)"
   defines "s1 \<equiv> outcnt_''_update (\<lambda>a. a + 1)
       (heap_w8_update (\<lambda>a. a(window_'' s +\<^sub>p uint (outcnt_'' s) := c)) s)"
   defines "s2 \<equiv> s1\<lparr>fresh_'' := 0\<rparr>"
   shows "IS_VALID(8 word) s (window_'' s +\<^sub>p uint (outcnt_'' s))"
     and "outcnt_'' s = 0x7FFF \<Longrightarrow>
-         flush_window' \<bullet> s2 \<lbrace>\<lambda>r t. r = Result () \<and> out_ok (os @ [c]) t \<and> out_frame s t \<and> outcnt_'' t = 0\<rbrace>"
-    and "outcnt_'' s \<noteq> 0x7FFF \<Longrightarrow> out_ok (os @ [c]) s1"
+         flush_window' \<bullet> s2 \<lbrace>\<lambda>r t. r = Result () \<and> out_ok obs (os @ [c]) t \<and> out_frame s t \<and> outcnt_'' t = 0\<rbrace>"
+    and "outcnt_'' s \<noteq> 0x7FFF \<Longrightarrow> out_ok obs (os @ [c]) s1"
     and "out_frame s s1"
 proof -
   let ?W = "unat (outcnt_'' s)"
-  have raw: "out_raw os s" and W: "?W < 32768"
+  have raw: "out_raw obs os s" and W: "?W < 32768"
     and fr1: "fresh_'' s \<noteq> 0 \<longrightarrow> length os = ?W" and fr0: "fresh_'' s = 0 \<longrightarrow> 32768 + ?W \<le> length os"
     using ok by (simp_all add: out_ok_def)
   have Wl: "?W \<le> length os" and h: "out_hist os s" and ovf: "gz_dst_overflow_'' s = 0"
-    and dl: "unat (gz_dst_len_'' s) = length os - ?W"
-    and dv: "\<forall>j<length os - ?W. heap_w8 s (dst_'' s +\<^sub>p int j) = os ! j"
-    and bo: "sint (bytes_out_'' s) = int (length os - ?W)" and cr: "crc_of (crc_'' s) (take (length os - ?W) os)"
+    and dl: "unat (gz_dst_len_'' s) = length obs + (length os - ?W)"
+    and dv: "\<forall>j<length obs + (length os - ?W). heap_w8 s (dst_'' s +\<^sub>p int j) = (obs @ os) ! j"
+    and bo: "sint (bytes_out_'' s) = int (length obs + (length os - ?W))" and cr: "crc_of (crc_'' s) (take (length os - ?W) os)"
     using raw by (simp_all add: out_raw_def Let_def)
   have vw: "valid_buf s (window_'' s) 32768"
     using mem by (simp add: mem_ok_def)
@@ -500,21 +508,21 @@ proof -
     ultimately show False
       by blast
   qed
-  have dv1: "\<forall>j<length os - ?W. heap_w8 s1 (dst_'' s +\<^sub>p int j) = os ! j"
+  have dv1: "\<forall>j<length obs + (length os - ?W). heap_w8 s1 (dst_'' s +\<^sub>p int j) = (obs @ os) ! j"
   proof (intro allI impI)
-    fix j assume j: "j < length os - ?W"
+    fix j assume j: "j < length obs + (length os - ?W)"
     then have "j < unat (dst_cap_'' s)"
       using room by simp
     then have "dst_'' s +\<^sub>p int j \<noteq> window_'' s +\<^sub>p uint (outcnt_'' s)"
       using wd by blast
-    then show "heap_w8 s1 (dst_'' s +\<^sub>p int j) = os ! j"
+    then show "heap_w8 s1 (dst_'' s +\<^sub>p int j) = (obs @ os) ! j"
       using dv j by (simp add: s1_def)
   qed
   have sel1: "gz_dst_overflow_'' s1 = gz_dst_overflow_'' s" "dst_'' s1 = dst_'' s"
     "dst_cap_'' s1 = dst_cap_'' s" "gz_dst_len_'' s1 = gz_dst_len_'' s" "window_'' s1 = window_'' s"
     "fresh_'' s1 = fresh_'' s"
     by (simp_all add: s1_def)
-  have raw1: "out_raw (os @ [c]) s1"
+  have raw1: "out_raw obs (os @ [c]) s1"
     unfolding out_raw_def Let_def
     apply (simp add: w1 ovf h1 dl sel1)
     apply (intro conjI allI impI)
@@ -523,9 +531,11 @@ proof -
     subgoal using room by simp
     subgoal for j
     proof -
-      assume j: "j < length os - unat (outcnt_'' s)"
-      then have "j < length os" by simp
-      then show ?thesis using dv1 j by (simp add: nth_append)
+      assume j: "j < length obs + (length os - unat (outcnt_'' s))"
+      then have jl: "j < length (obs @ os)" by simp
+      have "(obs @ os @ [c]) ! j = (obs @ os) ! j"
+        using nth_append[of "obs @ os" "[c]" j] jl by simp
+      then show ?thesis using dv1 j by simp
     qed
     subgoal using bo by (simp add: s1_def)
     subgoal using cr by (simp add: s1_def)
@@ -542,7 +552,7 @@ proof -
     then show "heap_w8 s1 p = heap_w8 s p"
       by (simp add: s1_def)
   qed
-  have raw2: "out_raw (os @ [c]) s2"
+  have raw2: "out_raw obs (os @ [c]) s2"
     using raw1 by (simp add: s2_def out_raw_def out_hist_def Let_def)
   have mem1: "mem_ok s1"
     using mem by (simp add: s1_def mem_ok_def valid_buf_def)
@@ -555,16 +565,16 @@ proof -
   show "out_frame s s1"
     by (rule frame1)
   show "outcnt_'' s = 0x7FFF \<Longrightarrow>
-         flush_window' \<bullet> s2 \<lbrace>\<lambda>r t. r = Result () \<and> out_ok (os @ [c]) t \<and> out_frame s t \<and> outcnt_'' t = 0\<rbrace>"
+         flush_window' \<bullet> s2 \<lbrace>\<lambda>r t. r = Result () \<and> out_ok obs (os @ [c]) t \<and> out_frame s t \<and> outcnt_'' t = 0\<rbrace>"
     apply (rule runs_to_weaken[OF flush_window'_correct[OF raw2 mem2]])
     apply (elim conjE)
     subgoal premises p for r t
       proof -
         have full: "outcnt_'' s = 0x7FFF" and t0: "outcnt_'' t = 0" and er: "out_erase t = out_erase s2"
-          and ft: "fresh_'' t = fresh_'' s2" and dlt: "unat (gz_dst_len_'' t) = length (os @ [c])"
-          and dvt: "\<forall>j<length (os @ [c]). heap_w8 t (dst_'' s2 +\<^sub>p int j) = (os @ [c]) ! j"
+          and ft: "fresh_'' t = fresh_'' s2" and dlt: "unat (gz_dst_len_'' t) = length obs + length (os @ [c])"
+          and dvt: "\<forall>j<length obs + length (os @ [c]). heap_w8 t (dst_'' s2 +\<^sub>p int j) = (obs @ os @ [c]) ! j"
           and ht: "\<forall>p. \<not> in_buf (dst_'' s2) (unat (dst_cap_'' s2)) p \<longrightarrow> heap_w8 t p = heap_w8 s2 p"
-          and rr: "r = Result ()" and bot: "sint (bytes_out_'' t) = int (length (os @ [c]))"
+          and rr: "r = Result ()" and bot: "sint (bytes_out_'' t) = int (length obs + length (os @ [c]))"
           and crt: "crc_of (crc_'' t) (os @ [c])"
           using p by simp_all
         note sel = out_erase_sel[OF er]
@@ -599,7 +609,7 @@ proof -
                 (os @ [c]) ! (length (os @ [c]) - Suc k)"
             using t0 sel sel2 ht nd by (simp add: s2_def)
         qed
-        have ok: "out_ok (os @ [c]) t"
+        have ok: "out_ok obs (os @ [c]) t"
           unfolding out_ok_def out_raw_def Let_def
           using t0 sel sel2 ovf room hist dlt dvt ft W1 Wl bot crt by (simp add: s2_def)
         have fr: "out_frame s t"
@@ -615,7 +625,7 @@ proof -
           using rr ok fr t0 by simp
       qed
     done
-  show "outcnt_'' s \<noteq> 0x7FFF \<Longrightarrow> out_ok (os @ [c]) s1"
+  show "outcnt_'' s \<noteq> 0x7FFF \<Longrightarrow> out_ok obs (os @ [c]) s1"
     proof -
       assume "outcnt_'' s \<noteq> 0x7FFF"
       then have nw: "?W \<noteq> 32767"
@@ -626,14 +636,14 @@ proof -
         using fr1 w1 sel1 by simp
       have f0: "fresh_'' s1 = 0 \<longrightarrow> 32768 + unat (outcnt_'' s1) \<le> length (os @ [c])"
         using fr0 w1 sel1 by simp
-      have "out_ok (os @ [c]) s1"
+      have "out_ok obs (os @ [c]) s1"
         unfolding out_ok_def using raw1 lt f1 f0 by blast
       then show ?thesis
         by simp
     qed
 qed
 
-lemma out_ok_outcnt_same: "outcnt_'' t = w \<Longrightarrow> out_ok os (t\<lparr>outcnt_'' := w\<rparr>) = out_ok os t"
+lemma out_ok_outcnt_same: "outcnt_'' t = w \<Longrightarrow> out_ok obs os (t\<lparr>outcnt_'' := w\<rparr>) = out_ok obs os t"
   by (simp add: out_ok_def out_raw_def out_hist_def Let_def)
 
 definition put_slide where
@@ -669,17 +679,17 @@ lemma put_slide_bind:
   by (simp add: put_slide_def bind_assoc)
 
 theorem put_slide_correct:
-  assumes ok: "out_ok os (s\<lparr>outcnt_'' := w\<rparr>)" and mem: "mem_ok s" and room: "length os < unat (dst_cap_'' s)"
+  assumes ok: "out_ok obs os (s\<lparr>outcnt_'' := w\<rparr>)" and mem: "mem_ok s" and room: "length obs + length os < unat (dst_cap_'' s)"
   shows "put_slide C w \<bullet> s
-    \<lbrace>\<lambda>r t. \<exists>w'. r = Result w' \<and> out_ok (os @ [C s]) (t\<lparr>outcnt_'' := w'\<rparr>) \<and> out_frame s t\<rbrace>"
+    \<lbrace>\<lambda>r t. \<exists>w'. r = Result w' \<and> out_ok obs (os @ [C s]) (t\<lparr>outcnt_'' := w'\<rparr>) \<and> out_frame s t\<rbrace>"
 proof -
   define S where "S = s\<lparr>outcnt_'' := w\<rparr>"
   define h where "h = heap_w8_update (\<lambda>h. h(window_'' s +\<^sub>p uint w := C s)) s"
-  have okS: "out_ok os S"
+  have okS: "out_ok obs os S"
     using ok by (simp add: S_def)
   have memS: "mem_ok S"
     using mem unfolding S_def mem_ok_def valid_buf_def by simp
-  have roomS: "length os < unat (dst_cap_'' S)"
+  have roomS: "length obs + length os < unat (dst_cap_'' S)"
     using room by (simp add: S_def)
   have W: "unat w < 32768"
     using okS by (simp add: out_ok_def S_def)
@@ -734,7 +744,7 @@ proof -
     proof -
       have w: "outcnt_'' S \<noteq> 0x7FFF"
         using p by (simp add: S_def)
-      have "out_ok (os @ [C s]) (h\<lparr>outcnt_'' := w + 1\<rparr>)"
+      have "out_ok obs (os @ [C s]) (h\<lparr>outcnt_'' := w + 1\<rparr>)"
         using F3[OF w] unfolding s1 .
       then show ?thesis
         using frh by (simp add: h_def)

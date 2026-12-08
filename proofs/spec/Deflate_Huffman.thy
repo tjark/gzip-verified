@@ -285,8 +285,11 @@ proof
       using False by (simp add: sum_distrib_left mult.left_commute power_add[symmetric])
     also have "\<dots> \<le> 2 ^ (l - m) * 2 ^ m"
       using sum_bl_count[OF assms(1)] assms(2) by simp
-    finally show ?thesis
-      using nc False by (simp add: power_add[symmetric])
+    finally have le: "(\<Sum>j\<le>l. bl_count ls j * 2 ^ (l - j)) \<le> 2 ^ (l - m) * 2 ^ m" .
+    have "2 ^ (l - m) * 2 ^ m = (2 :: nat) ^ l"
+      using False by (simp flip: power_add)
+    then show ?thesis
+      unfolding nc using le by simp
   qed
 qed
 

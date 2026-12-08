@@ -345,9 +345,16 @@ lemma src_ok_filled:
 proof -
   obtain h n sp where t1: "t1 = t\<lparr>heap_w8 := h, insize_'' := n, inptr_'' := 1, src_pos_'' := sp, src_eof_'' := eof_upd cs q t\<rparr>"
     and fr: "\<forall>p. \<not> in_buf (inbuf_'' t) 32768 p \<longrightarrow> h p = heap_w8 t p"
+    and fe: "unat n < 32768 \<longrightarrow> unat sp = length cs" and n1: "1 \<le> unat n"
     using assms(2) by (auto simp: filled_def)
-  show ?thesis
-    using assms(1) fr unfolding t1 by (auto simp: src_ok_def bytes_at_def valid_buf_def)
+  have "unat (src_len_'' t) = length cs"
+    using assms(1) by (simp add: src_ok_def)
+  moreover have "n \<noteq> 0"
+    using n1 by auto
+  ultimately have "fill_end t1"
+    using fe unfolding t1 fill_end_def by (simp add: word_unat_eq_iff)
+  then show ?thesis
+    using assms(1) fr unfolding t1 by (auto simp: src_ok_def bytes_at_def valid_buf_def fill_end_def)
 qed
 
 lemma dec_erase_upd [simp]:

@@ -21,10 +21,22 @@ definition pbyte8 :: "byte list \<Rightarrow> nat \<Rightarrow> byte" where
 
 text \<open>The input \<open>src[0..src_len)\<close> holds \<open>cs\<close>; \<open>inbuf[0..INBUFSIZ)\<close> is valid and disjoint from it.\<close>
 
+text \<open>
+  \<open>fill_end\<close>: if \<open>fill_inbuf\<close> filled \<open>inbuf\<close> with fewer than \<open>INBUFSIZ\<close> bytes, it read the
+  input up to its end; an empty \<open>inbuf\<close> means that nothing has been read yet (\<open>input_eof\<close>
+  relies on both).
+\<close>
+
+definition fill_end :: "lifted_globals \<Rightarrow> bool" where
+  "fill_end s \<longleftrightarrow> (insize_'' s = 0 \<longrightarrow> src_pos_'' s = 0) \<and>
+     (0 < unat (insize_'' s) \<and> unat (insize_'' s) < 32768 \<longrightarrow> src_pos_'' s = src_len_'' s)"
+
+declare fill_end_def [simp]
+
 definition src_ok :: "byte list \<Rightarrow> lifted_globals \<Rightarrow> bool" where
   "src_ok cs s \<longleftrightarrow> bytes_at s (src_'' s) cs \<and> unat (src_len_'' s) = length cs \<and>
      valid_buf s (inbuf_'' s) 32768 \<and>
-     (\<forall>k<length cs. \<not> in_buf (inbuf_'' s) 32768 (src_'' s +\<^sub>p int k))"
+     (\<forall>k<length cs. \<not> in_buf (inbuf_'' s) 32768 (src_'' s +\<^sub>p int k)) \<and> fill_end s"
 
 lemma ptr_add_inj8:
   fixes p :: "8 word ptr"
@@ -54,15 +66,23 @@ definition filled :: "byte list \<Rightarrow> nat \<Rightarrow> lifted_globals \
      1 \<le> unat n \<and> unat n \<le> 32768 \<and>
      (\<forall>j<unat n. h (inbuf_'' s +\<^sub>p int j) = pbyte8 cs (q + j)) \<and>
      unat sp = min (length cs) (q + unat n) \<and> (length cs < q + unat n \<longrightarrow> unat n = 1) \<and>
+     (unat n < 32768 \<longrightarrow> unat sp = length cs) \<and>
      (\<forall>p. \<not> in_buf (inbuf_'' s) 32768 p \<longrightarrow> h p = heap_w8 s p))"
 
 context gzip_all_global_addresses
 begin
 
-lemma fill_inbuf'_correct:
+text \<open>\<open>fill_inbuf(1)\<close> at the end of the input returns \<open>EOF\<close> with an empty buffer.\<close>
+
+definition eof_none :: "lifted_globals \<Rightarrow> lifted_globals \<Rightarrow> bool" where
+  "eof_none s t \<longleftrightarrow> (\<exists>h. t = s\<lparr>heap_w8 := h, insize_'' := 0\<rparr> \<and>
+     (\<forall>p. \<not> in_buf (inbuf_'' s) 32768 p \<longrightarrow> h p = heap_w8 s p))"
+
+lemma fill_inbuf'_gen:
   assumes ok: "src_ok cs s" and pos: "unat (src_pos_'' s) = min (length cs) q"
-  shows "fill_inbuf' 0 \<bullet> s
-    \<lbrace>\<lambda>r t. r = Result (uint (pbyte8 cs q)) \<and> filled cs q s t\<rbrace>"
+  shows "fill_inbuf' e \<bullet> s
+    \<lbrace>\<lambda>r t. if e \<noteq> 0 \<and> length cs \<le> q then r = Result (-1) \<and> eof_none s t
+           else r = Result (uint (pbyte8 cs q)) \<and> filled cs q s t\<rbrace>"
   unfolding fill_inbuf'_def
   apply runs_to_vcg
   apply (rule runs_to_whileLoop_res'[where I = "\<lambda>_ t. fill_inv cs (s\<lparr>insize_'' := 0\<rparr>) t"
@@ -100,6 +120,18 @@ lemma fill_inbuf'_correct:
         using ex t True slen by (simp add: word_less_nat_alt)
       then have q: "length cs \<le> q" "unat (src_pos_'' s) = length cs"
         using pos n by auto
+      show ?thesis
+      proof (cases "e = 0")
+        case e: False
+        have en: "eof_none s (s\<lparr>heap_w8 := h, insize_'' := 0\<rparr>)"
+          unfolding eof_none_def using fr by blast
+        show ?thesis
+          unfolding t using True q e en
+          apply simp
+          apply runs_to_vcg
+          done
+      next
+        case e: True
       have fl: "filled cs q s (s\<lparr>src_eof_'' := 1, heap_w8 := h(inbuf_'' s := 0), insize_'' := 1,
                              inptr_'' := 1\<rparr>)"
         unfolding filled_def
@@ -111,14 +143,16 @@ lemma fill_inbuf'_correct:
         subgoal using q by (simp add: pbyte8_def)
         subgoal using q by simp
         subgoal by simp
+        subgoal using q by simp
         subgoal using fr inb0 by auto
         done
       show ?thesis
-        unfolding t using True vin0 q fl
+        unfolding t using True vin0 q fl e
         apply simp
         apply runs_to_vcg
          apply (simp_all add: pbyte8_def comp_def)
         done
+      qed
     next
       case False
       have n0: "0 < unat n"
@@ -139,10 +173,18 @@ lemma fill_inbuf'_correct:
         subgoal using hv q n by (simp add: pbyte8_def)
         subgoal using sp q n by simp
         subgoal using q n by simp
+        subgoal
+        proof
+          assume "unat n < 32768"
+          then have "\<not> unat (src_pos_'' s) + unat n < length cs"
+            using ex t slen sp by (simp add: word_less_nat_alt)
+          then show "unat (src_pos_'' s + UCAST(32 \<rightarrow> addr_bitsize) n) = length cs"
+            using sp n by simp
+        qed
         subgoal using fr by blast
         done
       show ?thesis
-        unfolding t using False vin0 h0 fl
+        unfolding t using False vin0 h0 fl q
         apply simp
         apply runs_to_vcg
          apply simp_all
@@ -219,6 +261,12 @@ lemma fill_inbuf'_correct:
       done
   qed
   done
+
+lemma fill_inbuf'_correct:
+  assumes ok: "src_ok cs s" and pos: "unat (src_pos_'' s) = min (length cs) q"
+  shows "fill_inbuf' 0 \<bullet> s
+    \<lbrace>\<lambda>r t. r = Result (uint (pbyte8 cs q)) \<and> filled cs q s t\<rbrace>"
+  by (rule runs_to_weaken[OF fill_inbuf'_gen[OF ok pos, of 0]]) simp
 
 end
 

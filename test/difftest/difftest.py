@@ -73,10 +73,58 @@ def gz_compress_file(data, level, name, stamp):
             raise subprocess.CalledProcessError(p.returncode, p.args, p.stdout, p.stderr)
         return p.stdout
 
+# gzip -d decompresses a later member that starts with one of these with unpack,
+# unlzw or unlzh; the extracted code returns -1 there
+OTHER_MAGICS = (b'\x1f\x1e', b'\x1f\x9d', b'\x1f\xa0')
+
+def old_magic_as_new(c):
+    """c with the old magic number 1f 9e replaced by 1f 8b, and the header CRC,
+    if any and correct, recomputed, so that zlib reads the member."""
+    if c[:2] != b'\x1f\x9e':
+        return c
+    n = b'\x1f\x8b' + c[2:]
+    if len(c) < 10 or not c[3] & 2:
+        return n
+    p, f = 10, c[3]
+    if f & 4:
+        if len(c) < p + 2:
+            return n
+        p += 2 + int.from_bytes(c[p:p + 2], 'little')
+    for bit in (8, 16):
+        if f & bit:
+            q = c.find(b'\0', p)
+            if q < 0:
+                return n
+            p = q + 1
+    if len(c) < p + 2 or int.from_bytes(c[p:p + 2], 'little') != zlib.crc32(c[:p]) & 0xffff:
+        return n
+    return n[:p] + (zlib.crc32(n[:p]) & 0xffff).to_bytes(2, 'little') + n[p + 2:]
+
+def later_members(data):
+    """The offsets after the first, second, ... member, as far as zlib decodes
+    the members (with the old magic number read as the new one)."""
+    pos, ends = 0, []
+    while True:
+        chunk = old_magic_as_new(data[pos:])
+        if chunk[:2] != b'\x1f\x8b':
+            return ends
+        d = zlib.decompressobj(31)
+        try:
+            d.decompress(chunk)
+        except zlib.error:
+            return ends
+        if not d.eof or not d.unused_data:
+            return ends
+        pos = len(data) - len(d.unused_data)
+        ends.append(pos)
+
 def gz_decompress_expect(member):
     """Expected result for the extracted code on member, from gzip -dc."""
     if len(member) >= 2 and member[:2] not in GZ_MAGICS:
         # gzip -d also reads zip, pack, LZW and LZH files; the extracted code does not
+        return ('err', 'header'), 0
+    if any(member[e:e + 2] in OTHER_MAGICS for e in later_members(member)):
+        # nor later members in pack, LZW or LZH format
         return ('err', 'header'), 0
     p = subprocess.run(['gzip', '-dc'], input=member, capture_output=True)
     err = p.stderr.decode(errors='replace')
@@ -598,6 +646,28 @@ def case(gen, seed):
         member = subprocess.run(['gzip', '-%d' % r.randint(1, 9), '-n', '-c'], input=data,
                                 capture_output=True, check=True).stdout
         return [decompress_request(member[:r.randint(10, len(member))]) for _ in range(10)]
+    if gen == 'concat':
+        reqs = []
+        for _ in range(10):
+            parts = []
+            for _ in range(r.choice([1, 2, 2, 3, 5])):
+                data = r.choice(list(GENERATORS.values())[:6])(r)[:r.randint(0, 20000)]
+                if r.random() < 0.3:
+                    m = gen_header(r, data)[0]
+                else:
+                    m = gz_compress(data, r.randint(1, 9))
+                if r.random() < 0.05:
+                    m = mutate(r, m)
+                parts.append(m)
+            tail = r.choice([b'', b'', b'\0', b'\0' * r.randint(1, 100),
+                             r.randbytes(r.randint(1, 10)), b'\0\0' + r.randbytes(5),
+                             b'x', b'\x1f', b'\x1f\x8b', b'PK\x03\x04' + r.randbytes(20),
+                             r.choice(OTHER_MAGICS) + r.randbytes(r.randint(0, 20))])
+            data = b''.join(parts) + tail
+            if r.random() < 0.1:
+                data = data[:r.randint(0, len(data))]
+            reqs.append(decompress_request(data))
+        return reqs
     if gen in ('stream', 'stream_bad', 'stream_far'):
         mode = {'stream': 'ok', 'stream_bad': 'bad', 'stream_far': 'far'}[gen]
         reqs = []
@@ -611,7 +681,7 @@ def case(gen, seed):
 GENERATORS = {'sizes': gen_sizes, 'periodic': gen_periodic, 'text': gen_text,
               'mixed': gen_mixed, 'chains': gen_chains, 'literals': gen_literals,
               'file': gen_file, 'big': gen_big}
-ALL_GENS = list(GENERATORS) + ['mutate', 'truncate', 'header', 'name',
+ALL_GENS = list(GENERATORS) + ['mutate', 'truncate', 'header', 'concat', 'name',
                                'stream', 'stream_bad', 'stream_far']
 
 # ------------------------------------------------------------ workers

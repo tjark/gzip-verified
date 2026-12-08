@@ -79,7 +79,7 @@ definition name_bytes :: "byte list option \<Rightarrow> byte list" where
 
 lemma gz_header_member:
   assumes nm: "\<forall>s. nm = Some s \<longrightarrow> 0 \<notin> set s"
-  shows "gz_header ([0x1F, 0x8B, 8, if nm = None then 0 else 8] @ le32 mt @ [xfl, 3] @ name_bytes nm @ rest) =
+  shows "gz_header ([0x1F, 0x8B, 8, if nm = None then 0 else 8] @ le32 mt @ [xfl, 3] @ name_bytes nm @ rest) 0 =
     Some (10 + length (name_bytes nm))"
 proof -
   define f :: byte where "f = (if nm = None then 0 else 8)"
@@ -110,7 +110,7 @@ proof -
     by (simp add: cs_def)
   show ?thesis
     unfolding f_def[symmetric] cs_def[symmetric] gz_header_def gz_fields_def
-    using l10 c fr nmp le by simp
+    using l10 c fr nmp le by (simp add: numeral_2_eq_2 numeral_3_eq_3)
 qed
 
 theorem gunzip_member:
@@ -128,7 +128,7 @@ proof -
     unfolding gz_def gz_member_def H_def T_def name_bytes_def by simp
   have lH: "length H = h"
     unfolding H_def h_def by simp
-  have hd: "gz_header gz = Some h"
+  have hd: "gz_header gz 0 = Some h"
     unfolding gz H_def h_def using gz_header_member[OF nm, of mt xfl "ds @ T"] by simp
   define L where "L = length (blocks_bits 0 bl)"
   have dr: "drop (8 * h) (bytes_bits gz) = blocks_bits (8 * h) bl @ pad @ bytes_bits T"
@@ -156,7 +156,7 @@ proof -
   have tr4: "drop (h + length ds + 4) gz = le32 (word_of_nat (length inp))"
     using arg_cong[OF tr, of "drop 4"] by (simp add: T_def ac_simps)
   show ?thesis
-    unfolding gunzip_def using hd ib lz e tr tr4 lgz by (simp add: T_def)
+    unfolding gunzip_def gunzip_at_def using hd ib lz e tr tr4 lgz by (simp add: T_def)
 qed
 
 end

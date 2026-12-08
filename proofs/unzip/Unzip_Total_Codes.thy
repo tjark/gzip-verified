@@ -91,11 +91,11 @@ definition icT :: "nat list \<Rightarrow> nat list \<Rightarrow> nat \<Rightarro
 
 lemma DEC_code:
   assumes tab: "tab_ok ls G L V (pool_of s) (unat tr) u" and G1: "1 \<le> G" and vo: "vals_ok ls G V lim vf"
-    and st: "dec_statel cs j os b k w s"
+    and st: "dec_statel cs obs j os b k w s"
   shows "DEC tr (int L) w b k \<bullet> s \<lbrace>\<lambda>r t. r = Exn (Inl 1) \<or>
      (\<exists>b' e' k' t' sy j1 bb tt. r = Result (b', e', k', t') \<and> sy < lim \<and> j < j1 \<and>
         pool_of s (unat t') = Some (unat e', bb, snd (vf sy), tt) \<and> unat e' = fst (vf sy) \<and>
-        dec_statel cs j1 os b' k' w t \<and> dst_cap_'' t = dst_cap_'' s \<and> doe t = doe s \<and>
+        dec_statel cs obs j1 os b' k' w t \<and> dst_cap_'' t = dst_cap_'' s \<and> doe t = doe s \<and>
         (j1 \<le> 8 * length cs \<longrightarrow> decode_sym ls (bytes_bits cs) j = Some (sy, j1)))\<rbrace>"
 proof -
   have VV: "\<forall>m < length (hks ls G (2 ^ G - kraft G ls)). fst (V m) \<le> 16 \<or> fst (V m) = 99"
@@ -113,11 +113,11 @@ proof -
       assume "\<exists>b' e' k' t' m bb tt. r = Result (b', e', k', t') \<and> m < length (hks ls G (2 ^ G - kraft G ls)) \<and>
         fst (V m) \<le> 16 \<and> unat e' = fst (V m) \<and> pool_of s (unat t') = Some (unat e', bb, snd (V m), tt) \<and>
         (\<forall>kk < hks ls G (2 ^ G - kraft G ls) ! m. pbit cs (j + kk) = code_seq.cv_bits (hks ls G (2 ^ G - kraft G ls)) G m ! kk) \<and>
-        dec_statel cs (j + hks ls G (2 ^ G - kraft G ls) ! m) os b' k' w t \<and> dst_cap_'' t = dst_cap_'' s \<and> doe t = doe s"
+        dec_statel cs obs (j + hks ls G (2 ^ G - kraft G ls) ! m) os b' k' w t \<and> dst_cap_'' t = dst_cap_'' s \<and> doe t = doe s"
       then obtain b' e' k' t' m bb tt where q: "r = Result (b', e', k', t')" "m < length (hks ls G (2 ^ G - kraft G ls))"
         "fst (V m) \<le> 16" "unat e' = fst (V m)" "pool_of s (unat t') = Some (unat e', bb, snd (V m), tt)"
         "\<forall>kk < hks ls G (2 ^ G - kraft G ls) ! m. pbit cs (j + kk) = code_seq.cv_bits (hks ls G (2 ^ G - kraft G ls)) G m ! kk"
-        "dec_statel cs (j + hks ls G (2 ^ G - kraft G ls) ! m) os b' k' w t" "dst_cap_'' t = dst_cap_'' s" "doe t = doe s"
+        "dec_statel cs obs (j + hks ls G (2 ^ G - kraft G ls) ! m) os b' k' w t" "dst_cap_'' t = dst_cap_'' s" "doe t = doe s"
         by blast
       have v: "m < length (syms ls G)" "syms ls G ! m < lim" "V m = vf (syms ls G ! m)"
         using vo q(2,3) unfolding vals_ok_def by blast+
@@ -128,9 +128,14 @@ proof -
         by (rule leaf_decode[OF tab G1 v(1) q(6)])
       show ?thesis
         apply (rule disjI2)
-        apply (rule exI[of _ b'], rule exI[of _ e'], rule exI[of _ k'], rule exI[of _ t'],
-            rule exI[of _ "syms ls G ! m"], rule exI[of _ "j + hks ls G (2 ^ G - kraft G ls) ! m"],
-            rule exI[of _ bb], rule exI[of _ tt])
+        apply (rule exI[of _ b'])
+        apply (rule exI[of _ e'])
+        apply (rule exI[of _ k'])
+        apply (rule exI[of _ t'])
+        apply (rule exI[of _ "syms ls G ! m"])
+        apply (rule exI[of _ "j + hks ls G (2 ^ G - kraft G ls) ! m"])
+        apply (rule exI[of _ bb])
+        apply (rule exI[of _ tt])
         using q v k1 dec by simp
     qed
     done
@@ -149,11 +154,11 @@ proof -
 qed
 
 lemma dec_litT:
-  assumes tabs: "icT lt dt Ll Ld tz0 tz1 (pool_of s)" and st: "dec_statel cs j os b k w s"
+  assumes tabs: "icT lt dt Ll Ld tz0 tz1 (pool_of s)" and st: "dec_statel cs obs j os b k w s"
   shows "DEC tz0 (int Ll) w b k \<bullet> s \<lbrace>\<lambda>r t. r = Exn (Inl 1) \<or>
      (\<exists>b' e' k' t' sy j1 bb tt. r = Result (b', e', k', t') \<and> sy < 286 \<and> j < j1 \<and>
         pool_of s (unat t') = Some (unat e', bb, snd (lit_v sy), tt) \<and> unat e' = fst (lit_v sy) \<and>
-        dec_statel cs j1 os b' k' w t \<and> dst_cap_'' t = dst_cap_'' s \<and> doe t = doe s \<and>
+        dec_statel cs obs j1 os b' k' w t \<and> dst_cap_'' t = dst_cap_'' s \<and> doe t = doe s \<and>
         (j1 \<le> 8 * length cs \<longrightarrow> decode_sym lt (bytes_bits cs) j = Some (sy, j1)))\<rbrace>"
 proof -
   have "(\<exists>Gl Vl ul. tab_ok lt Gl Ll Vl (pool_of s) (unat tz0) ul \<and> 1 \<le> Gl \<and> vals_ok lt Gl Vl 286 lit_v) \<or>
@@ -176,11 +181,11 @@ proof -
 qed
 
 lemma dec_distT:
-  assumes tabs: "icT lt dt Ll Ld tz0 tz1 (pool_of s)" and st: "dec_statel cs j os b k w s"
+  assumes tabs: "icT lt dt Ll Ld tz0 tz1 (pool_of s)" and st: "dec_statel cs obs j os b k w s"
   shows "DEC tz1 (int Ld) w b k \<bullet> s \<lbrace>\<lambda>r t. r = Exn (Inl 1) \<or>
      (\<exists>b' e' k' t' sy j1 bb tt. r = Result (b', e', k', t') \<and> sy < 30 \<and> j < j1 \<and>
         pool_of s (unat t') = Some (unat e', bb, snd (dist_v sy), tt) \<and> unat e' = fst (dist_v sy) \<and>
-        dec_statel cs j1 os b' k' w t \<and> dst_cap_'' t = dst_cap_'' s \<and> doe t = doe s \<and>
+        dec_statel cs obs j1 os b' k' w t \<and> dst_cap_'' t = dst_cap_'' s \<and> doe t = doe s \<and>
         (j1 \<le> 8 * length cs \<longrightarrow> decode_sym dt (bytes_bits cs) j = Some (sy, j1)))\<rbrace>"
 proof -
   have "(\<exists>Gd Vd ud. tab_ok dt Gd Ld Vd (pool_of s) (unat tz1) ud \<and> 1 \<le> Gd \<and> vals_ok dt Gd Vd 30 dist_v) \<or>
@@ -223,21 +228,21 @@ lemma ic_copy_step:
 
 subsection \<open>One code, for any input\<close>
 
-definition ic_postT :: "byte list \<Rightarrow> nat list \<Rightarrow> nat list \<Rightarrow> nat \<Rightarrow> byte list \<Rightarrow> lifted_globals \<Rightarrow>
+definition ic_postT :: "byte list \<Rightarrow> byte list \<Rightarrow> nat list \<Rightarrow> nat list \<Rightarrow> nat \<Rightarrow> byte list \<Rightarrow> lifted_globals \<Rightarrow>
     ((int + ulg \<times> 32 word \<times> 32 word) option, ulg \<times> 32 word \<times> 32 word) exception_or_result \<Rightarrow> lifted_globals \<Rightarrow> bool" where
-  "ic_postT cs lt dt j os s r t \<longleftrightarrow> r = Exn (Inl 1) \<or>
+  "ic_postT obs cs lt dt j os s r t \<longleftrightarrow> r = Exn (Inl 1) \<or>
     (dst_cap_'' t = dst_cap_'' s \<and> doe t = doe s \<and>
-     ((\<exists>b k w j'. r = Exn (Inr (b, k, w)) \<and> dec_statel cs j' os b k w t \<and> j < j' \<and>
+     ((\<exists>b k w j'. r = Exn (Inr (b, k, w)) \<and> dec_statel cs obs j' os b k w t \<and> j < j' \<and>
         (j' \<le> 8 * length cs \<longrightarrow> inflate_codes lt dt (bytes_bits cs) j = Some ([], j'))) \<or>
-      (\<exists>b k w j' tok os'. r = Result (b, k, w) \<and> dec_statel cs j' os' b k w t \<and> j < j' \<and>
+      (\<exists>b k w j' tok os'. r = Result (b, k, w) \<and> dec_statel cs obs j' os' b k w t \<and> j < j' \<and>
         lz_decode [tok] os = Some os' \<and> length os' \<le> length os + 258 \<and>
         (j' \<le> 8 * length cs \<longrightarrow> (\<forall>ts i''. inflate_codes lt dt (bytes_bits cs) j' = Some (ts, i'') \<longrightarrow>
            inflate_codes lt dt (bytes_bits cs) j = Some (tok # ts, i''))))))"
 
 lemma ic_stepT:
-  assumes tabs: "icT lt dt Ll Ld tz0 tz1 (pool_of s)" and st: "dec_statel cs j os b k w s"
-    and room: "length os + 258 \<le> unat (dst_cap_'' s)" and Ll: "Ll \<le> 16" and Ld: "Ld \<le> 16"
-  shows "ic_body0 tz0 tz1 (int Ll) (int Ld) (b, k, w) \<bullet> s \<lbrace>ic_postT cs lt dt j os s\<rbrace>"
+  assumes tabs: "icT lt dt Ll Ld tz0 tz1 (pool_of s)" and st: "dec_statel cs obs j os b k w s"
+    and room: "length obs + length os + 258 \<le> unat (dst_cap_'' s)" and Ll: "Ll \<le> 16" and Ld: "Ld \<le> 16"
+  shows "ic_body0 tz0 tz1 (int Ll) (int Ld) (b, k, w) \<bullet> s \<lbrace>ic_postT obs cs lt dt j os s\<rbrace>"
   unfolding ic_body0_def prod.case
   apply runs_to_vcg
   apply (rule runs_to_weaken[OF dec_litT[OF tabs st]])
@@ -246,7 +251,7 @@ lemma ic_stepT:
     from p consider (err) "r = Exn (Inl 1)"
       | (ok) b1 e1 k1 t1 sy j1 bb tt where "r = Result (b1, e1, k1, t1)" "sy < 286" "j < j1"
         "pool_of s (unat t1) = Some (unat e1, bb, snd (lit_v sy), tt)" "unat e1 = fst (lit_v sy)"
-        "dec_statel cs j1 os b1 k1 w u" "dst_cap_'' u = dst_cap_'' s" "doe u = doe s"
+        "dec_statel cs obs j1 os b1 k1 w u" "dst_cap_'' u = dst_cap_'' s" "doe u = doe s"
         "j1 \<le> 8 * length cs \<longrightarrow> decode_sym lt (bytes_bits cs) j = Some (sy, j1)"
       by blast
     then show ?thesis
@@ -268,7 +273,7 @@ lemma ic_stepT:
           using True by (simp add: lit_v_def)
         have e16: "e1 = 0x10"
           using ok(5) lv by (simp add: word_unat_eq_iff)
-        have rm: "length os < unat (dst_cap_'' u)"
+        have rm: "length obs + length os < unat (dst_cap_'' u)"
           using room ok(7) by simp
         show ?thesis
           unfolding ok(1)
@@ -278,7 +283,7 @@ lemma ic_stepT:
             apply (rule runs_to_weaken[OF LIT_correct[OF ok(6) rm pn(1)]])
             subgoal premises w for r' t
             proof -
-              obtain w' where w1: "r' = Result (b1, k1, w')" "dec_statel cs j1 (os @ [of_nat sy]) b1 k1 w' t"
+              obtain w' where w1: "r' = Result (b1, k1, w')" "dec_statel cs obs j1 (os @ [of_nat sy]) b1 k1 w' t"
                 "dst_cap_'' t = dst_cap_'' u" "doe t = doe u"
                 using w pn(3) lv by auto
               have lz1: "lz_decode [Lit (of_nat sy)] os = Some (os @ [of_nat sy])"
@@ -286,7 +291,7 @@ lemma ic_stepT:
               have sp: "j1 \<le> 8 * length cs \<longrightarrow> (\<forall>ts i''. inflate_codes lt dt (bytes_bits cs) j1 = Some (ts, i'') \<longrightarrow>
                   inflate_codes lt dt (bytes_bits cs) j = Some (Lit (of_nat sy) # ts, i''))"
                 using ok(9) ic_lit_step True by blast
-              have post: "ic_postT cs lt dt j os s (Result (b1, k1, w')) t"
+              have post: "ic_postT obs cs lt dt j os s (Result (b1, k1, w')) t"
                 unfolding ic_postT_def
                 apply (rule disjI2)
                 using w1 ok(3,7,8) lz1 sp
@@ -359,7 +364,7 @@ lemma ic_stepT:
             apply (rule runs_to_weaken[OF NB_full[OF ok(6)[unfolded dec_statel_r, THEN conjunct1] ok(6)[unfolded dec_statel_r, THEN conjunct2] n16]])
             subgoal premises p2 for r2 u2
             proof -
-              obtain b2 k2 where q2: "r2 = Result (b2, k2)" "dec_statelr cs j1 os b2 k2 w u2" "e1 \<le> k2"
+              obtain b2 k2 where q2: "r2 = Result (b2, k2)" "dec_statelr cs obs j1 os b2 k2 w u2" "e1 \<le> k2"
                 "dst_cap_'' u2 = dst_cap_'' u" "doe u2 = doe u" "la (max 7 (unat e1 - 1)) k2 u2"
                 using p2 by blast
               have pu2: "pool_of u2 = pool_of s"
@@ -375,7 +380,7 @@ lemma ic_stepT:
                 using read_bitsl[OF ok2 bk2 lx16] e1v unfolding e_def by (simp add: pbits_sbits)
               have nv: "UCAST(16 \<rightarrow> 32) (n_C (hp u2 t1)) + (u32_of_ulg b2 AND UCAST(16 \<rightarrow> 32) (mask_bits.[unat e1])) = of_nat LEN"
                 using pn2(2) rb unfolding LEN_def by (metis of_nat_add word_unat.Rep_inverse)
-              have st3: "dec_statel cs j2 os (b2 >> unat e1) (k2 - e1) w u2"
+              have st3: "dec_statel cs obs j2 os (b2 >> unat e1) (k2 - e1) w u2"
                 using DUMPBITS_statelr[OF q2(2) q2(3)] la_need_dump[OF q2(6) q2(3)] e1v unfolding j2_def
                 by (simp add: dec_statel_r)
               have tabs2: "icT lt dt Ll Ld tz0 tz1 (pool_of u2)"
@@ -393,7 +398,7 @@ lemma ic_stepT:
                   from p3 consider (derr) "r3 = Exn (Inl 1)"
                     | (dok) b3 e3 k3 t3 d j3 bb3 tt3 where "r3 = Result (b3, e3, k3, t3)" "d < 30" "j2 < j3"
                       "pool_of u2 (unat t3) = Some (unat e3, bb3, snd (dist_v d), tt3)" "unat e3 = fst (dist_v d)"
-                      "dec_statel cs j3 os b3 k3 w u3" "dst_cap_'' u3 = dst_cap_'' u2" "doe u3 = doe u2"
+                      "dec_statel cs obs j3 os b3 k3 w u3" "dst_cap_'' u3 = dst_cap_'' u2" "doe u3 = doe u2"
                       "j3 \<le> 8 * length cs \<longrightarrow> decode_sym dt (bytes_bits cs) j2 = Some (d, j3)"
                     by blast
                   then show ?thesis
@@ -453,7 +458,7 @@ lemma ic_stepT:
                       apply (rule runs_to_weaken[OF NB_full[OF dok(6)[unfolded dec_statel_r, THEN conjunct1] dok(6)[unfolded dec_statel_r, THEN conjunct2] dx16(1)]])
                       subgoal premises p4 for r4 u4
                       proof -
-                        obtain b4 k4 where q4: "r4 = Result (b4, k4)" "dec_statelr cs j3 os b4 k4 w u4" "e3 \<le> k4"
+                        obtain b4 k4 where q4: "r4 = Result (b4, k4)" "dec_statelr cs obs j3 os b4 k4 w u4" "e3 \<le> k4"
                           "dst_cap_'' u4 = dst_cap_'' u3" "doe u4 = doe u3" "la (max 7 (unat e3 - 1)) k4 u4"
                           using p4 by blast
                         have pu4: "pool_of u4 = pool_of s"
@@ -467,12 +472,12 @@ lemma ic_stepT:
                           using q4(3) e3v by (simp add: word_le_nat_alt)
                         have rb4: "unat (u32_of_ulg b4 AND UCAST(16 \<rightarrow> 32) (mask_bits.[unat e3])) = e'"
                           using read_bitsl[OF ok4 bk4 dx16(2)] e3v unfolding e'_def by (simp add: pbits_sbits)
-                        have st5: "dec_statel cs j4 os (b4 >> unat e3) (k4 - e3) w u4"
+                        have st5: "dec_statel cs obs j4 os (b4 >> unat e3) (k4 - e3) w u4"
                           using DUMPBITS_statelr[OF q4(2) q4(3)] la_need_dump[OF q4(6) q4(3)] e3v unfolding j4_def
                           by (simp add: dec_statel_r)
                         have cap4: "dst_cap_'' u4 = dst_cap_'' s" and doe4: "doe u4 = doe s"
                           using q4(4,5) dok(7,8) q2(4,5) ok(7,8) by simp_all
-                        have ok5: "out_ok os (u4\<lparr>outcnt_'' := w\<rparr>)" and mem5: "mem_ok u4"
+                        have ok5: "out_ok obs os (u4\<lparr>outcnt_'' := w\<rparr>)" and mem5: "mem_ok u4"
                           and dk5: "dec_okl cs j4 (b4 >> unat e3) (k4 - e3) u4"
                           using st5 by (simp_all add: dec_statel_def)
                         let ?W = "unat w"
@@ -522,12 +527,12 @@ lemma ic_stepT:
                         qed
                         have uL: "unat (of_nat LEN :: 32 word) = LEN"
                           using LL by (simp add: unat_of_nat_eq)
-                        have rm5: "length os + unat (of_nat LEN :: 32 word) \<le> unat (dst_cap_'' u4)"
+                        have rm5: "length obs + length os + unat (of_nat LEN :: 32 word) \<le> unat (dst_cap_'' u4)"
                           using room cap4 uL LL by simp
                         have n05: "0 < unat (of_nat LEN :: 32 word)"
                           using uL LL by simp
                         have copy_tail: "COPY (w - of_nat DIST) (of_nat LEN) w \<bullet> u4 \<lbrace>\<lambda>r t. \<forall>v. r = Result v \<longrightarrow>
-                            ic_postT cs lt dt j os s (Result (b4 >> unat e3, k4 - e3, v)) t\<rbrace>"
+                            ic_postT obs cs lt dt j os s (Result (b4 >> unat e3, k4 - e3, v)) t\<rbrace>"
                           if nc: "\<not> (fresh_'' u4 \<noteq> 0 \<and> w \<le> w - of_nat DIST)"
                         proof -
                           note ca = COPY_correct[OF ok5 mem5 D1 DM Dd[OF nc] dm n05 rm5]
@@ -536,14 +541,14 @@ lemma ic_stepT:
                             subgoal premises w for r7 t7
                             proof -
                               obtain w'' where w1: "r7 = Result w''"
-                                "out_ok (lz_copy (unat (of_nat LEN :: 32 word)) DIST os) (t7\<lparr>outcnt_'' := w''\<rparr>)"
+                                "out_ok obs (lz_copy (unat (of_nat LEN :: 32 word)) DIST os) (t7\<lparr>outcnt_'' := w''\<rparr>)"
                                 "mem_ok t7" "out_frame u4 t7"
                                 using w by blast
                               have er7: "out_erase t7 = out_erase u4"
                                 using w1(4) by (simp add: out_frame_def)
                               have dk7: "dec_okl cs j4 (b4 >> unat e3) (k4 - e3) t7"
                                 by (rule dec_okl_out_frame[OF dk5 mem5 w1(4)])
-                              have st7: "dec_statel cs j4 (lz_copy LEN DIST os) (b4 >> unat e3) (k4 - e3) w'' t7"
+                              have st7: "dec_statel cs obs j4 (lz_copy LEN DIST os) (b4 >> unat e3) (k4 - e3) w'' t7"
                                 unfolding dec_statel_def using dk7 w1(2,3) uL by simp
                               have cap7: "dst_cap_'' t7 = dst_cap_'' s"
                                 using out_erase_sel(3)[OF er7] cap4 by simp
@@ -553,7 +558,7 @@ lemma ic_stepT:
                                 using D1 Dd[OF nc] by simp
                               have jj: "j < j4"
                                 using ok(3) dok(3) unfolding j2_def j4_def by simp
-                              have post: "ic_postT cs lt dt j os s (Result (b4 >> unat e3, k4 - e3, w'')) t7"
+                              have post: "ic_postT obs cs lt dt j os s (Result (b4 >> unat e3, k4 - e3, w'')) t7"
                                 unfolding ic_postT_def
                                 apply (rule disjI2)
                                 using st7 cap7 doe7 lzt jj spec LL
@@ -589,7 +594,7 @@ lemma ic_stepT:
   done
 
 lemma statel_eof_pos:
-  assumes "dec_statel cs j os b k w s" "src_eof_'' s = 0"
+  assumes "dec_statel cs obs j os b k w s" "src_eof_'' s = 0"
   shows "j \<le> 8 * length cs"
 proof -
   have ok: "dec_oklr cs j b k s"
@@ -608,7 +613,7 @@ definition jpos :: "lifted_globals \<Rightarrow> 32 word \<Rightarrow> nat" wher
   "jpos t k = 8 * (unat (src_pos_'' t) - (unat (insize_'' t) - unat (inptr_'' t))) - unat k"
 
 lemma statel_jpos:
-  assumes st: "dec_statel cs j os b k w t" and e0: "src_eof_'' t = 0"
+  assumes st: "dec_statel cs obs j os b k w t" and e0: "src_eof_'' t = 0"
   shows "j = jpos t k"
 proof -
   define q where "q = (j + unat k) div 8"
@@ -647,23 +652,23 @@ proof (induction toks os rule: lz_decode.induct)
 qed simp_all
 
 theorem inflate_codes_total:
-  assumes tabs: "icT lt dt Ll Ld tz0 tz1 (pool_of s)" and st: "dec_state cs i os s"
+  assumes tabs: "icT lt dt Ll Ld tz0 tz1 (pool_of s)" and st: "dec_state cs obs i os s"
     and Ll: "Ll \<le> 16" and Ld: "Ld \<le> 16"
-    and RL: "8 * length cs < R" and bud: "length os + 258 * (R - i) \<le> unat (dst_cap_'' s)"
+    and RL: "8 * length cs < R" and bud: "length obs + length os + 258 * (R - i) \<le> unat (dst_cap_'' s)"
   shows "inflate_codes' tz0 tz1 (int Ll) (int Ld) \<bullet> s \<lbrace>\<lambda>r t. r \<noteq> Result 0 \<or>
-     (\<exists>i' os' toks. dec_state cs i' os' t \<and> i < i' \<and> lz_decode toks os = Some os' \<and>
-        length os' + 258 * (R - i') \<le> unat (dst_cap_'' s) \<and>
+     (\<exists>i' os' toks. dec_state cs obs i' os' t \<and> i < i' \<and> lz_decode toks os = Some os' \<and>
+        length obs + length os' + 258 * (R - i') \<le> unat (dst_cap_'' s) \<and>
         (i' \<le> 8 * length cs \<longrightarrow> inflate_codes lt dt (bytes_bits cs) i = Some (toks, i')) \<and>
         pool_of t = pool_of s \<and> dst_cap_'' t = dst_cap_'' s \<and> doe t = doe s)\<rbrace>"
 proof -
   define W where "W = (\<lambda>t (v :: ulg \<times> 32 word \<times> 32 word). case v of (b, k, w) \<Rightarrow>
-    \<exists>j os1 toks. dec_statel cs j os1 b k w t \<and> i \<le> j \<and> lz_decode toks os = Some os1 \<and>
-      length os1 + 258 * (R - j) \<le> unat (dst_cap_'' s) \<and> dst_cap_'' t = dst_cap_'' s \<and> doe t = doe s \<and>
+    \<exists>j os1 toks. dec_statel cs obs j os1 b k w t \<and> i \<le> j \<and> lz_decode toks os = Some os1 \<and>
+      length obs + length os1 + 258 * (R - j) \<le> unat (dst_cap_'' s) \<and> dst_cap_'' t = dst_cap_'' s \<and> doe t = doe s \<and>
       (j \<le> 8 * length cs \<longrightarrow> (\<forall>ts i''. inflate_codes lt dt (bytes_bits cs) j = Some (ts, i'') \<longrightarrow>
          inflate_codes lt dt (bytes_bits cs) i = Some (toks @ ts, i''))))"
   define E where "E = (\<lambda>t (v :: ulg \<times> 32 word \<times> 32 word). case v of (b, k, w) \<Rightarrow>
-    \<exists>j os1 toks. dec_statel cs j os1 b k w t \<and> i < j \<and> lz_decode toks os = Some os1 \<and>
-      length os1 + 258 * (R - j) \<le> unat (dst_cap_'' s) \<and> dst_cap_'' t = dst_cap_'' s \<and> doe t = doe s \<and>
+    \<exists>j os1 toks. dec_statel cs obs j os1 b k w t \<and> i < j \<and> lz_decode toks os = Some os1 \<and>
+      length obs + length os1 + 258 * (R - j) \<le> unat (dst_cap_'' s) \<and> dst_cap_'' t = dst_cap_'' s \<and> doe t = doe s \<and>
       (j \<le> 8 * length cs \<longrightarrow> inflate_codes lt dt (bytes_bits cs) i = Some (toks, j)))"
   define LI where "LI = (\<lambda>(r :: ((int + ulg \<times> 32 word \<times> 32 word) option, ulg \<times> 32 word \<times> 32 word) exception_or_result)
       (t :: lifted_globals).
@@ -671,7 +676,7 @@ proof -
     (\<forall>x. r = Exn (Inl x) \<longrightarrow> x = 1))"
   define \<mu> where "\<mu> = (\<lambda>(v :: ulg \<times> 32 word \<times> 32 word) (t :: lifted_globals).
     case v of (b, k, w) \<Rightarrow> if src_eof_'' t \<noteq> 0 then 0 else Suc (R - jpos t k))"
-  have st0: "dec_statel cs i os (bb_'' s) (bk_'' s) (outcnt_'' s) s"
+  have st0: "dec_statel cs obs i os (bb_'' s) (bk_'' s) (outcnt_'' s) s"
     using st by (simp add: dec_state_statel)
   have L17: "int Ll < 17" "0 \<le> int Ll" "int Ld < 17" "0 \<le> int Ld"
     using Ll Ld by simp_all
@@ -696,8 +701,8 @@ proof -
       case (Inr v)
       obtain b k w where v: "v = (b, k, w)"
         by (cases v)
-      obtain j os1 toks where stl: "dec_statel cs j os1 b k w t" and ij: "i < j" and lz: "lz_decode toks os = Some os1"
-        and bu: "length os1 + 258 * (R - j) \<le> unat (dst_cap_'' s)" and cap: "dst_cap_'' t = dst_cap_'' s"
+      obtain j os1 toks where stl: "dec_statel cs obs j os1 b k w t" and ij: "i < j" and lz: "lz_decode toks os = Some os1"
+        and bu: "length obs + length os1 + 258 * (R - j) \<le> unat (dst_cap_'' s)" and cap: "dst_cap_'' t = dst_cap_'' s"
         and de: "doe t = doe s" and sp: "j \<le> 8 * length cs \<longrightarrow> inflate_codes lt dt (bytes_bits cs) i = Some (toks, j)"
         using p Inr v unfolding LI_def E_def by blast
       have pt: "pool_of t = pool_of s"
@@ -712,8 +717,8 @@ proof -
     proof -
       obtain b k w where v: "v = (b, k, w)"
         by (cases v)
-      obtain j os1 toks where stl: "dec_statel cs j os1 b k w t" and ij: "i \<le> j" and lz: "lz_decode toks os = Some os1"
-        and bu: "length os1 + 258 * (R - j) \<le> unat (dst_cap_'' s)" and cap: "dst_cap_'' t = dst_cap_'' s"
+      obtain j os1 toks where stl: "dec_statel cs obs j os1 b k w t" and ij: "i \<le> j" and lz: "lz_decode toks os = Some os1"
+        and bu: "length obs + length os1 + 258 * (R - j) \<le> unat (dst_cap_'' s)" and cap: "dst_cap_'' t = dst_cap_'' s"
         and de: "doe t = doe s"
         and sp: "j \<le> 8 * length cs \<longrightarrow> (\<forall>ts i''. inflate_codes lt dt (bytes_bits cs) j = Some (ts, i'') \<longrightarrow>
            inflate_codes lt dt (bytes_bits cs) i = Some (toks @ ts, i''))"
@@ -729,7 +734,7 @@ proof -
           by (rule statel_eof_pos[OF stl e0])
         have jp: "jpos t k = j"
           using statel_jpos[OF stl e0] by simp
-        have room: "length os1 + 258 \<le> unat (dst_cap_'' t)"
+        have room: "length obs + length os1 + 258 \<le> unat (dst_cap_'' t)"
         proof -
           have "1 \<le> R - j"
             using j8 RL by simp
@@ -751,10 +756,10 @@ proof -
           proof -
             from q[unfolded ic_postT_def] consider (err) "r = Exn (Inl 1)"
               | (eob) b' k' w' j' where "dst_cap_'' u = dst_cap_'' t" "doe u = doe t" "r = Exn (Inr (b', k', w'))"
-                "dec_statel cs j' os1 b' k' w' u" "j < j'"
+                "dec_statel cs obs j' os1 b' k' w' u" "j < j'"
                 "j' \<le> 8 * length cs \<longrightarrow> inflate_codes lt dt (bytes_bits cs) j = Some ([], j')"
               | (tok) b' k' w' j' tok os' where "dst_cap_'' u = dst_cap_'' t" "doe u = doe t" "r = Result (b', k', w')"
-                "dec_statel cs j' os' b' k' w' u" "j < j'" "lz_decode [tok] os1 = Some os'" "length os' \<le> length os1 + 258"
+                "dec_statel cs obs j' os' b' k' w' u" "j < j'" "lz_decode [tok] os1 = Some os'" "length os' \<le> length os1 + 258"
                 "j' \<le> 8 * length cs \<longrightarrow> (\<forall>ts i''. inflate_codes lt dt (bytes_bits cs) j' = Some (ts, i'') \<longrightarrow>
                    inflate_codes lt dt (bytes_bits cs) j = Some (tok # ts, i''))"
               by blast
@@ -767,7 +772,9 @@ proof -
               case eob
               have "E u (b', k', w')"
                 unfolding E_def prod.case
-                apply (rule exI[of _ j'], rule exI[of _ os1], rule exI[of _ toks])
+                apply (rule exI[of _ j'])
+                apply (rule exI[of _ os1])
+                apply (rule exI[of _ toks])
                 using eob ij lz bu cap de sp by (auto intro: diff_le_mono2 order.trans[OF _ bu])
               then show ?thesis
                 unfolding LI_def using eob(3) by simp
@@ -775,7 +782,7 @@ proof -
               case tok
               have lz': "lz_decode (toks @ [tok]) os = Some os'"
                 by (rule lz_decode_snoc[OF lz tok(6)])
-              have bu': "length os' + 258 * (R - j') \<le> unat (dst_cap_'' s)"
+              have bu': "length obs + length os' + 258 * (R - j') \<le> unat (dst_cap_'' s)"
               proof -
                 have "1 \<le> R - j"
                   using j8 RL by simp
@@ -789,7 +796,9 @@ proof -
                 using tok(8) sp j8 by auto
               have Wu: "W u (b', k', w')"
                 unfolding W_def prod.case
-                apply (rule exI[of _ j'], rule exI[of _ os'], rule exI[of _ "toks @ [tok]"])
+                apply (rule exI[of _ j'])
+                apply (rule exI[of _ os'])
+                apply (rule exI[of _ "toks @ [tok]"])
                 using tok ij lz' bu' cap de sp' by simp
               have mu: "\<mu> (b', k', w') u < \<mu> (b, k, w) t"
               proof (cases "src_eof_'' u = 0")
@@ -816,7 +825,7 @@ qed
 section \<open>Stored blocks on any input\<close>
 
 lemma read16p:
-  assumes "dec_statelr cs j os b k w t" "16 \<le> k"
+  assumes "dec_statelr cs obs j os b k w t" "16 \<le> k"
   shows "unat (b AND 0xFFFF) = pbits cs j 16"
 proof -
   have bo: "buf_ok cs j (unat k) (unat b)"
@@ -830,7 +839,7 @@ proof -
 qed
 
 lemma read_bytep:
-  assumes "dec_statelr cs j os b k w t" "8 \<le> k"
+  assumes "dec_statelr cs obs j os b k w t" "8 \<le> k"
   shows "UCAST(addr_bitsize \<rightarrow> 8) b = of_nat (pbits cs j 8)"
 proof -
   have bo: "buf_ok cs j (unat k) (unat b)"
@@ -844,10 +853,10 @@ proof -
 qed
 
 theorem stored_total:
-  assumes st: "dec_state cs i os s" and i8: "i \<le> 8 * length cs + 8" and RL: "8 * length cs + 2 ^ 20 \<le> R"
-    and bud: "length os + 258 * (R - i) \<le> unat (dst_cap_'' s)"
-  shows "inflate_stored' \<bullet> s \<lbrace>\<lambda>r t. r \<noteq> Result 0 \<or> (\<exists>xs i'. dec_state cs i' (os @ xs) t \<and> i < i' \<and>
-    length (os @ xs) + 258 * (R - i') \<le> unat (dst_cap_'' s) \<and> doe t = doe s \<and>
+  assumes st: "dec_state cs obs i os s" and i8: "i \<le> 8 * length cs + 8" and RL: "8 * length cs + 2 ^ 20 \<le> R"
+    and bud: "length obs + length os + 258 * (R - i) \<le> unat (dst_cap_'' s)"
+  shows "inflate_stored' \<bullet> s \<lbrace>\<lambda>r t. r \<noteq> Result 0 \<or> (\<exists>xs i'. dec_state cs obs i' (os @ xs) t \<and> i < i' \<and>
+    length obs + length (os @ xs) + 258 * (R - i') \<le> unat (dst_cap_'' s) \<and> doe t = doe s \<and>
     (i' \<le> 8 * length cs \<longrightarrow> inflate_stored (bytes_bits cs) i = Some (map Lit xs, i')))\<rbrace>"
 proof -
   let ?p = "(i + 7) div 8 * 8" and ?bs = "bytes_bits cs"
@@ -865,14 +874,14 @@ proof -
     then show ?thesis
       using i8 RL n unfolding i'_def by simp
   qed
-  have room: "length os + n \<le> unat (dst_cap_'' s)"
+  have room: "length obs + length os + n \<le> unat (dst_cap_'' s)"
   proof -
     have "n \<le> 258 * (R - i)"
       using ii i'R unfolding i'_def by simp
     then show ?thesis
       using bud by simp
   qed
-  have bu': "length (os @ xs) + 258 * (R - i') \<le> unat (dst_cap_'' s)"
+  have bu': "length obs + length (os @ xs) + 258 * (R - i') \<le> unat (dst_cap_'' s)"
   proof -
     have "n + 258 * (R - i') \<le> 258 * (R - i)"
       using ii i'R unfolding i'_def by (simp add: diff_mult_distrib2)
@@ -905,7 +914,7 @@ proof -
     show "inflate_stored ?bs i = Some (map Lit xs, i')"
       unfolding inflate_stored_def using g1 g2 g3 nn unfolding i'_def by simp
   qed
-  have stl: "dec_statel cs i os (bb_'' s) (bk_'' s) (outcnt_'' s) s"
+  have stl: "dec_statel cs obs i os (bb_'' s) (bk_'' s) (outcnt_'' s) s"
     using st by (simp add: dec_state_statel)
   have d: "dec_ok cs i s"
     using st by (simp add: dec_state_def)
@@ -920,7 +929,7 @@ proof -
   qed
   have le7: "bk_'' s AND 7 \<le> bk_'' s"
     by (rule word_and_le2)
-  have st0: "dec_statel cs ?p os (bb_'' s >> unat (bk_'' s AND 7)) (bk_'' s - (bk_'' s AND 7)) (outcnt_'' s) s"
+  have st0: "dec_statel cs obs ?p os (bb_'' s >> unat (bk_'' s AND 7)) (bk_'' s - (bk_'' s AND 7)) (outcnt_'' s) s"
     using DUMPBITS_statel[OF stl le7] p by simp
   note st0' = st0[unfolded dec_statel_r]
   have len_bs: "length ?bs = 8 * length cs"
@@ -935,7 +944,7 @@ proof -
       by (simp add: word_less_nat_alt)
   qed
   define I where "I = (\<lambda>(b :: ulg, k :: 32 word, m :: 32 word, w :: 32 word) t. \<exists>j \<le> n. unat m = n - j \<and>
-      dec_statel cs (?p + 32 + 8 * j) (os @ take j xs) b k w t \<and> dst_cap_'' t = dst_cap_'' s \<and> doe t = doe s)"
+      dec_statel cs obs (?p + 32 + 8 * j) (os @ take j xs) b k w t \<and> dst_cap_'' t = dst_cap_'' s \<and> doe t = doe s)"
   show ?thesis
     unfolding inflate_stored'_def
     apply (simp only: put_slide_bind)
@@ -945,12 +954,12 @@ proof -
     apply clarsimp
     subgoal premises p0 for t b' k'
     proof -
-      from p0 have s1: "dec_statelr cs ?p os b' k' (outcnt_'' s) t" and s1l: "la 15 k' t" and s1k: "0x10 \<le> k'"
+      from p0 have s1: "dec_statelr cs obs ?p os b' k' (outcnt_'' s) t" and s1l: "la 15 k' t" and s1k: "0x10 \<le> k'"
         and c1: "dst_cap_'' t = dst_cap_'' s" and d1: "doe t = doe s"
         by simp_all
       have v1: "unat (b' AND 0xFFFF) = n"
         using read16p[OF s1 s1k] unfolding n_def .
-      have st2: "dec_statel cs (?p + 16) os (b' >> 16) (k' - 0x10) (outcnt_'' s) t"
+      have st2: "dec_statel cs obs (?p + 16) os (b' >> 16) (k' - 0x10) (outcnt_'' s) t"
       proof -
         have "la (max 7 (unat (0x10 :: 32 word) - 1)) k' t"
           using s1l by simp
@@ -966,13 +975,13 @@ proof -
         apply clarsimp
         subgoal premises p1 for t2 b2 k2
         proof -
-          from p1 have s3: "dec_statelr cs (?p + 16) os b2 k2 (outcnt_'' s) t2" and s3l: "la 15 k2 t2"
+          from p1 have s3: "dec_statelr cs obs (?p + 16) os b2 k2 (outcnt_'' s) t2" and s3l: "la 15 k2 t2"
             and s3k: "0x10 \<le> k2"
             and c2: "dst_cap_'' t2 = dst_cap_'' s" and d2: "doe t2 = doe s"
             using c1 d1 by simp_all
           have v3: "unat (b2 AND 0xFFFF) = pbits cs (?p + 16) 16"
             using read16p[OF s3 s3k] .
-          have st4: "dec_statel cs (?p + 32) os (b2 >> 16) (k2 - 0x10) (outcnt_'' s) t2"
+          have st4: "dec_statel cs obs (?p + 32) os (b2 >> 16) (k2 - 0x10) (outcnt_'' s) t2"
           proof -
             have "la (max 7 (unat (0x10 :: 32 word) - 1)) k2 t2"
               using s3l by simp
@@ -1001,14 +1010,14 @@ proof -
             subgoal premises pe for b k m w t
             proof -
               obtain j where j: "j \<le> n" "unat m = n - j"
-                and sj: "dec_statel cs (?p + 32 + 8 * j) (os @ take j xs) b k w t"
+                and sj: "dec_statel cs obs (?p + 32 + 8 * j) (os @ take j xs) b k w t"
                 and cj: "dst_cap_'' t = dst_cap_'' s" and dj: "doe t = doe s"
                 using pe unfolding I_def by auto
               have jn: "j = n"
                 using j pe by simp
               have tx: "take n xs = xs"
                 using nx by simp
-              have fin: "dec_state cs i' (os @ xs) (t\<lparr>outcnt_'' := w, bb_'' := b, bk_'' := k\<rparr>)"
+              have fin: "dec_state cs obs i' (os @ xs) (t\<lparr>outcnt_'' := w, bb_'' := b, bk_'' := k\<rparr>)"
                 using statel_writeback[OF sj] jn tx unfolding i'_def by simp
               show ?thesis
                 using fin dj ii bu' spec' by (simp add: runs_to_iff) blast
@@ -1017,14 +1026,14 @@ proof -
             subgoal premises pb for b k m w t
             proof -
               obtain j where j: "j \<le> n" "unat m = n - j"
-                and sj: "dec_statel cs (?p + 32 + 8 * j) (os @ take j xs) b k w t"
+                and sj: "dec_statel cs obs (?p + 32 + 8 * j) (os @ take j xs) b k w t"
                 and cj: "dst_cap_'' t = dst_cap_'' s" and dj: "doe t = doe s"
                 using pb unfolding I_def by auto
               have m0': "m \<noteq> 0"
                 using pb by simp
               have jn: "j < n"
                 using j m0' by (simp add: unat_eq_zero[symmetric])
-              have roomj: "length (os @ take j xs) < unat (dst_cap_'' t)"
+              have roomj: "length obs + length (os @ take j xs) < unat (dst_cap_'' t)"
                 using room jn nx cj by simp
               have um: "unat (m - 1) = n - Suc j"
               proof -
@@ -1040,7 +1049,7 @@ proof -
                 apply clarsimp
                 subgoal premises pn for t3 b3 k3
                 proof -
-                  from pn have s5: "dec_statel cs (?p + 32 + 8 * j) (os @ take j xs) b3 k3 w t3"
+                  from pn have s5: "dec_statel cs obs (?p + 32 + 8 * j) (os @ take j xs) b3 k3 w t3"
                     and k8: "8 \<le> k3" and c3: "dst_cap_'' t3 = dst_cap_'' s" and d3: "doe t3 = doe s"
                     using cj dj by (simp_all add: dec_statel_r)
                   have byte: "UCAST(addr_bitsize \<rightarrow> 8) b3 = xs ! j"
@@ -1050,7 +1059,7 @@ proof -
                     then show ?thesis
                       using jn unfolding xs_def by simp
                   qed
-                  have room3: "length (os @ take j xs) < unat (dst_cap_'' t3)"
+                  have room3: "length obs + length (os @ take j xs) < unat (dst_cap_'' t3)"
                     using roomj c3 cj by simp
                   show ?thesis
                     apply runs_to_vcg
@@ -1058,13 +1067,13 @@ proof -
                     apply clarsimp
                     subgoal premises pw for w4 t4
                     proof -
-                      from pw have s6: "dec_statel cs (?p + 32 + 8 * j) (os @ take j xs @ [UCAST(addr_bitsize \<rightarrow> 8) b3]) b3 k3 w4 t4"
+                      from pw have s6: "dec_statel cs obs (?p + 32 + 8 * j) (os @ take j xs @ [UCAST(addr_bitsize \<rightarrow> 8) b3]) b3 k3 w4 t4"
                         and c4: "dst_cap_'' t4 = dst_cap_'' s" and d4: "doe t4 = doe s"
                         using c3 d3 by simp_all
-                      have "dec_statel cs (?p + 32 + 8 * j + unat (8 :: 32 word)) (os @ take j xs @ [UCAST(addr_bitsize \<rightarrow> 8) b3])
+                      have "dec_statel cs obs (?p + 32 + 8 * j + unat (8 :: 32 word)) (os @ take j xs @ [UCAST(addr_bitsize \<rightarrow> 8) b3])
                               (b3 >> unat (8 :: 32 word)) (k3 - 8) w4 t4"
                         using DUMPBITS_statel[OF s6 k8] .
-                      then have s7: "dec_statel cs (?p + 32 + 8 * Suc j) (os @ take (Suc j) xs) (b3 >> 8) (k3 - 8) w4 t4"
+                      then have s7: "dec_statel cs obs (?p + 32 + 8 * Suc j) (os @ take (Suc j) xs) (b3 >> 8) (k3 - 8) w4 t4"
                         using byte jn nx by (simp add: take_Suc_conv_app_nth add.assoc)
                       have "unat (m - 1) < unat m"
                         using um j jn by simp
@@ -1174,9 +1183,9 @@ lemma fixed_lit_buildT:
   fixes y :: lifted_globals
   assumes ll: "\<forall>k < 288. aview (ll_'' y) k = fixed_lit_lens ! k" and hm: "huft_m_'' y = 7"
     and us: "unat (huft_used_'' y) = u" "u + 849 \<le> 0x3FFF" and pv: "pool_valid y"
-    and st: "dec_state cs i os y" and dc: "dst_cap_'' y = dcap" and bl: "ble y = B" and ct: "ctabs_ok y"
+    and st: "dec_state cs obs i os y" and dc: "dst_cap_'' y = dcap" and bl: "ble y = B" and ct: "ctabs_ok y"
   shows "huft_build' 0 0x120 0x101 LBp LEp \<bullet> y \<lbrace>\<lambda>r t. (r = Result 0 \<and>
-    dec_state cs i os t \<and> dst_cap_'' t = dcap \<and> ble t = B \<and> huft_m_'' t = 7 \<and>
+    dec_state cs obs i os t \<and> dst_cap_'' t = dcap \<and> ble t = B \<and> huft_m_'' t = 7 \<and>
     (\<exists>V. tab_ok fixed_lit_lens 9 7 V (pool_of t) (unat (huft_t_'' t)) (unat (huft_used_'' t)) \<and>
        vals_ok fixed_lit_lens 9 V 286 lit_v) \<and>
     unat (huft_used_'' t) \<le> u + 849 \<and> pool_valid t)\<rbrace>"
@@ -1205,7 +1214,7 @@ proof -
   have us': "unat (huft_used_'' y) = u" "u \<le> 0x3FFF"
     using us by simp_all
   note hb = huft_build_tabT[OF ls n F(5) m sy us' pv]
-  have fr: "dec_state cs i os t \<and> dst_cap_'' t = dcap \<and> ble t = B" if "hbe t = hbe y" for t
+  have fr: "dec_state cs obs i os t \<and> dst_cap_'' t = dcap \<and> ble t = B" if "hbe t = hbe y" for t
     using dec_state_hbe[OF that] hbe_dst_cap[OF that] ble_hbe[OF that] st dc bl by simp
   have hok: "huft_ok fixed_lit_lens"
     by (simp add: huft_ok_def F)
@@ -1249,10 +1258,10 @@ lemma fixed_dist_buildT:
   fixes y :: lifted_globals
   assumes ll: "\<forall>k < 30. aview (ll_'' y) k = 5" and hm: "huft_m_'' y = 5"
     and us: "unat (huft_used_'' y) = u" "u + 33 \<le> 0x3FFF" and pv: "pool_valid y"
-    and st: "dec_state cs i os y" and dc: "dst_cap_'' y = dcap" and pf: "\<forall>x \<le> u. pool_of y x = pl x"
+    and st: "dec_state cs obs i os y" and dc: "dst_cap_'' y = dcap" and pf: "\<forall>x \<le> u. pool_of y x = pl x"
     and bl: "ble y = B" and ct: "ctabs_ok y"
   shows "huft_build' 0 0x1E 0 DBp DEp \<bullet> y \<lbrace>\<lambda>r t. (r = Result 1 \<and>
-    dec_state cs i os t \<and> dst_cap_'' t = dcap \<and> ble t = B \<and> huft_m_'' t = 5 \<and>
+    dec_state cs obs i os t \<and> dst_cap_'' t = dcap \<and> ble t = B \<and> huft_m_'' t = 5 \<and>
     (\<exists>V. tab_ok fixed_dist_lens 5 5 V (pool_of t) (unat (huft_t_'' t)) (unat (huft_used_'' t)) \<and>
        vals_ok fixed_dist_lens 5 V 30 dist_v) \<and>
     pool_valid t \<and> (\<forall>x \<le> u. pool_of t x = pl x))\<rbrace>"
@@ -1281,7 +1290,7 @@ proof -
   have us': "unat (huft_used_'' y) = u" "u \<le> 0x3FFF"
     using us by simp_all
   note hb = huft_build_tabT[OF ls n F(5) m sy us' pv]
-  have fr: "dec_state cs i os t \<and> dst_cap_'' t = dcap \<and> ble t = B" if "hbe t = hbe y" for t
+  have fr: "dec_state cs obs i os t \<and> dst_cap_'' t = dcap \<and> ble t = B" if "hbe t = hbe y" for t
     using dec_state_hbe[OF that] hbe_dst_cap[OF that] ble_hbe[OF that] st dc bl by simp
   have pf': "\<forall>x \<le> u. pool_of t x = pl x" if "\<forall>x \<le> u. pool_of t x = pool_of y x" for t
     using that pf by simp
@@ -1312,12 +1321,12 @@ qed
 
 theorem inflate_fixed_total:
   fixes s :: lifted_globals
-  assumes st: "dec_state cs i os s"
+  assumes st: "dec_state cs obs i os s"
     and us: "unat (huft_used_'' s) = used" "used \<le> 4000" and pv: "pool_valid s" and ct: "ctabs_ok s"
-    and RL: "8 * length cs < R" and bud: "length os + 258 * (R - i) \<le> unat (dst_cap_'' s)"
+    and RL: "8 * length cs < R" and bud: "length obs + length os + 258 * (R - i) \<le> unat (dst_cap_'' s)"
   shows "inflate_fixed' \<bullet> s \<lbrace>\<lambda>r t. r \<noteq> Result 0 \<or>
-    (\<exists>i' os' toks. dec_state cs i' os' t \<and> i < i' \<and> lz_decode toks os = Some os' \<and>
-       length os' + 258 * (R - i') \<le> unat (dst_cap_'' s) \<and>
+    (\<exists>i' os' toks. dec_state cs obs i' os' t \<and> i < i' \<and> lz_decode toks os = Some os' \<and>
+       length obs + length os' + 258 * (R - i') \<le> unat (dst_cap_'' s) \<and>
        (i' \<le> 8 * length cs \<longrightarrow> inflate_codes fixed_lit_lens fixed_dist_lens (bytes_bits cs) i = Some (toks, i')) \<and>
        dst_cap_'' t = dst_cap_'' s \<and> pool_valid t \<and> ble t = ble s)\<rbrace>"
   unfolding inflate_fixed'_def
@@ -1356,7 +1365,7 @@ theorem inflate_fixed_total:
     from tab16_valid[OF this] q show ?thesis
       by simp
   qed
-  apply (rule runs_to_weaken[OF fixed_lit_buildT[where u = used and cs = cs and i = i and os = os and dcap = "dst_cap_'' s"
+  apply (rule runs_to_weaken[OF fixed_lit_buildT[where u = used and cs = cs and i = i and obs = obs and os = os and dcap = "dst_cap_'' s"
         and B = "ble s"]])
   subgoal by (auto simp: aview_afill fixed_lit_nth)
   subgoal by simp
@@ -1369,7 +1378,7 @@ theorem inflate_fixed_total:
   subgoal using ct by (simp add: ctabs_ok_def tab16_def)
   subgoal premises p for r t1
   proof -
-    from p consider (ok) "r = Result 0" "dec_state cs i os t1" "dst_cap_'' t1 = dst_cap_'' s"
+    from p consider (ok) "r = Result 0" "dec_state cs obs i os t1" "dst_cap_'' t1 = dst_cap_'' s"
       "ble t1 = ble s"
       "huft_m_'' t1 = 7"
       "\<exists>V. tab_ok fixed_lit_lens 9 7 V (pool_of t1) (unat (huft_t_'' t1)) (unat (huft_used_'' t1)) \<and>
@@ -1410,7 +1419,7 @@ theorem inflate_fixed_total:
           from tab16_valid[OF this] q show ?thesis
             by simp
         qed
-        apply (rule runs_to_weaken[OF fixed_dist_buildT[where u = "unat (huft_used_'' t1)" and cs = cs and i = i and os = os
+        apply (rule runs_to_weaken[OF fixed_dist_buildT[where u = "unat (huft_used_'' t1)" and cs = cs and i = i and obs = obs and os = os
               and dcap = "dst_cap_'' s" and pl = "pool_of t1" and B = "ble s"]])
         subgoal by (simp add: aview_afill)
         subgoal by simp
@@ -1424,7 +1433,7 @@ theorem inflate_fixed_total:
         subgoal using ct ctabs_ok_ble[OF ok(4)] by (simp add: ctabs_ok_def tab16_def)
         subgoal premises q for r2 t2
         proof -
-          from q consider (ok2) "r2 = Result 1" "dec_state cs i os t2"
+          from q consider (ok2) "r2 = Result 1" "dec_state cs obs i os t2"
             "dst_cap_'' t2 = dst_cap_'' s" "huft_m_'' t2 = 5" "ble t2 = ble s"
             "\<exists>V. tab_ok fixed_dist_lens 5 5 V (pool_of t2) (unat (huft_t_'' t2)) (unat (huft_used_'' t2)) \<and>
                vals_ok fixed_dist_lens 5 V 30 dist_v"
@@ -1451,7 +1460,7 @@ theorem inflate_fixed_total:
                   by (intro exI[of _ 5] exI[of _ V] exI[of _ "unat (huft_used_'' t2)"]) simp
               qed
             qed
-            have bud2: "length os + 258 * (R - i) \<le> unat (dst_cap_'' t2)"
+            have bud2: "length obs + length os + 258 * (R - i) \<le> unat (dst_cap_'' t2)"
               using bud ok2(3) by simp
             note IC = inflate_codes_total[OF tabs ok2(2) _ _ RL bud2, simplified]
             show ?thesis
@@ -1468,8 +1477,8 @@ theorem inflate_fixed_total:
                   by simp
               next
                 case True
-                obtain i' os' toks where w1: "dec_state cs i' os' t3" "i < i'" "lz_decode toks os = Some os'"
-                  "length os' + 258 * (R - i') \<le> unat (dst_cap_'' t2)"
+                obtain i' os' toks where w1: "dec_state cs obs i' os' t3" "i < i'" "lz_decode toks os = Some os'"
+                  "length obs + length os' + 258 * (R - i') \<le> unat (dst_cap_'' t2)"
                   "i' \<le> 8 * length cs \<longrightarrow> inflate_codes fixed_lit_lens fixed_dist_lens (bytes_bits cs) i = Some (toks, i')"
                   "pool_of t3 = pool_of t2" "dst_cap_'' t3 = dst_cap_'' t2" "doe t3 = doe t2"
                   using w True by blast

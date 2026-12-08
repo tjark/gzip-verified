@@ -61,6 +61,7 @@ session Gzip = AutoCorres2_Main +
     Unzip_Total_Block
     Unzip_Total_Top
     Unzip_Total_Header
+    Unzip_Member
     Unzip_Total
 
     Zip_Output

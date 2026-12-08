@@ -64,25 +64,25 @@ qed
 
 text \<open>The invariant of the \<open>do \<dots> while\<close> loop on the way to an invalid code.\<close>
 
-definition dec_inv99 :: "byte list \<Rightarrow> byte list \<Rightarrow> 32 word \<Rightarrow> lifted_globals \<Rightarrow> nat \<Rightarrow>
+definition dec_inv99 :: "byte list \<Rightarrow> byte list \<Rightarrow> byte list \<Rightarrow> 32 word \<Rightarrow> lifted_globals \<Rightarrow> nat \<Rightarrow>
     ulg \<times> 32 word \<times> 32 word \<times> 32 word \<Rightarrow> lifted_globals \<Rightarrow> bool" where
-  "dec_inv99 cs os w s fu v u \<longleftrightarrow> (case v of (b, e, k, t) \<Rightarrow> \<exists>j bb n t1.
-     dec_statelr cs j os b k w u \<and> la (7 + bb) k u \<and> doe u = doe s \<and>
+  "dec_inv99 obs cs os w s fu v u \<longleftrightarrow> (case v of (b, e, k, t) \<Rightarrow> \<exists>j bb n t1.
+     dec_statelr cs obs j os b k w u \<and> la (7 + bb) k u \<and> doe u = doe s \<and>
      pool_of s (unat t) = Some (unat e, bb, n, t1) \<and> bb \<le> unat k \<and> 16 < unat e \<and>
      (unat e = 99 \<or> (unat e \<le> 32 \<and> walk99 fu (pool_of s) t1 (unat e - 16) (pbit cs) (j + bb))))"
 
 lemma dec_inv99E:
-  assumes "dec_inv99 cs os w s fu (b, e, k, t) u"
-  obtains j bb n t1 where "dec_statelr cs j os b k w u" "la (7 + bb) k u" "doe u = doe s"
+  assumes "dec_inv99 obs cs os w s fu (b, e, k, t) u"
+  obtains j bb n t1 where "dec_statelr cs obs j os b k w u" "la (7 + bb) k u" "doe u = doe s"
     "pool_of s (unat t) = Some (unat e, bb, n, t1)" "bb \<le> unat k" "16 < unat e"
     "unat e = 99 \<or> (unat e \<le> 32 \<and> walk99 fu (pool_of s) t1 (unat e - 16) (pbit cs) (j + bb))"
   using assms unfolding dec_inv99_def by auto
 
-lemma dec_inv99_gt: "dec_inv99 cs os w s fu (b, e, k, t) u \<Longrightarrow> 0x10 < e"
+lemma dec_inv99_gt: "dec_inv99 obs cs os w s fu (b, e, k, t) u \<Longrightarrow> 0x10 < e"
   by (erule dec_inv99E) (simp add: word_less_nat_alt)
 
 lemma dec_inv99_valid:
-  assumes inv: "dec_inv99 cs os w s fu (b, e, k, t) u"
+  assumes inv: "dec_inv99 obs cs os w s fu (b, e, k, t) u"
   shows "IS_VALID(huft_C) u (huft_pool_'' u +\<^sub>p uint t)"
 proof -
   obtain j bb n t1 where de: "doe u = doe s" and ps: "pool_of s (unat t) = Some (unat e, bb, n, t1)"
@@ -94,10 +94,10 @@ proof -
 qed
 
 lemma DWr_step99:
-  assumes inv: "dec_inv99 cs os w s fu (b, e, k, t) u" and n99: "e \<noteq> 0x63"
-  shows "DWr w b e k t \<bullet> u \<lbrace>\<lambda>r u'. \<exists>v fu'. r = Result v \<and> fu = Suc fu' \<and> dec_inv99 cs os w s fu' v u'\<rbrace>"
+  assumes inv: "dec_inv99 obs cs os w s fu (b, e, k, t) u" and n99: "e \<noteq> 0x63"
+  shows "DWr w b e k t \<bullet> u \<lbrace>\<lambda>r u'. \<exists>v fu'. r = Result v \<and> fu = Suc fu' \<and> dec_inv99 obs cs os w s fu' v u'\<rbrace>"
 proof -
-  obtain j bb n t1 where st: "dec_statelr cs j os b k w u" and lst: "la (7 + bb) k u"
+  obtain j bb n t1 where st: "dec_statelr cs obs j os b k w u" and lst: "la (7 + bb) k u"
     and de: "doe u = doe s" and ps: "pool_of s (unat t) = Some (unat e, bb, n, t1)" and bk: "bb \<le> unat k"
     and c': "16 < unat e"
     and nd: "unat e = 99 \<or> (unat e \<le> 32 \<and> walk99 fu (pool_of s) t1 (unat e - 16) (pbit cs) (j + bb))"
@@ -132,7 +132,7 @@ proof -
     apply (simp only: case_exception_or_result_Result prod.case)
     subgoal premises p for r u2 b2 k2
     proof -
-      have st2: "dec_statelr cs (j + bb) os b2 k2 w u2" and ek: "e - 0x10 \<le> k2"
+      have st2: "dec_statelr cs obs (j + bb) os b2 k2 w u2" and ek: "e - 0x10 \<le> k2"
         and de2: "doe u2 = doe u"
         and la2: "la (max 7 (unat (e - 0x10) - 1)) k2 u2"
         using p by simp_all
@@ -162,7 +162,7 @@ proof -
         unfolding uint_nat[of t] by (rule pool_ofD(2)[OF pu20])
       have laI: "la (7 + b1) k2 u2"
         using la_mono[OF la2] eu b18 by simp
-      have inv2: "dec_inv99 cs os w s f0 (b2, UCAST(8 \<rightarrow> 32) (e_C (hp u2 (of_nat I))), k2, of_nat I) u2"
+      have inv2: "dec_inv99 obs cs os w s f0 (b2, UCAST(8 \<rightarrow> 32) (e_C (hp u2 (of_nat I))), k2, of_nat I) u2"
         unfolding dec_inv99_def
         using st2 laI de2 de pI In eI b1 Lk e1 nd1 pu by auto
       show ?thesis
@@ -178,12 +178,12 @@ proof -
 qed
 
 lemma DW_step99:
-  assumes inv: "dec_inv99 cs os w s fu v u"
-  shows "DW w v \<bullet> u \<lbrace>\<lambda>r u'. r = Exn (Inl 1) \<or> (\<exists>fu'. (\<exists>v'. r = Result v' \<and> dec_inv99 cs os w s fu' v' u') \<and> fu' < fu)\<rbrace>"
+  assumes inv: "dec_inv99 obs cs os w s fu v u"
+  shows "DW w v \<bullet> u \<lbrace>\<lambda>r u'. r = Exn (Inl 1) \<or> (\<exists>fu'. (\<exists>v'. r = Result v' \<and> dec_inv99 obs cs os w s fu' v' u') \<and> fu' < fu)\<rbrace>"
 proof -
   obtain b e k t where v: "v = (b, e, k, t)"
     by (cases v) auto
-  have inv': "dec_inv99 cs os w s fu (b, e, k, t) u"
+  have inv': "dec_inv99 obs cs os w s fu (b, e, k, t) u"
     using inv v by simp
   show ?thesis
     unfolding v DW_eq
@@ -200,7 +200,7 @@ proof -
 qed
 
 theorem DEC_walk99:
-  assumes st: "dec_statel cs i os b k w s" and bl: "0 \<le> bl" "bl \<le> 16"
+  assumes st: "dec_statel cs obs i os b k w s" and bl: "0 \<le> bl" "bl \<le> 16"
     and wk: "walk99 f (pool_of s) (unat tz0) (nat bl) (pbit cs) i"
   shows "DEC tz0 bl w b k \<bullet> s \<lbrace>\<lambda>r u. r = Exn (Inl 1)\<rbrace>"
 proof -
@@ -218,7 +218,7 @@ proof -
     apply (simp only: Result_eq_Result Result_neq_Exn simp_thms prod.case case_exception_or_result_Result)
     subgoal premises p for r u1 b1 k1
     proof -
-      have st1: "dec_statelr cs i os b1 k1 w u1" and bk1: "nat bl \<le> unat k1"
+      have st1: "dec_statelr cs obs i os b1 k1 w u1" and bk1: "nat bl \<le> unat k1"
         and de1: "doe u1 = doe s"
         and la1: "la (max 7 (nat bl - 1)) k1 u1"
         using p lw by (simp_all add: word_le_nat_alt)
@@ -240,7 +240,7 @@ proof -
         using pool_ofD(3)[OF pI1] Iu by (simp add: unat_ucast8)
       have laI: "la (7 + b0) k1 u1"
         using la_mono[OF la1] b08 by simp
-      have inv1: "dec_inv99 cs os w s f0 (b1, UCAST(8 \<rightarrow> 32) (e_C (hp u1 (of_nat I))), k1, of_nat I) u1"
+      have inv1: "dec_inv99 obs cs os w s f0 (b1, UCAST(8 \<rightarrow> 32) (e_C (hp u1 (of_nat I))), k1, of_nat I) u1"
         unfolding dec_inv99_def
         using st1 laI de1 pI In eI b0 bk1 e1 nd1 by auto
       have gt: "0x10 < UCAST(8 \<rightarrow> 32) (e_C (hp u1 (of_nat I)))"
@@ -255,11 +255,11 @@ proof -
           apply hypsubst
           apply (simp only: Result_eq_Result Result_neq_Exn simp_thms case_exception_or_result_Result)
           subgoal premises q0 for r t v fu'
-            apply (rule runs_to_whileLoop'[where I = "\<lambda>fu r u. r = Exn (Inl 1) \<or> (\<exists>v. r = Result v \<and> dec_inv99 cs os w s fu v u)"
+            apply (rule runs_to_whileLoop'[where I = "\<lambda>fu r u. r = Exn (Inl 1) \<or> (\<exists>v. r = Result v \<and> dec_inv99 obs cs os w s fu v u)"
                   and R = "measure id" and x = fu'])
             subgoal premises b for r0 s0 x0
             proof -
-              have iv: "dec_inv99 cs os w s x0 r0 s0"
+              have iv: "dec_inv99 obs cs os w s x0 r0 s0"
                 using b(1) by simp
               show ?thesis
                 by (rule runs_to_weaken[OF DW_step99[OF iv]]) auto
@@ -268,7 +268,7 @@ proof -
             proof -
               obtain bq eq kq tq where r0: "r0 = (bq, eq, kq, tq)"
                 by (cases r0) auto
-              have iv: "dec_inv99 cs os w s x0 (bq, eq, kq, tq) s0"
+              have iv: "dec_inv99 obs cs os w s x0 (bq, eq, kq, tq) s0"
                 using b(1) r0 by simp
               have "0x10 < eq"
                 by (rule dec_inv99_gt[OF iv])
@@ -314,13 +314,13 @@ qed
 theorem DEC_total:
   assumes tab: "tab_ok ls G L V (pool_of s) (unat tr) u" and G1: "1 \<le> G"
     and VV: "\<forall>m < length (hks ls G (2 ^ G - kraft G ls)). fst (V m) \<le> 16 \<or> fst (V m) = 99"
-    and st: "dec_statel cs i os b k w s"
+    and st: "dec_statel cs obs i os b k w s"
   defines "ks \<equiv> hks ls G (2 ^ G - kraft G ls)"
   shows "DEC tr (int L) w b k \<bullet> s \<lbrace>\<lambda>r t. r = Exn (Inl 1) \<or>
      (\<exists>b' e' k' t' m bb tt. r = Result (b', e', k', t') \<and> m < length ks \<and> fst (V m) \<le> 16 \<and>
         unat e' = fst (V m) \<and> pool_of s (unat t') = Some (unat e', bb, snd (V m), tt) \<and>
         (\<forall>kk < ks ! m. pbit cs (i + kk) = code_seq.cv_bits ks G m ! kk) \<and>
-        dec_statel cs (i + ks ! m) os b' k' w t \<and> dst_cap_'' t = dst_cap_'' s \<and> doe t = doe s)\<rbrace>"
+        dec_statel cs obs (i + ks ! m) os b' k' w t \<and> dst_cap_'' t = dst_cap_'' s \<and> doe t = doe s)\<rbrace>"
 proof -
   obtain TBL T0 where ht: "huft_tables ks G L"
     and ok: "huft_tables.tabs_ok ks G L V (pool_of s) TBL (length ks)"
@@ -356,15 +356,20 @@ proof -
       subgoal premises q for r t
       proof -
         obtain b' e' k' t' bb n tt where q1: "r = Result (b', e', k', t')" "unat t' = idx"
-          "pool_of s idx = Some (unat e', bb, n, tt)" "dec_statel cs (i + ks ! m) os b' k' w t"
+          "pool_of s idx = Some (unat e', bb, n, tt)" "dec_statel cs obs (i + ks ! m) os b' k' w t"
           "dst_cap_'' t = dst_cap_'' s" "doe t = doe s"
           using q by blast
         have ev: "unat e' = fst (V m)" "n = snd (V m)" "bb = bx" "tt = tx"
           using q1(3) pe by simp_all
         show ?thesis
           apply (rule disjI2)
-          apply (rule exI[of _ b'], rule exI[of _ e'], rule exI[of _ k'], rule exI[of _ t'], rule exI[of _ m],
-              rule exI[of _ bb], rule exI[of _ tt])
+          apply (rule exI[of _ b'])
+          apply (rule exI[of _ e'])
+          apply (rule exI[of _ k'])
+          apply (rule exI[of _ t'])
+          apply (rule exI[of _ m])
+          apply (rule exI[of _ bb])
+          apply (rule exI[of _ tt])
           using q1 ev m fv bits by simp
       qed
       done

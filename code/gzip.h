@@ -103,11 +103,16 @@
    (T8)  Code that only matters for set_file_type, statistics
          (input_len, hufts), tracing and assertions is omitted.
          gzip_error, which exits in gzip, loops.  Of gzip's input formats,
-         unzip handles the gzip format with a single member (get_method's
-         first branch); gzip -d also accepts concatenated members, zip,
-         pack, compress and lzh files.  unzip behaves like gzip -dc: it
-         discards the stored file name and time stamp, which gzip uses to
-         name the output file and to set its time.
+         unzip handles the gzip format (get_method's first branch), with
+         any number of members, followed by nothing, zero bytes or
+         garbage, which gzip ignores with a warning; get_method returns -1
+         where gzip -d would decompress a zip file (as the first member) or
+         a pack, compress or lzh file (as any member).  unzip behaves like
+         gzip -dc: it is gzip.c's treat_stdin, with unzip.c's unzip for one
+         member (here unzip_member) and get_method, which takes whether
+         the member is the first one instead of counting the members in
+         part_nb.  It discards the stored file names and time stamps,
+         which gzip uses to name the output file and to set its time.
    (T9)  The large buffers are not static arrays but supplied by the caller
          in struct gz_work, like gzip's DYN_ALLOC configuration.
          (The C parser is very slow on arrays with 64K elements.)
@@ -257,11 +262,12 @@ void set_rsync (int r);
 int zip (const uch *in, ulg n, uch *out, ulg cap, struct gz_work *work,
          const uch *name, ulg stamp);
 
-/* Decompress the gzip file in[0..n) (a single member) into out[0..cap), as
-   "gzip -dc" does.  Returns 0 on success; -1 if the header is not
-   supported; the error code of gzip_inflate (1, 2: invalid data; 3: out
-   of table memory), where gzip would exit; 4 if the input ends too early
-   (T18); or 1 if the CRC or the length in the trailer does not match.  The decompressed length is left in
+/* Decompress the gzip file in[0..n) into out[0..cap), as "gzip -dc" does:
+   member after member, ignoring trailing zero bytes or garbage after a
+   member.  Returns 0 on success; -1 if a header is not supported; the
+   error code of gzip_inflate (1, 2: invalid data; 3: out of table memory),
+   where gzip would exit; 4 if the input ends too early (T18); or 1 if the
+   CRC or the length in a trailer does not match.  The decompressed length is left in
    gz_dst_len (T7).  */
 int unzip (const uch *in, ulg n, uch *out, ulg cap, struct gz_work *work);
 
@@ -329,7 +335,9 @@ int gzip_inflate (void);
 
 /* in gzip.c */
 uch get_byte (void);
-int get_method (void);
+int try_byte (void);
+int input_eof (void);
+int get_method (int first);
 
 /* in util.c */
 ulg  updcrc (uch const *s, unsigned n);

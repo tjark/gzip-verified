@@ -1,5 +1,5 @@
 theory Gzip_Roundtrip
-  imports Zip Unzip Gzip.Gzip_Encode
+  imports Zip Unzip_Total Gzip.Gzip_Encode
 begin
 
 section \<open>Round trip: decompression inverts compression\<close>
@@ -19,17 +19,18 @@ definition unzip_pre :: "lifted_globals \<Rightarrow> 8 word ptr \<Rightarrow> b
         \<not> in_buf outp (unat cap) (wd +\<^sub>p int j)) \<and>
      (\<forall>j < unat cap. \<not> in_buf ib 32768 (outp +\<^sub>p int j) \<and> \<not> in_buf q (length cs) (outp +\<^sub>p int j)) \<and>
      (\<forall>j < 13. IS_VALID(8 word) s (hb +\<^sub>p int j) \<and> \<not> in_buf ib 32768 (hb +\<^sub>p int j) \<and>
-        \<not> in_buf q (length cs) (hb +\<^sub>p int j)) \<and>
+        \<not> in_buf q (length cs) (hb +\<^sub>p int j) \<and> \<not> in_buf outp (unat cap) (hb +\<^sub>p int j)) \<and>
      (\<forall>x < 0x4000. IS_VALID(huft_C) s (hp +\<^sub>p int x)) \<and> unat cap \<le> 2 ^ 62 \<and> ctabs_ok s)"
 
 lemma unzip_inverse:
   fixes s :: lifted_globals
-  assumes pre: "unzip_pre s q cs n outp cap work" and sp: "gunzip cs = Some (inp, m)" and room: "length inp \<le> unat cap"
+  assumes pre: "unzip_pre s q cs n outp cap work" and sp: "gunzip cs = Some (inp, length cs)"
+    and room: "length inp \<le> unat cap"
   shows "unzip' q n outp cap work \<bullet> s \<lbrace>\<lambda>r t.
     (r = Result 0 \<and> unat (gz_dst_len_'' t) = length inp \<and>
      (\<forall>j < length inp. heap_w8 t (outp +\<^sub>p int j) = inp ! j) \<and> gz_dst_overflow_'' t = 0)\<rbrace>"
   using pre unfolding unzip_pre_def Let_def
-  by (intro unzip'_correct[OF _ _ _ _ _ _ _ _ _ _ _ sp room]) auto
+  by (intro unzip'_correct[OF _ _ _ _ _ _ _ _ _ _ _ gunzip_all_single[OF sp] room]) auto
 
 text \<open>The member that \<open>zip\<close> writes is the gzip member of RFC 1952 for its input.\<close>
 

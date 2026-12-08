@@ -75,6 +75,35 @@ uch get_byte (void)
   return c;
 }
 
+/* try_byte() of gzip.h as a function (T1) */
+int try_byte (void)
+{
+  int c;
+  if (inptr < insize) {
+    c = inbuf[inptr];
+    inptr++;
+  } else {
+    c = fill_inbuf (1);
+  }
+  return c;
+}
+
+/* input_eof of gzip.c for decompression (T8): return nonzero when at end
+   of file on input.  */
+int input_eof (void)
+{
+  if (inptr == insize)
+    {
+      if (insize != INBUFSIZ || fill_inbuf (1) == EOF)
+        return 1;
+
+      /* Unget the char that fill_inbuf got.  */
+      inptr = 0;
+    }
+
+  return 0;
+}
+
 /* Discard NBYTES input bytes from the input, or up through the next
    zero byte if NBYTES == (size_t) -1.  If FLAGS say that the header CRC
    should be computed, update the CRC accordingly.  */
@@ -96,19 +125,29 @@ static void discard_input_bytes (size_t nbytes, unsigned int flags)
 
 /* get_method of gzip.c for the gzip format, without --force and --list,
    and as for gzip -dc (T8): check the magic header of the input and read
-   the rest of the header.  Return the compression method, or -1 for an
-   error.  */
-int get_method (void)
+   the rest of the header.  FIRST is nonzero for the first member (gzip:
+   part_nb == 1).  Return the compression method; -1 for an error; or,
+   after the first member, -2 for trailing garbage and -3 for trailing
+   zero bytes, which gzip ignores with a warning.  */
+int get_method (int first)
 {
     uch flags;     /* compression flags */
+    int imagic1;   /* like magic[1], but can represent EOF */
     ulg stamp;     /* timestamp */
     int method;
+    int inbyte;
     uch c;
 
     c = get_byte ();
     hdr[0] = c;
-    c = get_byte ();
-    hdr[1] = c;
+    if (hdr[0]) {
+        c = get_byte ();
+        hdr[1] = c;
+        imagic1 = 0; /* avoid lint warning */
+    } else {
+        imagic1 = try_byte ();
+        hdr[1] = imagic1;
+    }
     method = -1;                 /* unknown yet */
 
     if ((hdr[0] == 0x1f && hdr[1] == 0x8b)      /* GZIP_MAGIC (T15) */
@@ -191,6 +230,31 @@ int get_method (void)
                 return -1;
               }
           }
+    } else if (hdr[0] == 0x1f
+               && (hdr[1] == 0x1e || hdr[1] == 0x9d || hdr[1] == 0xa0)) {
+        /* PACK_MAGIC, LZW_MAGIC, LZH_MAGIC: gzip -d decompresses such a
+           member with unpack, unlzw or unlzh, which are omitted (T8) */
+        return -1;
     }
-    return method;
+    if (method >= 0) return method;
+
+    if (first) {
+        /* gzip: "not in gzip format" */
+        return -1;
+    } else {
+        if (hdr[0] == 0)
+          {
+            inbyte = imagic1;
+            while (inbyte == 0)
+              inbyte = try_byte ();
+            if (inbyte == EOF)
+              {
+                /* gzip: "decompression OK, trailing zero bytes ignored" */
+                return -3;
+              }
+          }
+
+        /* gzip: "decompression OK, trailing garbage ignored" */
+        return -2;
+    }
 }

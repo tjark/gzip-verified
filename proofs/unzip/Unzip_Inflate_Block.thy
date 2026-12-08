@@ -31,7 +31,7 @@ proof -
     using h by (simp add: pool_valid_def)
 qed
 
-lemma dec_state_e: "dec_state cs i os (inflate_e_''_update f y) = dec_state cs i os y"
+lemma dec_state_e: "dec_state cs obs i os (inflate_e_''_update f y) = dec_state cs obs i os y"
   by (simp add: dec_state_def dec_ok_def la_def out_ok_def out_raw_def out_hist_def mem_ok_def valid_buf_def
       src_ok_def bytes_at_def inb_ok_def inb_hist_def eof_ok_def)
 
@@ -99,7 +99,7 @@ subsection \<open>\<open>inflate_block\<close>\<close>
 
 subsection \<open>\<open>inflate_block\<close>\<close>
 
-lemma dec_statel_e [simp]: "dec_statel cs i os b k w (inflate_e_''_update f y) = dec_statel cs i os b k w y"
+lemma dec_statel_e [simp]: "dec_statel cs obs i os b k w (inflate_e_''_update f y) = dec_statel cs obs i os b k w y"
   by (simp add: dec_statel_def dec_okl_def dec_oklr_def la_def out_ok_def out_raw_def out_hist_def mem_ok_def valid_buf_def
       src_ok_def bytes_at_def inb_ok_def inb_hist_def eof_ok_def)
 
@@ -115,22 +115,142 @@ proof -
     by (rule ctabs_ok_cong)
 qed
 
+text \<open>
+  \<open>gfr s t\<close>: \<open>t\<close> agrees with \<open>s\<close> on everything but the decoder, output and table state: the
+  pointers, the memory layout and the constant tables (the global frame of a block).
+\<close>
+
+definition gfr :: "lifted_globals \<Rightarrow> lifted_globals \<Rightarrow> bool" where
+  "gfr s t \<longleftrightarrow> (ble t)\<lparr>inflate_e_'' := 0\<rparr> = (ble s)\<lparr>inflate_e_'' := 0\<rparr>"
+
+lemma gfr_refl [simp]: "gfr s s"
+  by (simp add: gfr_def)
+
+lemma gfr_trans: "gfr s t \<Longrightarrow> gfr t u \<Longrightarrow> gfr s u"
+  by (simp add: gfr_def)
+
+lemma gfr_doe:
+  assumes "doe t = doe u" "doe u = (doe s)\<lparr>inflate_e_'' := e\<rparr>"
+  shows "gfr s t"
+proof -
+  have "ble t = ble u"
+    using assms(1) by (simp add: ble_def)
+  moreover have "ble u = (ble s)\<lparr>inflate_e_'' := e\<rparr>"
+    using assms(2) by (simp add: ble_def hbe_def)
+  ultimately show ?thesis
+    by (simp add: gfr_def)
+qed
+
+lemma gfr_ble:
+  assumes "ble t = ble u" "doe u = (doe s)\<lparr>inflate_e_'' := e\<rparr>"
+  shows "gfr s t"
+proof -
+  have "ble u = (ble s)\<lparr>inflate_e_'' := e\<rparr>"
+    using assms(2) by (simp add: ble_def hbe_def)
+  then show ?thesis
+    using assms(1) by (simp add: gfr_def)
+qed
+
+lemma gfr_sel:
+  assumes "gfr s t"
+  shows "hdr_'' t = hdr_'' s" "inbuf_'' t = inbuf_'' s" "src_'' t = src_'' s" "src_len_'' t = src_len_'' s"
+    "window_'' t = window_'' s" "dst_'' t = dst_'' s" "dst_cap_'' t = dst_cap_'' s" "huft_pool_'' t = huft_pool_'' s"
+    "heap_typing t = heap_typing s" "heap_w16 t = heap_w16 s" "IS_VALID(8 word) t = IS_VALID(8 word) s"
+    "IS_VALID(16 word) t = IS_VALID(16 word) s" "IS_VALID(huft_C) t = IS_VALID(huft_C) s"
+proof -
+  have e: "(ble t)\<lparr>inflate_e_'' := 0\<rparr> = (ble s)\<lparr>inflate_e_'' := 0\<rparr>"
+    using assms by (simp add: gfr_def)
+  show "hdr_'' t = hdr_'' s"
+    using arg_cong[OF e, of hdr_''] by (simp add: ble_def hbe_def doe_def dec_erase_def out_erase_def)
+  show "inbuf_'' t = inbuf_'' s"
+    using arg_cong[OF e, of inbuf_''] by (simp add: ble_def hbe_def doe_def dec_erase_def out_erase_def)
+  show "src_'' t = src_'' s"
+    using arg_cong[OF e, of src_''] by (simp add: ble_def hbe_def doe_def dec_erase_def out_erase_def)
+  show "src_len_'' t = src_len_'' s"
+    using arg_cong[OF e, of src_len_''] by (simp add: ble_def hbe_def doe_def dec_erase_def out_erase_def)
+  show "window_'' t = window_'' s"
+    using arg_cong[OF e, of window_''] by (simp add: ble_def hbe_def doe_def dec_erase_def out_erase_def)
+  show "dst_'' t = dst_'' s"
+    using arg_cong[OF e, of dst_''] by (simp add: ble_def hbe_def doe_def dec_erase_def out_erase_def)
+  show "dst_cap_'' t = dst_cap_'' s"
+    using arg_cong[OF e, of dst_cap_''] by (simp add: ble_def hbe_def doe_def dec_erase_def out_erase_def)
+  show "huft_pool_'' t = huft_pool_'' s"
+    using arg_cong[OF e, of huft_pool_''] by (simp add: ble_def hbe_def doe_def dec_erase_def out_erase_def)
+  show "heap_typing t = heap_typing s"
+    using arg_cong[OF e, of heap_typing] by (simp add: ble_def hbe_def doe_def dec_erase_def out_erase_def)
+  show "heap_w16 t = heap_w16 s"
+    using arg_cong[OF e, of heap_w16] by (simp add: ble_def hbe_def doe_def dec_erase_def out_erase_def)
+  show "IS_VALID(8 word) t = IS_VALID(8 word) s"
+    using arg_cong[OF e, of "\<lambda>s. IS_VALID(8 word) s"] by (simp add: ble_def hbe_def doe_def dec_erase_def out_erase_def)
+  show "IS_VALID(16 word) t = IS_VALID(16 word) s"
+    using arg_cong[OF e, of "\<lambda>s. IS_VALID(16 word) s"] by (simp add: ble_def hbe_def doe_def dec_erase_def out_erase_def)
+  show "IS_VALID(huft_C) t = IS_VALID(huft_C) s"
+    using arg_cong[OF e, of "\<lambda>s. IS_VALID(huft_C) s"] by (simp add: ble_def hbe_def doe_def dec_erase_def out_erase_def)
+qed
+
+lemma gfr_pool: "gfr s t \<Longrightarrow> pool_valid t = pool_valid s"
+  using gfr_sel(8,13)[of s t] by (simp add: pool_valid_def)
+
+lemma gfr_ctabs: "gfr s t \<Longrightarrow> ctabs_ok t = ctabs_ok s"
+  using gfr_sel(10,12)[of s t] ctabs_ok_cong by blast
+
+lemma gfr_upd [simp]:
+  "gfr s (outcnt_''_update f1 t) = gfr s t" "gfr s (bk_''_update f2 t) = gfr s t" "gfr s (bb_''_update f3 t) = gfr s t"
+  "gfr s (inptr_''_update f4 t) = gfr s t" "gfr s (insize_''_update f5 t) = gfr s t"
+  "gfr s (src_pos_''_update f6 t) = gfr s t" "gfr s (src_eof_''_update f7 t) = gfr s t"
+  "gfr s (fresh_''_update f8 t) = gfr s t" "gfr s (huft_used_''_update f9 t) = gfr s t"
+  "gfr s (heap_w8_update f10 t) = gfr s t" "gfr s (crc_''_update f11 t) = gfr s t"
+  "gfr s (gz_dst_len_''_update f12 t) = gfr s t" "gfr s (bytes_out_''_update f13 t) = gfr s t"
+  "gfr s (inflate_e_''_update f14 t) = gfr s t"
+  by (simp_all add: gfr_def ble_def hbe_def doe_def dec_erase_def out_erase_def)
+
+lemma gfr_updl [simp]:
+  "gfr (outcnt_''_update f1 t) s = gfr t s" "gfr (bk_''_update f2 t) s = gfr t s" "gfr (bb_''_update f3 t) s = gfr t s"
+  "gfr (inptr_''_update f4 t) s = gfr t s" "gfr (insize_''_update f5 t) s = gfr t s"
+  "gfr (src_pos_''_update f6 t) s = gfr t s" "gfr (src_eof_''_update f7 t) s = gfr t s"
+  "gfr (fresh_''_update f8 t) s = gfr t s" "gfr (huft_used_''_update f9 t) s = gfr t s"
+  "gfr (heap_w8_update f10 t) s = gfr t s" "gfr (crc_''_update f11 t) s = gfr t s"
+  "gfr (gz_dst_len_''_update f12 t) s = gfr t s" "gfr (bytes_out_''_update f13 t) s = gfr t s"
+  "gfr (inflate_e_''_update f14 t) s = gfr t s"
+  by (simp_all add: gfr_def ble_def hbe_def doe_def dec_erase_def out_erase_def)
+
+lemma gfr_sym: "gfr s t \<Longrightarrow> gfr t s"
+  by (simp add: gfr_def)
+
+lemma gfr_out: "out_erase t = out_erase u \<Longrightarrow> gfr u t"
+proof -
+  assume "out_erase t = out_erase u"
+  then have "doe t = doe u"
+    by (simp add: doe_def doe_comm)
+  then show "gfr u t"
+    by (simp add: gfr_def ble_def)
+qed
+
+lemma gfr_dec: "dec_erase t = dec_erase u \<Longrightarrow> gfr u t"
+proof -
+  assume "dec_erase t = dec_erase u"
+  then have "doe t = doe u"
+    by (simp add: doe_def)
+  then show "gfr u t"
+    by (simp add: gfr_def ble_def)
+qed
+
 theorem inflate_block'_correct:
   fixes s :: lifted_globals
-  assumes st: "dec_state cs i os s"
+  assumes st: "dec_state cs obs i os s"
     and g1: "get_bits (bytes_bits cs) i 1 = Some (fin, i1)" and g2: "get_bits (bytes_bits cs) i1 2 = Some (ty, i2)"
     and dec: "(if ty = 0 then inflate_stored (bytes_bits cs) i2
        else if ty = 1 then inflate_codes fixed_lit_lens fixed_dist_lens (bytes_bits cs) i2
        else if ty = 2 then inflate_dynamic (bytes_bits cs) i2 else None) = Some (ts, i3)"
-    and lz: "lz_decode ts os = Some os2" and room: "length os2 \<le> unat (dst_cap_'' s)"
+    and lz: "lz_decode ts os = Some os2" and room: "length obs + length os2 \<le> unat (dst_cap_'' s)"
     and us: "unat (huft_used_'' s) = used" "used \<le> 4000" and pv: "pool_valid s" and ct: "ctabs_ok s"
     and eb: "i3 + 24 \<le> 8 * length cs"
-  shows "inflate_block' \<bullet> s \<lbrace>\<lambda>r t. (r = Result 0 \<and> dec_state cs i3 os2 t \<and>
+  shows "inflate_block' \<bullet> s \<lbrace>\<lambda>r t. (r = Result 0 \<and> dec_state cs obs i3 os2 t \<and>
     ((inflate_e_'' t = 0) \<longleftrightarrow> fin = 0) \<and> dst_cap_'' t = dst_cap_'' s \<and> pool_valid t \<and> dst_'' t = dst_'' s \<and>
-    ctabs_ok t)\<rbrace>"
+    ctabs_ok t \<and> gfr s t)\<rbrace>"
 proof -
   define w where "w = outcnt_'' s"
-  have st0: "dec_statel cs i os (bb_'' s) (bk_'' s) w s" and oc: "outcnt_'' s = w"
+  have st0: "dec_statel cs obs i os (bb_'' s) (bk_'' s) w s" and oc: "outcnt_'' s = w"
     using st by (simp_all add: dec_state_statel w_def)
   have W1: "unat (1 :: 32 word) \<le> 16" and M1: "(1 :: 32 word) = mask (unat (1 :: 32 word))"
     and W2: "unat (2 :: 32 word) \<le> 16" and M3: "(3 :: 32 word) = mask (unat (2 :: 32 word))"
@@ -147,7 +267,7 @@ proof -
     subgoal premises p for r u1
     proof -
       obtain b1 k1 where r: "r = Result (b1, k1)" and mv1: "u32_of_ulg b1 AND 1 = (of_nat fin :: 32 word)" and f2: "fin < 2"
-        and st1: "dec_statel cs i1 os (b1 >> 1) (k1 - 1) w u1" and o1: "outcnt_'' u1 = w"
+        and st1: "dec_statel cs obs i1 os (b1 >> 1) (k1 - 1) w u1" and o1: "outcnt_'' u1 = w"
         and e1: "dec_erase u1 = dec_erase s"
         using p by auto
       define e where "e = UCAST(addr_bitsize \<rightarrow> 32 signed) b1 AND 1"
@@ -169,7 +289,7 @@ proof -
           by (metis unat_eq_zero)
       qed
       define u1' where "u1' = inflate_e_''_update (\<lambda>old. e) u1"
-      have st1': "dec_statel cs i1 os (b1 >> 1) (k1 - 1) w u1'" and o1': "outcnt_'' u1' = w"
+      have st1': "dec_statel cs obs i1 os (b1 >> 1) (k1 - 1) w u1'" and o1': "outcnt_'' u1' = w"
         using st1 o1 by (simp_all add: u1'_def)
       show ?thesis
         unfolding r
@@ -180,13 +300,13 @@ proof -
         subgoal premises p2 for r2 u2
         proof -
           obtain b2 k2 where r2: "r2 = Result (b2, k2)" and mv2: "u32_of_ulg b2 AND 3 = (of_nat ty :: 32 word)" and ty4: "ty < 4"
-            and st2: "dec_statel cs i2 os (b2 >> 2) (k2 - 2) w u2" and o2: "outcnt_'' u2 = w"
+            and st2: "dec_statel cs obs i2 os (b2 >> 2) (k2 - 2) w u2" and o2: "outcnt_'' u2 = w"
             and e2: "dec_erase u2 = dec_erase u1'"
             using p2 by auto
           define u where "u = bk_''_update (\<lambda>old. k2 - 2) (bb_''_update (\<lambda>old. b2 >> 2) u2)"
           have e7: "u2\<lparr>outcnt_'' := w\<rparr> = u2"
             by (simp add: o2[symmetric])
-          have stu: "dec_state cs i2 os u"
+          have stu: "dec_state cs obs i2 os u"
             using statel_writeback[OF st2] unfolding u_def by (subst (asm) e7) simp
           have du0: "doe u = (doe s)\<lparr>inflate_e_'' := e\<rparr>"
           proof -
@@ -238,7 +358,7 @@ proof -
                 show "pool_valid u = pool_valid s"
                   using h by (simp add: pool_valid_def)
               qed
-              have roomu: "length os2 \<le> unat (dst_cap_'' u)"
+              have roomu: "length obs + length os2 \<le> unat (dst_cap_'' u)"
                 using room fr(1) by simp
               have usu: "unat (huft_used_'' u) = used"
                 using us(1) fr(3) by simp
@@ -268,7 +388,7 @@ proof -
                   using lz lz_decode_lits[of xs os] ts by simp
                 have sp0': "inflate_stored (bytes_bits cs) i2 = Some (map Lit xs, i3)"
                   using sp0 ts by simp
-                have room0: "length os + length xs \<le> unat (dst_cap_'' u)"
+                have room0: "length obs + length os + length xs \<le> unat (dst_cap_'' u)"
                   using roomu os2 by simp
                 note SC = inflate_stored'_correct[OF stu sp0' room0]
                 show ?thesis
@@ -276,10 +396,10 @@ proof -
                   apply (rule runs_to_weaken[OF SC])
                   subgoal premises w for ra t
                   proof -
-                    have w1: "ra = Result 0" "dec_state cs i3 (os @ xs) t" "doe t = doe u"
+                    have w1: "ra = Result 0" "dec_state cs obs i3 (os @ xs) t" "doe t = doe u"
                       using w by simp_all
                     show ?thesis
-                      using w1 doe_sel[OF w1(3)] fin_e[of t] fr os2 pvu ctabs_ok_doe[OF w1(3)] ctu by simp
+                      using w1 doe_sel[OF w1(3)] fin_e[of t] fr os2 pvu ctabs_ok_doe[OF w1(3)] ctu gfr_doe[OF w1(3) du0] by simp
                   qed
                   done
               next
@@ -292,11 +412,11 @@ proof -
                   apply (rule runs_to_weaken[OF FC])
                   subgoal premises w for ra t
                   proof -
-                    have w1: "ra = Result 0" "dec_state cs i3 os2 t" "dst_cap_'' t = dst_cap_'' u" "pool_valid t"
+                    have w1: "ra = Result 0" "dec_state cs obs i3 os2 t" "dst_cap_'' t = dst_cap_'' u" "pool_valid t"
                       "ble t = ble u"
                       using w by simp_all
                     show ?thesis
-                      using w1 ble_sel(3,4)[OF w1(5)] fin_e[of t] fr ctabs_ok_ble[OF w1(5)] ctu by simp
+                      using w1 ble_sel(3,4)[OF w1(5)] fin_e[of t] fr ctabs_ok_ble[OF w1(5)] ctu gfr_ble[OF w1(5) du0] by simp
                   qed
                   done
               next
@@ -309,11 +429,11 @@ proof -
                   apply (rule runs_to_weaken[OF DC])
                   subgoal premises w for ra t
                   proof -
-                    have w1: "ra = Result 0" "dec_state cs i3 os2 t" "dst_cap_'' t = dst_cap_'' u" "pool_valid t"
+                    have w1: "ra = Result 0" "dec_state cs obs i3 os2 t" "dst_cap_'' t = dst_cap_'' u" "pool_valid t"
                       "ble t = ble u"
                       using w by simp_all
                     show ?thesis
-                      using w1 ble_sel(3,4)[OF w1(5)] fin_e[of t] fr ctabs_ok_ble[OF w1(5)] ctu by simp
+                      using w1 ble_sel(3,4)[OF w1(5)] fin_e[of t] fr ctabs_ok_ble[OF w1(5)] ctu gfr_ble[OF w1(5) du0] by simp
                   qed
                   done
               next

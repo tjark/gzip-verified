@@ -55,7 +55,7 @@ proof -
 qed
 
 lemma read_bits:
-  assumes "dec_state cs j os u" "k \<le> unat (bk_'' u)" "k \<le> 16"
+  assumes "dec_state cs obs j os u" "k \<le> unat (bk_'' u)" "k \<le> 16"
   shows "unat (u32_of_ulg (bb_'' u) AND UCAST(16 \<rightarrow> 32) (mask_bits.[k])) = sbits (pbit cs) j k"
 proof -
   have "buf_ok cs j (unat (bk_'' u)) (unat (bb_'' u))"
@@ -72,7 +72,7 @@ subsection \<open>\<open>huft_decode\<close>\<close>
 text \<open>The table lookup of one level: the new index and its entry.\<close>
 
 lemma lookup_idx:
-  assumes "dec_state cs j os u" "L \<le> unat (bk_'' u)" "L \<le> 16"
+  assumes "dec_state cs obs j os u" "L \<le> unat (bk_'' u)" "L \<le> 16"
     and "pool_of u (tb + sbits (pbit cs) j L) = Some x"
     and "unat (t0 :: 32 word) = tb"
   shows "t0 + (u32_of_ulg (bb_'' u) AND UCAST(16 \<rightarrow> 32) (mask_bits.[L])) = of_nat (tb + sbits (pbit cs) j L)"
@@ -116,17 +116,17 @@ lemma word_of_unat: "unat (w :: 32 word) = n \<Longrightarrow> w = of_nat n"
 
 text \<open>The invariant of the decoding loop: the entry at \<open>tt\<close> has been looked up.\<close>
 
-definition dec_inv :: "byte list \<Rightarrow> byte list \<Rightarrow> lifted_globals \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow>
+definition dec_inv :: "byte list \<Rightarrow> byte list \<Rightarrow> byte list \<Rightarrow> lifted_globals \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow>
     32 word \<Rightarrow> 32 word \<Rightarrow> lifted_globals \<Rightarrow> bool" where
-  "dec_inv cs os s idx i' fu e tt u \<longleftrightarrow> (\<exists>j b n t1 L. dec_state cs j os u \<and> dec_erase u = dec_erase s \<and>
+  "dec_inv obs cs os s idx i' fu e tt u \<longleftrightarrow> (\<exists>j b n t1 L. dec_state cs obs j os u \<and> dec_erase u = dec_erase s \<and>
      pool_of s (unat tt) = Some (unat e, b, n, t1) \<and> b \<le> L \<and> L \<le> unat (bk_'' u) \<and>
      (unat e \<le> 16 \<longrightarrow> idx = unat tt \<and> i' = j + b) \<and>
      (16 < unat e \<longrightarrow> unat e \<noteq> 99 \<and> unat e \<le> 32 \<and>
         walk fu (pool_of s) t1 (unat e - 16) (pbit cs) (j + b) = Some (idx, i')))"
 
 lemma dec_invE:
-  assumes "dec_inv cs os s idx i' fu e tt u"
-  obtains j b n t1 L where "dec_state cs j os u" "dec_erase u = dec_erase s"
+  assumes "dec_inv obs cs os s idx i' fu e tt u"
+  obtains j b n t1 L where "dec_state cs obs j os u" "dec_erase u = dec_erase s"
     "pool_of s (unat tt) = Some (unat e, b, n, t1)" "b \<le> L" "L \<le> unat (bk_'' u)"
     "unat e \<le> 16 \<Longrightarrow> idx = unat tt \<and> i' = j + b"
     "16 < unat e \<Longrightarrow> unat e \<noteq> 99 \<and> unat e \<le> 32 \<and>
@@ -139,7 +139,7 @@ text \<open>
 \<close>
 
 lemma ptr_step:
-  assumes stc: "dec_state cs (j + b) os uc" and erc: "dec_erase uc = dec_erase s"
+  assumes stc: "dec_state cs obs (j + b) os uc" and erc: "dec_erase uc = dec_erase s"
     and bkc: "e - 16 \<le> unat (bk_'' uc)" and e: "16 < e" "e \<le> 32"
     and wk: "walk fu (pool_of s) t1 (e - 16) (pbit cs) (j + b) = Some (idx, i')"
     and tt: "unat (tw :: 32 word) = t1"

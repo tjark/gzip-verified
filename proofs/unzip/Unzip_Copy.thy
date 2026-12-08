@@ -11,18 +11,18 @@ definition putw :: "8 word \<Rightarrow> lifted_globals \<Rightarrow> lifted_glo
   "putw c s = outcnt_''_update (\<lambda>a. a + 1) (heap_w8_update (\<lambda>a. a(window_'' s +\<^sub>p uint (outcnt_'' s) := c)) s)"
 
 lemma put_raw:
-  assumes raw: "out_raw os s" and mem: "mem_ok s" and W: "unat (outcnt_'' s) < 32768"
-    and room: "length os < unat (dst_cap_'' s)"
-  shows "out_raw (os @ [c]) (putw c s)" "unat (outcnt_'' (putw c s)) = unat (outcnt_'' s) + 1"
+  assumes raw: "out_raw obs os s" and mem: "mem_ok s" and W: "unat (outcnt_'' s) < 32768"
+    and room: "length obs + length os < unat (dst_cap_'' s)"
+  shows "out_raw obs (os @ [c]) (putw c s)" "unat (outcnt_'' (putw c s)) = unat (outcnt_'' s) + 1"
     "mem_ok (putw c s)" "out_frame s (putw c s)" "fresh_'' (putw c s) = fresh_'' s"
     "IS_VALID(8 word) s (window_'' s +\<^sub>p uint (outcnt_'' s))"
 proof -
   let ?W = "unat (outcnt_'' s)"
   let ?s1 = "putw c s"
   have Wl: "?W \<le> length os" and h: "out_hist os s" and ovf: "gz_dst_overflow_'' s = 0"
-    and dl: "unat (gz_dst_len_'' s) = length os - ?W"
-    and dv: "\<forall>j<length os - ?W. heap_w8 s (dst_'' s +\<^sub>p int j) = os ! j"
-    and bo: "sint (bytes_out_'' s) = int (length os - ?W)" and cr: "crc_of (crc_'' s) (take (length os - ?W) os)"
+    and dl: "unat (gz_dst_len_'' s) = length obs + (length os - ?W)"
+    and dv: "\<forall>j<length obs + (length os - ?W). heap_w8 s (dst_'' s +\<^sub>p int j) = (obs @ os) ! j"
+    and bo: "sint (bytes_out_'' s) = int (length obs + (length os - ?W))" and cr: "crc_of (crc_'' s) (take (length os - ?W) os)"
     using raw by (simp_all add: out_raw_def Let_def)
   have vw: "valid_buf s (window_'' s) 32768"
     using mem by (simp add: mem_ok_def)
@@ -50,14 +50,14 @@ proof -
     ultimately show False
       by blast
   qed
-  have dv1: "\<forall>j<length os - ?W. heap_w8 ?s1 (dst_'' s +\<^sub>p int j) = os ! j"
+  have dv1: "\<forall>j<length obs + (length os - ?W). heap_w8 ?s1 (dst_'' s +\<^sub>p int j) = (obs @ os) ! j"
   proof (intro allI impI)
-    fix j assume j: "j < length os - ?W"
+    fix j assume j: "j < length obs + (length os - ?W)"
     then have "j < unat (dst_cap_'' s)"
       using room by simp
     then have "dst_'' s +\<^sub>p int j \<noteq> window_'' s +\<^sub>p uint (outcnt_'' s)"
       using wd by blast
-    then show "heap_w8 ?s1 (dst_'' s +\<^sub>p int j) = os ! j"
+    then show "heap_w8 ?s1 (dst_'' s +\<^sub>p int j) = (obs @ os) ! j"
       using dv j by (simp add: putw_def)
   qed
   have sel1: "gz_dst_overflow_'' ?s1 = gz_dst_overflow_'' s" "dst_'' ?s1 = dst_'' s"
@@ -66,7 +66,7 @@ proof -
     by (simp_all add: putw_def)
   then show "fresh_'' ?s1 = fresh_'' s"
     by simp
-  show "out_raw (os @ [c]) ?s1"
+  show "out_raw obs (os @ [c]) ?s1"
     unfolding out_raw_def Let_def
     apply (simp add: w1 ovf h1 dl sel1)
     apply (intro conjI allI impI)
@@ -75,9 +75,11 @@ proof -
     subgoal using room by simp
     subgoal for j
     proof -
-      assume j: "j < length os - unat (outcnt_'' s)"
-      then have "j < length os" by simp
-      then show ?thesis using dv1 j by (simp add: nth_append)
+      assume j: "j < length obs + (length os - unat (outcnt_'' s))"
+      then have jl: "j < length (obs @ os)" by simp
+      have "(obs @ os @ [c]) ! j = (obs @ os) ! j"
+        using nth_append[of "obs @ os" "[c]" j] jl by simp
+      then show ?thesis using dv1 j by simp
     qed
     subgoal using bo by (simp add: putw_def)
     subgoal using cr by (simp add: putw_def)
@@ -125,16 +127,16 @@ proof -
 qed
 
 lemma flush_full:
-  assumes raw: "out_raw os s" and mem: "mem_ok s" and full: "unat (outcnt_'' s) = 32768"
+  assumes raw: "out_raw obs os s" and mem: "mem_ok s" and full: "unat (outcnt_'' s) = 32768"
   shows "flush_window' \<bullet> (s\<lparr>fresh_'' := 0\<rparr>)
-    \<lbrace>\<lambda>r t. r = Result () \<and> out_ok os t \<and> out_frame s t \<and> mem_ok t \<and> outcnt_'' t = 0 \<and> fresh_'' t = 0\<rbrace>"
+    \<lbrace>\<lambda>r t. r = Result () \<and> out_ok obs os t \<and> out_frame s t \<and> mem_ok t \<and> outcnt_'' t = 0 \<and> fresh_'' t = 0\<rbrace>"
 proof -
   define s2 where "s2 = s\<lparr>fresh_'' := 0\<rparr>"
-  have raw2: "out_raw os s2"
+  have raw2: "out_raw obs os s2"
     using raw by (simp add: s2_def out_raw_def out_hist_def Let_def)
   have mem2: "mem_ok s2"
     using mem by (simp add: s2_def mem_ok_def valid_buf_def)
-  have h: "out_hist os s" and ovf: "gz_dst_overflow_'' s = 0" and cap: "length os \<le> unat (dst_cap_'' s)"
+  have h: "out_hist os s" and ovf: "gz_dst_overflow_'' s = 0" and cap: "length obs + length os \<le> unat (dst_cap_'' s)"
     and Wl: "unat (outcnt_'' s) \<le> length os"
     using raw by (simp_all add: out_raw_def Let_def)
   show ?thesis
@@ -144,10 +146,10 @@ proof -
     subgoal premises p for r t
     proof -
       have t0: "outcnt_'' t = 0" and er: "out_erase t = out_erase s2"
-        and ft: "fresh_'' t = fresh_'' s2" and dlt: "unat (gz_dst_len_'' t) = length os"
-        and dvt: "\<forall>j<length os. heap_w8 t (dst_'' s2 +\<^sub>p int j) = os ! j"
+        and ft: "fresh_'' t = fresh_'' s2" and dlt: "unat (gz_dst_len_'' t) = length obs + length os"
+        and dvt: "\<forall>j<length obs + length os. heap_w8 t (dst_'' s2 +\<^sub>p int j) = (obs @ os) ! j"
         and ht: "\<forall>p. \<not> in_buf (dst_'' s2) (unat (dst_cap_'' s2)) p \<longrightarrow> heap_w8 t p = heap_w8 s2 p"
-        and bot: "sint (bytes_out_'' t) = int (length os)" and crt: "crc_of (crc_'' t) os"
+        and bot: "sint (bytes_out_'' t) = int (length obs + length os)" and crt: "crc_of (crc_'' t) os"
         using p by simp_all
       note sel = out_erase_sel[OF er]
       have sel2: "window_'' s2 = window_'' s" "dst_'' s2 = dst_'' s" "dst_cap_'' s2 = dst_cap_'' s"
@@ -179,7 +181,7 @@ proof -
               os ! (length os - Suc k)"
           using t0 sel sel2 ht nd by simp
       qed
-      have ok: "out_ok os t"
+      have ok: "out_ok obs os t"
         unfolding out_ok_def out_raw_def Let_def
         using t0 sel sel2 ovf cap hist dlt dvt ft full Wl bot crt by simp
       have fr: "out_frame s t"
@@ -199,8 +201,8 @@ qed
 
 text \<open>The state of the output while copying: \<open>os\<close> is the output, \<open>dw\<close> points \<open>dist\<close> bytes back.\<close>
 
-definition cp_ok :: "byte list \<Rightarrow> nat \<Rightarrow> 32 word \<Rightarrow> lifted_globals \<Rightarrow> bool" where
-  "cp_ok os dist dw s \<longleftrightarrow> out_raw os s \<and> mem_ok s \<and> unat (outcnt_'' s) < 32768 \<and> unat dw < 32768 \<and>
+definition cp_ok :: "byte list \<Rightarrow> byte list \<Rightarrow> nat \<Rightarrow> 32 word \<Rightarrow> lifted_globals \<Rightarrow> bool" where
+  "cp_ok obs os dist dw s \<longleftrightarrow> out_raw obs os s \<and> mem_ok s \<and> unat (outcnt_'' s) < 32768 \<and> unat dw < 32768 \<and>
      1 \<le> dist \<and> dist \<le> 32768 \<and> dist \<le> length os \<and>
      unat dw = (unat (outcnt_'' s) + 32768 - dist) mod 32768"
 
@@ -265,12 +267,12 @@ definition cstep :: "32 word \<times> 32 word \<times> 32 word \<Rightarrow> (32
    })"
 
 lemma cstep_correct:
-  assumes cp: "cp_ok os dist d (t\<lparr>outcnt_'' := w\<rparr>)" and room: "length os < unat (dst_cap_'' t)"
+  assumes cp: "cp_ok obs os dist d (t\<lparr>outcnt_'' := w\<rparr>)" and room: "length obs + length os < unat (dst_cap_'' t)"
   shows "cstep (d, e, w) \<bullet> t \<lbrace>\<lambda>r t'. r = Result (d + 1, e - 1, w + 1) \<and>
     t'\<lparr>outcnt_'' := w + 1\<rparr> = putw (os ! (length os - dist)) (t\<lparr>outcnt_'' := w\<rparr>) \<and> fresh_'' t' = fresh_'' t\<rbrace>"
 proof -
   define V where "V = t\<lparr>outcnt_'' := w\<rparr>"
-  have raw: "out_raw os V" and mem: "mem_ok V" and W: "unat (outcnt_'' V) < 32768" and dl: "unat d < 32768"
+  have raw: "out_raw obs os V" and mem: "mem_ok V" and W: "unat (outcnt_'' V) < 32768" and dl: "unat d < 32768"
     and dist: "1 \<le> dist" "dist \<le> 32768" "dist \<le> length os"
     and dw: "unat d = (unat (outcnt_'' V) + 32768 - dist) mod 32768"
     using cp by (simp_all add: cp_ok_def V_def)
@@ -278,7 +280,7 @@ proof -
     using raw by (simp add: out_raw_def)
   have vw: "valid_buf t (window_'' t) 32768"
     using mem by (simp add: mem_ok_def V_def)
-  have rmV: "length os < unat (dst_cap_'' V)"
+  have rmV: "length obs + length os < unat (dst_cap_'' V)"
     using room by (simp add: V_def)
   have v1: "IS_VALID(8 word) t (window_'' t +\<^sub>p uint w)"
     using put_raw(6)[OF raw mem W rmV] by (simp add: V_def)
@@ -298,18 +300,18 @@ proof -
 qed
 
 lemma cloopl:
-  assumes raw: "out_raw os (s\<lparr>outcnt_'' := w0\<rparr>)" and mem: "mem_ok s"
+  assumes raw: "out_raw obs os (s\<lparr>outcnt_'' := w0\<rparr>)" and mem: "mem_ok s"
     and dist: "1 \<le> dist" "dist \<le> 32768" "dist \<le> length os"
     and dw: "0 < ke \<Longrightarrow> unat dw = (unat w0 + 32768 - dist) mod 32768"
-    and ke: "unat k0 = ke" and room: "length os + ke \<le> unat (dst_cap_'' s)"
+    and ke: "unat k0 = ke" and room: "length obs + length os + ke \<le> unat (dst_cap_'' s)"
     and wb: "unat w0 + ke \<le> 32768" "unat dw + ke \<le> 32768"
   shows "whileLoop (\<lambda>(d, e, w) s. e \<noteq> 0) cstep (dw, k0, w0) \<bullet> s
     \<lbrace>\<lambda>r t. (\<exists>d w. r = Result (d, 0, w) \<and> unat d = unat dw + ke \<and> unat w = unat w0 + ke \<and>
-      out_raw (lz_copy ke dist os) (t\<lparr>outcnt_'' := w\<rparr>)) \<and> mem_ok t \<and> out_frame s t \<and> fresh_'' t = fresh_'' s\<rbrace>"
+      out_raw obs (lz_copy ke dist os) (t\<lparr>outcnt_'' := w\<rparr>)) \<and> mem_ok t \<and> out_frame s t \<and> fresh_'' t = fresh_'' s\<rbrace>"
 proof -
   define I where "I = (\<lambda>(v :: 32 word \<times> 32 word \<times> 32 word) (t :: lifted_globals). case v of (d, e, w) \<Rightarrow>
     \<exists>k. k + unat e = ke \<and> unat d = unat dw + k \<and> unat w = unat w0 + k \<and>
-    out_raw (lz_copy k dist os) (t\<lparr>outcnt_'' := w\<rparr>) \<and> mem_ok t \<and> out_frame s t \<and> fresh_'' t = fresh_'' s)"
+    out_raw obs (lz_copy k dist os) (t\<lparr>outcnt_'' := w\<rparr>) \<and> mem_ok t \<and> out_frame s t \<and> fresh_'' t = fresh_'' s)"
   show ?thesis
     apply (rule runs_to_whileLoop_res'[where I = I and
           R = "measure (\<lambda>(v :: 32 word \<times> 32 word \<times> 32 word, t :: lifted_globals). unat (fst (snd v)))"])
@@ -320,7 +322,7 @@ proof -
       obtain d e w where v: "v = (d, e, w)"
         by (cases v)
       obtain k where k: "k + unat e = ke" "unat d = unat dw + k" "unat w = unat w0 + k"
-        "out_raw (lz_copy k dist os) (t\<lparr>outcnt_'' := w\<rparr>)" "mem_ok t" "out_frame s t" "fresh_'' t = fresh_'' s"
+        "out_raw obs (lz_copy k dist os) (t\<lparr>outcnt_'' := w\<rparr>)" "mem_ok t" "out_frame s t" "fresh_'' t = fresh_'' s"
         using p(2) v unfolding I_def by auto
       have "e = 0"
         using p(1) v by simp
@@ -332,7 +334,7 @@ proof -
       obtain d e w where v: "v = (d, e, w)"
         by (cases v)
       obtain k where k: "k + unat e = ke" "unat d = unat dw + k" "unat w = unat w0 + k"
-        "out_raw (lz_copy k dist os) (t\<lparr>outcnt_'' := w\<rparr>)" "mem_ok t" "out_frame s t" "fresh_'' t = fresh_'' s"
+        "out_raw obs (lz_copy k dist os) (t\<lparr>outcnt_'' := w\<rparr>)" "mem_ok t" "out_frame s t" "fresh_'' t = fresh_'' s"
         using p(2) v unfolding I_def by auto
       have e0: "e \<noteq> 0"
         using p(1) v by simp
@@ -361,15 +363,15 @@ proof -
         ultimately show ?thesis
           using k(2) dw by simp
       qed
-      have cp: "cp_ok ?cur dist d V"
+      have cp: "cp_ok obs ?cur dist d V"
         unfolding cp_ok_def V_def using k Wt dt dist dmod by simp
-      have rm: "length ?cur < unat (dst_cap_'' t)"
+      have rm: "length obs + length ?cur < unat (dst_cap_'' t)"
         using room k ue cap by simp
-      have rmV: "length ?cur < unat (dst_cap_'' V)"
+      have rmV: "length obs + length ?cur < unat (dst_cap_'' V)"
         using rm by (simp add: V_def)
       have WV: "unat (outcnt_'' V) < 32768"
         using Wt by (simp add: V_def)
-      have rawV: "out_raw ?cur V" and memV: "mem_ok V"
+      have rawV: "out_raw obs ?cur V" and memV: "mem_ok V"
         using k(4,5) by (simp_all add: V_def)
       have nx: "lz_copy (Suc k) dist os = ?cur @ [?c]"
         by (rule lz_copy_Suc')
@@ -388,7 +390,7 @@ proof -
           have r: "r = Result (d + 1, e - 1, w + 1)" and eq: "t'\<lparr>outcnt_'' := w + 1\<rparr> = putw ?c V"
             and fr: "fresh_'' t' = fresh_'' t"
             using q by (simp_all add: V_def)
-          have raw': "out_raw (lz_copy (Suc k) dist os) (t'\<lparr>outcnt_'' := w + 1\<rparr>)"
+          have raw': "out_raw obs (lz_copy (Suc k) dist os) (t'\<lparr>outcnt_'' := w + 1\<rparr>)"
             unfolding eq nx by (rule pr(1))
           have mem': "mem_ok t'"
             using pr(3) eq mem_ok_outcnt[of "w + 1" t'] by simp
@@ -427,17 +429,17 @@ definition CHUNK :: "32 word \<times> 32 word \<times> 32 word \<Rightarrow> (32
    })"
 
 lemma chunk_correct:
-  assumes ok: "out_ok os (s\<lparr>outcnt_'' := w\<rparr>)" and mem: "mem_ok s"
+  assumes ok: "out_ok obs os (s\<lparr>outcnt_'' := w\<rparr>)" and mem: "mem_ok s"
     and dist: "1 \<le> dist" "dist \<le> 32768" "dist \<le> length os"
     and dm: "unat d mod 32768 = (unat w + 32768 - dist) mod 32768"
-    and n0: "0 < unat n" and room: "length os + unat n \<le> unat (dst_cap_'' s)"
+    and n0: "0 < unat n" and room: "length obs + length os + unat n \<le> unat (dst_cap_'' s)"
   shows "CHUNK (d, n, w) \<bullet> s \<lbrace>\<lambda>r t. \<exists>d' e w'. r = Result (d', n - e, w') \<and> 1 \<le> unat e \<and> unat e \<le> unat n \<and>
-    out_ok (lz_copy (unat e) dist os) (t\<lparr>outcnt_'' := w'\<rparr>) \<and> mem_ok t \<and> out_frame s t \<and>
+    out_ok obs (lz_copy (unat e) dist os) (t\<lparr>outcnt_'' := w'\<rparr>) \<and> mem_ok t \<and> out_frame s t \<and>
     unat d' mod 32768 = (unat w' + 32768 - dist) mod 32768\<rbrace>"
 proof -
   define V where "V = s\<lparr>outcnt_'' := w\<rparr>"
   let ?W = "unat w"
-  have raw: "out_raw os V" and W: "?W < 32768"
+  have raw: "out_raw obs os V" and W: "?W < 32768"
     and fr1: "fresh_'' s \<noteq> 0 \<longrightarrow> length os = ?W" and fr0: "fresh_'' s = 0 \<longrightarrow> 32768 + ?W \<le> length os"
     using ok by (simp_all add: out_ok_def V_def)
   define d0 where "d0 = d && 0x7FFF"
@@ -462,13 +464,13 @@ proof -
     unfolding e_def using ue1 by (simp add: word_less_nat_alt min_def)
   have e1b: "1 \<le> unat e" "unat e \<le> unat n" "?W + unat e \<le> 32768" "unat d0 + unat e \<le> 32768"
     using ue n0 W D0 by auto
-  have c1: "cp_ok os dist d0 V"
+  have c1: "cp_ok obs os dist d0 V"
     unfolding cp_ok_def using raw mem W D0 dist ud0 by (simp add: V_def)
-  have rm1: "length os < unat (dst_cap_'' s)"
+  have rm1: "length obs + length os < unat (dst_cap_'' s)"
     using room e1b by simp
   let ?c = "os ! (length os - dist)"
   let ?os1 = "lz_copy 1 dist os"
-  have rmV: "length os < unat (dst_cap_'' V)"
+  have rmV: "length obs + length os < unat (dst_cap_'' V)"
     using rm1 by (simp add: V_def)
   have WV: "unat (outcnt_'' V) < 32768"
     using W by (simp add: V_def)
@@ -525,7 +527,7 @@ proof -
       have r: "r = Result (d0 + 1, e - 1, w + 1)" and eq: "t1\<lparr>outcnt_'' := w + 1\<rparr> = putw ?c V"
         and f1: "fresh_'' t1 = fresh_'' s"
         using q by (simp_all add: V_def)
-      have raw1: "out_raw ?os1 (t1\<lparr>outcnt_'' := w + 1\<rparr>)"
+      have raw1: "out_raw obs ?os1 (t1\<lparr>outcnt_'' := w + 1\<rparr>)"
         using pr1(1) eq by simp
       have mem1: "mem_ok t1"
         using pr1(3) eq mem_ok_outcnt[of "w + 1" t1] by simp
@@ -552,9 +554,9 @@ proof -
         proof -
           obtain d2 w2 where r2: "r2 = Result (d2, 0, w2)" and ud2: "unat d2 = unat d0 + unat e"
             and uw2: "unat w2 = ?W + unat e"
-            and raw2': "out_raw (lz_copy (unat e - 1) dist ?os1) (t\<lparr>outcnt_'' := w2\<rparr>)"
+            and raw2': "out_raw obs (lz_copy (unat e - 1) dist ?os1) (t\<lparr>outcnt_'' := w2\<rparr>)"
             using q2 ud1 uw1 e1b(1) by auto
-          have raw2: "out_raw (lz_copy (unat e) dist os) (t\<lparr>outcnt_'' := w2\<rparr>)"
+          have raw2: "out_raw obs (lz_copy (unat e) dist os) (t\<lparr>outcnt_'' := w2\<rparr>)"
             using raw2' os2 by simp
           have mem2: "mem_ok t" and fr2: "out_frame s t" and f2: "fresh_'' t = fresh_'' s"
             using q2 f1 out_frame_trans[OF fr1'] by auto
@@ -568,7 +570,7 @@ proof -
                 using full .
               have fu: "unat (outcnt_'' (t\<lparr>outcnt_'' := 0x8000\<rparr>)) = 32768"
                 by simp
-              have raw3: "out_raw (lz_copy (unat e) dist os) (t\<lparr>outcnt_'' := 0x8000\<rparr>)"
+              have raw3: "out_raw obs (lz_copy (unat e) dist os) (t\<lparr>outcnt_'' := 0x8000\<rparr>)"
                 using raw2 w2 by simp
               have mem3: "mem_ok (t\<lparr>outcnt_'' := 0x8000\<rparr>)"
                 using mem2 by simp
@@ -580,7 +582,7 @@ proof -
                 apply (rule runs_to_weaken[OF flush_full[OF raw3 mem3 fu]])
                 subgoal premises z for r' t'
                 proof -
-                  have z1: "out_ok (lz_copy (unat e) dist os) t'" "out_frame t t'" "mem_ok t'" "outcnt_'' t' = 0"
+                  have z1: "out_ok obs (lz_copy (unat e) dist os) t'" "out_frame t t'" "mem_ok t'" "outcnt_'' t' = 0"
                     using z by simp_all
                   have we: "?W + unat e = 32768"
                     using uw2 w2 by simp
@@ -595,7 +597,7 @@ proof -
                     finally show ?thesis
                       by simp
                   qed
-                  have ok3: "out_ok (lz_copy (unat e) dist os) (t'\<lparr>outcnt_'' := 0\<rparr>)"
+                  have ok3: "out_ok obs (lz_copy (unat e) dist os) (t'\<lparr>outcnt_'' := 0\<rparr>)"
                     using z1(1) out_ok_outcnt_same[OF z1(4)] by simp
                   show ?thesis
                     using z ok3 z1 md out_frame_trans[OF fr2 z1(2)] e1b by auto
@@ -629,20 +631,20 @@ definition COPY :: "32 word \<Rightarrow> 32 word \<Rightarrow> 32 word \<Righta
    }"
 
 lemma COPY_correct:
-  assumes ok: "out_ok os (s\<lparr>outcnt_'' := w\<rparr>)" and mem: "mem_ok s"
+  assumes ok: "out_ok obs os (s\<lparr>outcnt_'' := w\<rparr>)" and mem: "mem_ok s"
     and dist: "1 \<le> dist" "dist \<le> 32768" "dist \<le> length os"
     and dm: "unat d mod 32768 = (unat w + 32768 - dist) mod 32768"
-    and n0: "0 < unat n" and room: "length os + unat n \<le> unat (dst_cap_'' s)"
-  shows "COPY d n w \<bullet> s \<lbrace>\<lambda>r t. \<exists>w'. r = Result w' \<and> out_ok (lz_copy (unat n) dist os) (t\<lparr>outcnt_'' := w'\<rparr>) \<and>
+    and n0: "0 < unat n" and room: "length obs + length os + unat n \<le> unat (dst_cap_'' s)"
+  shows "COPY d n w \<bullet> s \<lbrace>\<lambda>r t. \<exists>w'. r = Result w' \<and> out_ok obs (lz_copy (unat n) dist os) (t\<lparr>outcnt_'' := w'\<rparr>) \<and>
     mem_ok t \<and> out_frame s t\<rbrace>"
 proof -
   define I where "I = (\<lambda>(v :: 32 word \<times> 32 word \<times> 32 word) (t :: lifted_globals). case v of (d', n', w') \<Rightarrow>
-    \<exists>k. k + unat n' = unat n \<and> out_ok (lz_copy k dist os) (t\<lparr>outcnt_'' := w'\<rparr>) \<and> mem_ok t \<and> out_frame s t \<and>
+    \<exists>k. k + unat n' = unat n \<and> out_ok obs (lz_copy k dist os) (t\<lparr>outcnt_'' := w'\<rparr>) \<and> mem_ok t \<and> out_frame s t \<and>
     unat d' mod 32768 = (unat w' + 32768 - dist) mod 32768)"
   have step: "CHUNK (d', n', w') \<bullet> t \<lbrace>\<lambda>r u. \<exists>d'' e w''. r = Result (d'', n' - e, w'') \<and> 1 \<le> unat e \<and>
       unat e \<le> unat n' \<and> I (d'', n' - e, w'') u\<rbrace>" if it: "I (d', n', w') t" and nz: "n' \<noteq> 0" for d' n' w' t
   proof -
-    obtain k where k: "k + unat n' = unat n" "out_ok (lz_copy k dist os) (t\<lparr>outcnt_'' := w'\<rparr>)" "mem_ok t"
+    obtain k where k: "k + unat n' = unat n" "out_ok obs (lz_copy k dist os) (t\<lparr>outcnt_'' := w'\<rparr>)" "mem_ok t"
       "out_frame s t" "unat d' mod 32768 = (unat w' + 32768 - dist) mod 32768"
       using it unfolding I_def by auto
     have er: "out_erase t = out_erase s"
@@ -653,14 +655,14 @@ proof -
       using nz by (simp add: unat_gt_0)
     have dist': "dist \<le> length (lz_copy k dist os)"
       using dist by simp
-    have room': "length (lz_copy k dist os) + unat n' \<le> unat (dst_cap_'' t)"
+    have room': "length obs + length (lz_copy k dist os) + unat n' \<le> unat (dst_cap_'' t)"
       using room k(1) cap by simp
     show ?thesis
       apply (rule runs_to_weaken[OF chunk_correct[OF k(2,3) dist(1,2) dist' k(5) n0' room']])
       subgoal premises p for r u
       proof -
         obtain d'' e w'' where q: "r = Result (d'', n' - e, w'')" "1 \<le> unat e" "unat e \<le> unat n'"
-          "out_ok (lz_copy (unat e) dist (lz_copy k dist os)) (u\<lparr>outcnt_'' := w''\<rparr>)" "mem_ok u" "out_frame t u"
+          "out_ok obs (lz_copy (unat e) dist (lz_copy k dist os)) (u\<lparr>outcnt_'' := w''\<rparr>)" "mem_ok u" "out_frame t u"
           "unat d'' mod 32768 = (unat w'' + 32768 - dist) mod 32768"
           using p by blast
         have lz: "lz_copy (unat e) dist (lz_copy k dist os) = lz_copy (k + unat e) dist os"
@@ -678,7 +680,7 @@ proof -
       done
   qed
   have loop: "whileLoop (\<lambda>(d, n, w) s. n \<noteq> 0) CHUNK v \<bullet> t
-      \<lbrace>\<lambda>r u. \<exists>d'' w''. r = Result (d'', 0, w'') \<and> out_ok (lz_copy (unat n) dist os) (u\<lparr>outcnt_'' := w''\<rparr>) \<and>
+      \<lbrace>\<lambda>r u. \<exists>d'' w''. r = Result (d'', 0, w'') \<and> out_ok obs (lz_copy (unat n) dist os) (u\<lparr>outcnt_'' := w''\<rparr>) \<and>
         mem_ok u \<and> out_frame s u\<rbrace>"
     if "I v t" for v t
     apply (rule runs_to_whileLoop_res'[where I = I and
@@ -723,7 +725,7 @@ proof -
     subgoal premises p for r t
     proof -
       obtain d1 e w1 where q: "r = Result (d1, n - e, w1)" "1 \<le> unat e" "unat e \<le> unat n"
-        "out_ok (lz_copy (unat e) dist os) (t\<lparr>outcnt_'' := w1\<rparr>)" "mem_ok t" "out_frame s t"
+        "out_ok obs (lz_copy (unat e) dist os) (t\<lparr>outcnt_'' := w1\<rparr>)" "mem_ok t" "out_frame s t"
         "unat d1 mod 32768 = (unat w1 + 32768 - dist) mod 32768"
         using p by blast
       have un: "unat (n - e) = unat n - unat e"

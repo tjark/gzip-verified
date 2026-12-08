@@ -208,11 +208,16 @@ def test_trailing_nul(h):
                                 check=True).stdout
         out, rc, err = decompress(h, member)
         check(out == text, 'trailing-nul: decompress %r (rc=%s)' % (text, rc))
-        # the decompressor reads a single member: the trailing bytes of the
-        # test, which gzip -d ignores with a warning, are not read
+        # as in the test, gzip -d exits with status TEXT: it ignores the
+        # trailing zero bytes, and a single nonzero byte is an unexpected end
+        # of file (the start of a member whose magic number is cut off)
         out, rc, err = decompress(h, member + trailing)
-        check(out == text, 'trailing-nul: decompress %r followed by %r (rc=%s)'
-              % (text, trailing, rc))
+        if text == b'1\n':
+            check(rc != 0, 'trailing-nul: reject %r followed by %r (rc=%s)'
+                  % (text, trailing, rc))
+        else:
+            check(out == text, 'trailing-nul: decompress %r followed by %r (rc=%s)'
+                  % (text, trailing, rc))
 
 def test_name_and_stamp(h):
     """zip stores the file name and time stamp as gzip does for a file."""

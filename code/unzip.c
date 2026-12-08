@@ -25,13 +25,12 @@
 #include "tailor.h"
 #include "gzip.h"
 
-/* unzip.c for the gzip format: read the header (get_method), inflate, and
-   check the trailer.  Returns OK (0); -1 if the header is not supported
-   (gzip: "not in gzip format" and others); the error code of gzip_inflate
-   (1, 2: invalid data; 3: out of table memory), where gzip exits; 4 if the
-   input ends too early (gzip: "unexpected end of file"); or ERROR (1) for
-   a crc or length error.  */
-int unzip (const uch *in, ulg n, uch *out, ulg cap, struct gz_work *work)
+/* unzip of unzip.c for one member of the gzip format (T8): inflate, and
+   check the trailer.  Returns OK (0); the error code of gzip_inflate (1, 2:
+   invalid data; 3: out of table memory), where gzip exits; 4 if the input
+   ends too early (gzip: "unexpected end of file"); or ERROR (1) for a crc
+   or length error.  */
+static int unzip_member (void)
 {
   off_t orig_bytes_out;
   int i;
@@ -41,32 +40,6 @@ int unzip (const uch *in, ulg n, uch *out, ulg cap, struct gz_work *work)
   ulg orig_len;
   ulg crc_val;            /* gzip: crc (T15) */
   off_t len;
-
-  inbuf = work->inbuf;
-  window = work->window;
-  huft_pool = work->huft_pool;
-  hdr = work->hdr;
-
-  src = in;
-  src_len = n;
-  src_pos = 0;
-  src_eof = 0;
-  dst = out;
-  dst_cap = cap;
-  gz_dst_len = 0;
-  gz_dst_overflow = 0;
-  inptr = 0;
-  insize = 0;
-  outcnt = 0;
-  bytes_out = 0;
-
-  {
-    int method = get_method ();   /* gzip.c (T1) */
-    if (src_eof)                  /* gzip exits on reading past the end (T18) */
-      return 4;
-    if (method < 0)
-      return -1;
-  }
 
   orig_bytes_out = bytes_out;
 
@@ -104,4 +77,61 @@ int unzip (const uch *in, ulg n, uch *out, ulg cap, struct gz_work *work)
     err = ERROR;
 
   return err;
+}
+
+/* Decompress the gzip file in[0..n) into out[0..cap), as gzip -dc does
+   (gzip.c's treat_stdin with decompress and to_stdout, T7, T8): read the
+   header of the first member (get_method), and decompress member after
+   member until the input ends or only trailing garbage or zero bytes
+   follow.  Returns OK (0); -1 if a header is not supported (gzip: "not in
+   gzip format" and others); the error code of unzip_member; or 4 if the
+   input ends too early (gzip: "unexpected end of file").  */
+int unzip (const uch *in, ulg n, uch *out, ulg cap, struct gz_work *work)
+{
+  inbuf = work->inbuf;
+  window = work->window;
+  huft_pool = work->huft_pool;
+  hdr = work->hdr;
+
+  src = in;
+  src_len = n;
+  src_pos = 0;
+  src_eof = 0;
+  dst = out;
+  dst_cap = cap;
+  gz_dst_len = 0;
+  gz_dst_overflow = 0;
+  inptr = 0;
+  insize = 0;
+  outcnt = 0;
+  bytes_out = 0;
+
+  {
+    int method = get_method (1);  /* gzip.c (T1) */
+    if (src_eof)                  /* gzip exits on reading past the end (T18) */
+      return 4;
+    if (method < 0)
+      return -1;
+  }
+
+  /* Loop over the members, as gzip's treat_stdin.  */
+  for (;;) {
+    int res = unzip_member ();
+    if (res != OK)
+      return res;
+
+    if (input_eof ())
+      break;
+
+    {
+      int method = get_method (0);
+      if (src_eof)                /* T18 */
+        return 4;
+      if (method == -1)
+        return -1;
+      if (method < 0)             /* trailing garbage or zero bytes */
+        break;
+    }
+  }
+  return OK;
 }
