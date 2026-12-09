@@ -148,10 +148,10 @@ and produces a byte string `cs` with the following properties:
 - Running `unzip` on `cs` gives back the input. More precisely, take any state
   in which `cs` is stored in valid, non-overlapping buffers and the constant
   tables of `inflate.c` (`cplens`, `cplext`, `cpdist`, `cpdext`) hold their
-  initial values (`unzip_pre`), and an output buffer with room for the input
-  and of at most 2^62 bytes, so that Gzip's `long` counter `bytes_out` cannot
-  overflow. Then `unzip` terminates, returns 0 and writes exactly `inp` to its
-  output buffer.
+  initial values (`unzip_pre`), with an output buffer of any size. Then
+  `unzip` terminates, returns 0 and writes as much of `inp` to its output
+  buffer as fits; its overflow flag is set exactly when `inp` does not fit,
+  and otherwise the buffer holds exactly `inp`.
 
 The decompressor is also verified on its own, for files of any number of
 members. The specification `gunzip_all` decodes a file member by member, as
@@ -159,15 +159,19 @@ members. The specification `gunzip_all` decodes a file member by member, as
 [`proofs/unzip/Unzip_Total.thy`](proofs/unzip/Unzip_Total.thy) shows that
 `unzip` decodes every file `cs` that the specification accepts
 (`gunzip_all cs = Some out`), not only the output of `zip`, including headers
-with the optional fields FEXTRA, FNAME, FCOMMENT and FHCRC, given an output
-buffer with room for `out`.
+with the optional fields FEXTRA, FNAME, FCOMMENT and FHCRC: it returns 0, the
+output buffer holds the longest prefix of `out` that fits, and the overflow
+flag is set exactly when `out` does not fit. The only bound is that `out` is
+at most 2^62 bytes, so that Gzip's `long` counter `bytes_out` cannot overflow.
 
 `unzip` is also verified on arbitrary input: `unzip'_iff` in the same theory
 shows that on any input `cs` it terminates without undefined behaviour,
 returns 0 exactly when `gunzip_all` accepts `cs`, and then writes its decoding
-to the output buffer. This needs an output buffer of at least 258 bytes per
-input bit plus slack (`258 * (8 * length cs + 2^20) <= cap`, as the decoder may
-write that much before it detects an error) and `cap <= 2^62`.
+to the output buffer as above (as much as fits, with the overflow flag). The
+output buffer may have any size. The only bound is on the input:
+`258 * (8 * length cs + 2^20) <= 2^62` (about 2 PiB), so that `bytes_out`
+cannot overflow even on invalid input, where the decoder may produce up to 258
+bytes per input bit before it detects an error.
 [`proofs/unzip/Unzip_Member.thy`](proofs/unzip/Unzip_Member.thy) proves the
 same for a single member. The memory assumptions of these theorems include that
 Gzip's header buffer `hdr` does not overlap the output buffer, because `unzip`

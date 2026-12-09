@@ -16,10 +16,10 @@ theorem inflate_block_total:
   fixes s :: lifted_globals
   assumes st: "dec_state cs obs i os s" and i8: "i \<le> 8 * length cs"
     and us: "unat (huft_used_'' s) = used" "used \<le> 4000" and pv: "pool_valid s" and ct: "ctabs_ok s"
-    and RL: "8 * length cs + 2 ^ 20 \<le> R" and bud: "length obs + length os + 258 * (R - i) \<le> unat (dst_cap_'' s)"
+    and RL: "8 * length cs + 2 ^ 20 \<le> R" and bud: "length obs + length os + 258 * (R - i) \<le> out_lim"
   defines "fin \<equiv> pbits cs i 1" and "ty \<equiv> pbits cs (i + 1) 2"
   shows "inflate_block' \<bullet> s \<lbrace>\<lambda>r t. r \<noteq> Result 0 \<or> (\<exists>i3 os2 ts. dec_state cs obs i3 os2 t \<and> i < i3 \<and>
-    (src_eof_'' t = 0 \<longrightarrow> lz_decode ts os = Some os2) \<and> length obs + length os2 + 258 * (R - i3) \<le> unat (dst_cap_'' s) \<and>
+    (src_eof_'' t = 0 \<longrightarrow> lz_decode ts os = Some os2) \<and> length obs + length os2 + 258 * (R - i3) \<le> out_lim \<and>
     ((inflate_e_'' t = 0) \<longleftrightarrow> fin = 0) \<and> dst_cap_'' t = dst_cap_'' s \<and> pool_valid t \<and> dst_'' t = dst_'' s \<and>
     ctabs_ok t \<and> gfr s t \<and>
     (i3 \<le> 8 * length cs \<longrightarrow> blk_decT ty (bytes_bits cs) (i + 3) = Some (ts, i3)))\<rbrace>"
@@ -143,7 +143,7 @@ proof -
                 show "pool_valid u = pool_valid s"
                   using h by (simp add: pool_valid_def)
               qed
-              have budu: "length obs + length osr + 258 * (R - i2) \<le> unat (dst_cap_'' u)"
+              have budu: "length obs + length osr + 258 * (R - i2) \<le> out_lim"
               proof -
                 have "258 * (R - i2) \<le> 258 * (R - i)"
                   unfolding i2_def by simp
@@ -185,7 +185,7 @@ proof -
                   next
                     case True
                     obtain xs i' where w1: "dec_state cs obs i' (osr @ xs) t" "i2 < i'"
-                      "length obs + length (osr @ xs) + 258 * (R - i') \<le> unat (dst_cap_'' u)" "doe t = doe u"
+                      "length obs + length (osr @ xs) + 258 * (R - i') \<le> out_lim" "doe t = doe u"
                       "i' \<le> 8 * length cs \<longrightarrow> inflate_stored (bytes_bits cs) i2 = Some (map Lit xs, i')"
                       using w True by blast
                     have ii: "i < i'"
@@ -195,7 +195,7 @@ proof -
                     have osq: "osr = os" if "src_eof_'' t = 0"
                       using mo that ose by (auto simp: u_def)
                     have EX: "\<exists>i3 os2 ts. dec_state cs obs i3 os2 t \<and> i < i3 \<and> (src_eof_'' t = 0 \<longrightarrow> lz_decode ts os = Some os2) \<and>
-                        length obs + length os2 + 258 * (R - i3) \<le> unat (dst_cap_'' s) \<and> ((inflate_e_'' t = 0) \<longleftrightarrow> fin = 0) \<and>
+                        length obs + length os2 + 258 * (R - i3) \<le> out_lim \<and> ((inflate_e_'' t = 0) \<longleftrightarrow> fin = 0) \<and>
                         dst_cap_'' t = dst_cap_'' s \<and> pool_valid t \<and> dst_'' t = dst_'' s \<and> ctabs_ok t \<and> gfr s t \<and>
                         (i3 \<le> 8 * length cs \<longrightarrow> blk_decT 0 (bytes_bits cs) (i + 3) = Some (ts, i3))"
                       apply (rule exI[of _ i'], rule exI[of _ "osr @ xs"], rule exI[of _ "map Lit xs"])
@@ -218,7 +218,7 @@ proof -
                   next
                     case True
                     obtain i' os' toks where w1: "dec_state cs obs i' os' t" "i2 < i'" "lz_decode toks osr = Some os'"
-                      "length obs + length os' + 258 * (R - i') \<le> unat (dst_cap_'' u)"
+                      "length obs + length os' + 258 * (R - i') \<le> out_lim"
                       "i' \<le> 8 * length cs \<longrightarrow> inflate_codes fixed_lit_lens fixed_dist_lens (bytes_bits cs) i2 = Some (toks, i')"
                       "dst_cap_'' t = dst_cap_'' u" "pool_valid t" "ble t = ble u"
                       using w True by blast
@@ -231,7 +231,7 @@ proof -
                     have lzg: "src_eof_'' t = 0 \<longrightarrow> lz_decode toks os = Some os'"
                       using osq w1(3) by auto
                     have EX: "\<exists>i3 os2 ts. dec_state cs obs i3 os2 t \<and> i < i3 \<and> (src_eof_'' t = 0 \<longrightarrow> lz_decode ts os = Some os2) \<and>
-                        length obs + length os2 + 258 * (R - i3) \<le> unat (dst_cap_'' s) \<and> ((inflate_e_'' t = 0) \<longleftrightarrow> fin = 0) \<and>
+                        length obs + length os2 + 258 * (R - i3) \<le> out_lim \<and> ((inflate_e_'' t = 0) \<longleftrightarrow> fin = 0) \<and>
                         dst_cap_'' t = dst_cap_'' s \<and> pool_valid t \<and> dst_'' t = dst_'' s \<and> ctabs_ok t \<and> gfr s t \<and>
                         (i3 \<le> 8 * length cs \<longrightarrow> blk_decT (Suc 0) (bytes_bits cs) (i + 3) = Some (ts, i3))"
                       apply (rule exI[of _ i'], rule exI[of _ os'], rule exI[of _ toks])
@@ -254,7 +254,7 @@ proof -
                   next
                     case True
                     obtain i' os' toks where w1: "dec_state cs obs i' os' t" "i2 < i'" "src_eof_'' t = 0 \<longrightarrow> lz_decode toks osr = Some os'"
-                      "length obs + length os' + 258 * (R - i') \<le> unat (dst_cap_'' u)"
+                      "length obs + length os' + 258 * (R - i') \<le> out_lim"
                       "i' \<le> 8 * length cs \<longrightarrow> inflate_dynamic (bytes_bits cs) i2 = Some (toks, i')"
                       "dst_cap_'' t = dst_cap_'' u" "pool_valid t" "ble t = ble u"
                       using w True by blast
@@ -267,7 +267,7 @@ proof -
                     have lzg: "src_eof_'' t = 0 \<longrightarrow> lz_decode toks os = Some os'"
                       using osq w1(3) by auto
                     have EX: "\<exists>i3 os2 ts. dec_state cs obs i3 os2 t \<and> i < i3 \<and> (src_eof_'' t = 0 \<longrightarrow> lz_decode ts os = Some os2) \<and>
-                        length obs + length os2 + 258 * (R - i3) \<le> unat (dst_cap_'' s) \<and> ((inflate_e_'' t = 0) \<longleftrightarrow> fin = 0) \<and>
+                        length obs + length os2 + 258 * (R - i3) \<le> out_lim \<and> ((inflate_e_'' t = 0) \<longleftrightarrow> fin = 0) \<and>
                         dst_cap_'' t = dst_cap_'' s \<and> pool_valid t \<and> dst_'' t = dst_'' s \<and> ctabs_ok t \<and> gfr s t \<and>
                         (i3 \<le> 8 * length cs \<longrightarrow> blk_decT 2 (bytes_bits cs) (i + 3) = Some (ts, i3))"
                       apply (rule exI[of _ i'], rule exI[of _ os'], rule exI[of _ toks])

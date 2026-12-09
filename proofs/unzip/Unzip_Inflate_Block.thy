@@ -242,7 +242,7 @@ theorem inflate_block'_correct:
     and dec: "(if ty = 0 then inflate_stored (bytes_bits cs) i2
        else if ty = 1 then inflate_codes fixed_lit_lens fixed_dist_lens (bytes_bits cs) i2
        else if ty = 2 then inflate_dynamic (bytes_bits cs) i2 else None) = Some (ts, i3)"
-    and lz: "lz_decode ts os = Some os2" and room: "length obs + length os2 \<le> unat (dst_cap_'' s)"
+    and lz: "lz_decode ts os = Some os2" and room: "length obs + length os2 \<le> out_lim"
     and us: "unat (huft_used_'' s) = used" "used \<le> 4000" and pv: "pool_valid s" and ct: "ctabs_ok s"
     and eb: "i3 + 24 \<le> 8 * length cs"
   shows "inflate_block' \<bullet> s \<lbrace>\<lambda>r t. (r = Result 0 \<and> dec_state cs obs i3 os2 t \<and>
@@ -367,7 +367,7 @@ proof -
                 show "pool_valid u = pool_valid s"
                   using h by (simp add: pool_valid_def)
               qed
-              have roomu: "length obs + length os2 \<le> unat (dst_cap_'' u)"
+              have roomu: "length obs + length os2 \<le> out_lim"
                 using room fr(1) by simp
               have usu: "unat (huft_used_'' u) = used"
                 using us(1) fr(3) by simp
@@ -397,7 +397,7 @@ proof -
                   using lz lz_decode_lits[of xs os] ts by simp
                 have sp0': "inflate_stored (bytes_bits cs) i2 = Some (map Lit xs, i3)"
                   using sp0 ts by simp
-                have room0: "length obs + length os + length xs \<le> unat (dst_cap_'' u)"
+                have room0: "length obs + length os + length xs \<le> out_lim"
                   using roomu os2 by simp
                 note SC = inflate_stored'_correct[OF stu sp0' room0]
                 show ?thesis

@@ -208,9 +208,7 @@ text \<open>
 definition ust :: "byte list \<Rightarrow> byte list \<Rightarrow> lifted_globals \<Rightarrow> bool" where
   "ust cs obs s \<longleftrightarrow> mem_ok s \<and> pool_valid s \<and> ctabs_ok s \<and> hdr_ok cs s \<and>
      (\<forall>j<13. \<not> in_buf (dst_'' s) (unat (dst_cap_'' s)) (hdr_'' s +\<^sub>p int j)) \<and>
-     length obs \<le> unat (dst_cap_'' s) \<and> unat (gz_dst_len_'' s) = length obs \<and>
-     (\<forall>j<length obs. heap_w8 s (dst_'' s +\<^sub>p int j) = obs ! j) \<and>
-     gz_dst_overflow_'' s = 0 \<and> sint (bytes_out_'' s) = int (length obs)"
+     length obs \<le> out_lim \<and> dst_hold obs s \<and> sint (bytes_out_'' s) = int (length obs)"
 
 lemma mem_ok_gfr:
   assumes g: "gfr s t"
@@ -254,21 +252,22 @@ proof -
     using arg_cong[OF e, of gz_dst_len_''] arg_cong[OF e, of gz_dst_overflow_''] arg_cong[OF e, of bytes_out_'']
     by (simp_all add: dec_erase_def)
   have m: "mem_ok s" and hd: "hdr_ok cs s" and dh: "\<forall>j<13. \<not> in_buf (dst_'' s) (unat (dst_cap_'' s)) (hdr_'' s +\<^sub>p int j)"
-    and cap: "length obs \<le> unat (dst_cap_'' s)" and dv: "\<forall>j<length obs. heap_w8 s (dst_'' s +\<^sub>p int j) = obs ! j"
+    and dho: "dst_hold obs s"
     using u by (simp_all add: ust_def)
   have din: "\<forall>j<unat (dst_cap_'' s). \<not> in_buf (inbuf_'' s) 32768 (dst_'' s +\<^sub>p int j)"
     using m by (simp add: mem_ok_def)
-  have hv: "heap_w8 t (dst_'' s +\<^sub>p int j) = obs ! j" if "j < length obs" for j
-  proof -
-    have "j < unat (dst_cap_'' s)"
-      using that cap by simp
+  have hv: "\<forall>j<unat (dst_cap_'' s). heap_w8 t (dst_'' s +\<^sub>p int j) = heap_w8 s (dst_'' s +\<^sub>p int j)"
+  proof (intro allI impI)
+    fix j assume j: "j < unat (dst_cap_'' s)"
     then have "\<not> in_buf (inbuf_'' s) 32768 (dst_'' s +\<^sub>p int j)" "\<not> in_buf (hdr_'' s) 13 (dst_'' s +\<^sub>p int j)"
       using din not_in_buf_swap[OF dh] by simp_all
-    then show ?thesis
-      using h dv that by simp
+    then show "heap_w8 t (dst_'' s +\<^sub>p int j) = heap_w8 s (dst_'' s +\<^sub>p int j)"
+      using h by simp
   qed
+  have dht: "dst_hold obs t"
+    using dho dst_hold_cong[of t s obs] sel hv gfr_sel[OF g] by simp
   show ?thesis
-    using u hv sel mem_ok_gfr[OF g] hdr_ok_gfr[OF g] gfr_pool[OF g] gfr_ctabs[OF g] gfr_sel[OF g]
+    using u dht sel mem_ok_gfr[OF g] hdr_ok_gfr[OF g] gfr_pool[OF g] gfr_ctabs[OF g] gfr_sel[OF g]
     unfolding ust_def by simp
 qed
 
@@ -286,12 +285,10 @@ text \<open>The state after the DEFLATE stream of a member with the output \<ope
 
 lemma ust_after:
   assumes u: "ust cs obs s" and m: "mem_ok t" and g: "gfr s t"
-    and l: "unat (gz_dst_len_'' t) = length obs + length out"
-    and d: "\<forall>j<length obs + length out. heap_w8 t (dst_'' s +\<^sub>p int j) = (obs @ out) ! j"
-    and o: "gz_dst_overflow_'' t = 0" and b: "sint (bytes_out_'' t) = int (length obs + length out)"
-    and r: "length obs + length out \<le> unat (dst_cap_'' s)"
+    and d: "dst_hold (obs @ out) t" and b: "sint (bytes_out_'' t) = int (length obs + length out)"
+    and r: "length obs + length out \<le> out_lim"
   shows "ust cs (obs @ out) t"
-  using u m l d o b r mem_ok_gfr[OF g] hdr_ok_gfr[OF g] gfr_pool[OF g] gfr_ctabs[OF g] gfr_sel[OF g]
+  using u m d b r mem_ok_gfr[OF g] hdr_ok_gfr[OF g] gfr_pool[OF g] gfr_ctabs[OF g] gfr_sel[OF g]
   unfolding ust_def by simp
 
 subsection \<open>\<open>unzip_member\<close> on a valid member\<close>
@@ -299,7 +296,7 @@ subsection \<open>\<open>unzip_member\<close> on a valid member\<close>
 theorem unzip_member'_correct:
   fixes s :: lifted_globals
   assumes rd: "rd_ok cs h s" and us: "ust cs obs s"
-    and mb: "member_body cs h = Some (out, e)" and room: "length obs + length out \<le> unat (dst_cap_'' s)"
+    and mb: "member_body cs h = Some (out, e)" and room: "length obs + length out \<le> out_lim"
   shows "unzip_member' \<bullet> s \<lbrace>\<lambda>r t. r = Result 0 \<and> rd_ok cs e t \<and> ust cs (obs @ out) t \<and> gfr s t\<rbrace>"
 proof -
   obtain ts iE where ibk: "inflate_blocks (bytes_bits cs) (8 * h) = Some (ts, iE)"
@@ -311,12 +308,9 @@ proof -
   have h8: "8 * h \<le> iE"
     using inflate_blocks_pos[OF ibk] by simp
   have m: "mem_ok s" and pv: "pool_valid s" and ct: "ctabs_ok s" and hd: "hdr_ok cs s"
-    and lob: "length obs \<le> unat (dst_cap_'' s)" and dl: "unat (gz_dst_len_'' s) = length obs"
-    and dv: "\<forall>j<length obs. heap_w8 s (dst_'' s +\<^sub>p int j) = obs ! j" and ov: "gz_dst_overflow_'' s = 0"
+    and lob: "length obs \<le> out_lim" and dho: "dst_hold obs s"
     and bo: "sint (bytes_out_'' s) = int (length obs)"
     using us by (simp_all add: ust_def)
-  have cap62: "unat (dst_cap_'' s) \<le> 2 ^ 62"
-    using m by (simp add: mem_ok_def)
   define T where "T = s\<lparr>crc_'' := 0\<rparr>"
   have sokT: "src_ok cs T" and ibT: "inb_ok cs h T"
     using rd by (simp_all add: rd_ok_def T_def)
@@ -326,7 +320,7 @@ proof -
     show "dec_ok cs (8 * h) (T\<lparr>outcnt_'' := 0, bk_'' := 0, bb_'' := 0, fresh_'' := 1, huft_used_'' := 0\<rparr>)"
       using sokT ibT by (simp add: dec_ok_def la_def buf_ok_def pbits_def)
     show "out_ok obs [] (T\<lparr>outcnt_'' := 0, bk_'' := 0, bb_'' := 0, fresh_'' := 1, huft_used_'' := 0\<rparr>)"
-      using dl dv ov bo lob by (simp add: out_ok_def out_raw_def out_hist_def T_def crc_of_Nil)
+      using dho bo lob by (simp add: out_ok_def out_raw_def out_hist_def T_def crc_of_Nil)
     show "mem_ok (T\<lparr>outcnt_'' := 0, bk_'' := 0, bb_'' := 0, fresh_'' := 1, huft_used_'' := 0\<rparr>)"
       using m by (simp add: mem_ok_def valid_buf_def T_def)
   qed
@@ -334,7 +328,7 @@ proof -
     using pv by (simp add: pool_valid_def T_def)
   have ctT: "ctabs_ok T"
     using ct by (simp add: ctabs_ok_def tab16_def T_def)
-  have roomT: "length obs + length out \<le> unat (dst_cap_'' T)"
+  have roomT: "length obs + length out \<le> out_lim"
     using room by (simp add: T_def)
   have qlT: "(iE + 7) div 8 + 3 \<le> length cs"
     using tl by simp
@@ -355,19 +349,18 @@ proof -
       then show ?thesis using w by simp
     qed
     apply runs_to_vcg
-    subgoal using bo room cap62 by (simp add: T_def LONG_MAX_def)
-    subgoal using bo room cap62 by (simp add: T_def LONG_MAX_def)
+    subgoal using bo room by (simp add: T_def LONG_MAX_def out_lim_def)
+    subgoal using bo room by (simp add: T_def LONG_MAX_def out_lim_def)
     subgoal premises w for buf0 ta
     proof -
       define q where "q = (iE + 7) div 8"
       have rdq: "rd_ok cs q ta" and mta: "mem_ok ta" and dta: "dst_'' ta = dst_'' s" and cta: "dst_cap_'' ta = dst_cap_'' s"
-        and lta: "unat (gz_dst_len_'' ta) = length obs + length out" and ova: "gz_dst_overflow_'' ta = 0"
-        and hta: "\<forall>j<length obs + length out. heap_w8 ta (dst_'' s +\<^sub>p int j) = (obs @ out) ! j"
+        and dhta: "dst_hold (obs @ out) ta"
         and bta: "sint (bytes_out_'' ta) = int (length obs + length out)" and cra: "crc_of (crc_'' ta) out"
         and gta: "gfr s ta"
         using w by (simp_all add: q_def T_def)
       have uta: "ust cs (obs @ out) ta"
-        by (rule ust_after[OF us mta gta lta hta ova bta room])
+        by (rule ust_after[OF us mta gta dhta bta room])
       have q8: "q + 8 \<le> length cs"
         using tl by (simp add: q_def)
       have crc: "crc_'' ta = ulg_of_u32 (crc32 out)"
@@ -421,16 +414,13 @@ subsection \<open>\<open>unzip_member\<close> on any input\<close>
 theorem unzip_member'_total:
   fixes s :: lifted_globals
   assumes rd: "rd_ok cs h s" and e0: "src_eof_'' s = 0" and us: "ust cs obs s"
-    and bud: "length obs + 258 * (8 * length cs + 2 ^ 20 - 8 * h) \<le> unat (dst_cap_'' s)"
+    and bud: "length obs + 258 * (8 * length cs + 2 ^ 20 - 8 * h) \<le> out_lim"
   shows "unzip_member' \<bullet> s \<lbrace>\<lambda>r t. r = Result 0 \<longrightarrow> member_body cs h \<noteq> None\<rbrace>"
 proof -
   have m: "mem_ok s" and pv: "pool_valid s" and ct: "ctabs_ok s"
-    and lob: "length obs \<le> unat (dst_cap_'' s)" and dl: "unat (gz_dst_len_'' s) = length obs"
-    and dv: "\<forall>j<length obs. heap_w8 s (dst_'' s +\<^sub>p int j) = obs ! j" and ov: "gz_dst_overflow_'' s = 0"
+    and lob: "length obs \<le> out_lim" and dho: "dst_hold obs s"
     and bo: "sint (bytes_out_'' s) = int (length obs)"
     using us by (simp_all add: ust_def)
-  have cap62: "unat (dst_cap_'' s) \<le> 2 ^ 62"
-    using m by (simp add: mem_ok_def)
   define T where "T = s\<lparr>crc_'' := 0\<rparr>"
   have sokT: "src_ok cs T" and ibT: "inb_ok cs h T"
     using rd by (simp_all add: rd_ok_def T_def)
@@ -440,7 +430,7 @@ proof -
     show "dec_ok cs (8 * h) (T\<lparr>outcnt_'' := 0, bk_'' := 0, bb_'' := 0, fresh_'' := 1, huft_used_'' := 0\<rparr>)"
       using sokT ibT by (simp add: dec_ok_def la_def buf_ok_def pbits_def)
     show "out_ok obs [] (T\<lparr>outcnt_'' := 0, bk_'' := 0, bb_'' := 0, fresh_'' := 1, huft_used_'' := 0\<rparr>)"
-      using dl dv ov bo lob by (simp add: out_ok_def out_raw_def out_hist_def T_def crc_of_Nil)
+      using dho bo lob by (simp add: out_ok_def out_raw_def out_hist_def T_def crc_of_Nil)
     show "mem_ok (T\<lparr>outcnt_'' := 0, bk_'' := 0, bb_'' := 0, fresh_'' := 1, huft_used_'' := 0\<rparr>)"
       using m by (simp add: mem_ok_def valid_buf_def T_def)
   qed
@@ -452,7 +442,7 @@ proof -
     using e0 by (simp add: T_def)
   have RL: "8 * length cs + 2 ^ 20 \<le> 8 * length cs + 2 ^ 20"
     by simp
-  have budT: "length obs + 258 * (8 * length cs + 2 ^ 20 - 8 * h) \<le> unat (dst_cap_'' T)"
+  have budT: "length obs + 258 * (8 * length cs + 2 ^ 20 - 8 * h) \<le> out_lim"
     using bud by (simp add: T_def)
   show ?thesis
     unfolding unzip_member'_def
@@ -483,14 +473,14 @@ proof -
             using False by simp_all
           obtain ts iE out where ibk: "inflate_blocks (bytes_bits cs) (8 * h) = Some (ts, iE)"
             and lz: "lz_decode ts [] = Some out"
-            and bu: "length obs + length out + 258 * (8 * length cs + 2 ^ 20 - iE) \<le> unat (dst_cap_'' T)"
+            and bu: "length obs + length out + 258 * (8 * length cs + 2 ^ 20 - iE) \<le> out_lim"
             and rdq: "rd_ok cs ((iE + 7) div 8) ta"
             and bta: "sint (bytes_out_'' ta) = int (length obs + length out)" and cra: "crc_of (crc_'' ta) out"
             using w rr eA rs0 by auto
           define q where "q = (iE + 7) div 8"
           have rdq': "rd_ok cs q ta"
             using rdq by (simp add: q_def)
-          have roomo: "length obs + length out \<le> unat (dst_cap_'' s)"
+          have roomo: "length obs + length out \<le> out_lim"
             using bu by (simp add: T_def)
           have crc: "crc_'' ta = ulg_of_u32 (crc32 out)"
             using crc_of_crc32[OF cra] .
@@ -502,8 +492,8 @@ proof -
             apply (rule runs_to_condition)
             subgoal using rs0 by simp
             apply runs_to_vcg
-            subgoal using bo roomo cap62 bta by (simp add: LONG_MAX_def)
-            subgoal using bo roomo cap62 bta by (simp add: LONG_MAX_def)
+            subgoal using bo roomo bta by (simp add: LONG_MAX_def out_lim_def)
+            subgoal using bo roomo bta by (simp add: LONG_MAX_def out_lim_def)
             apply (rule runs_to_weaken[OF trailer_loopT[OF rdq']])
             apply clarsimp
             subgoal premises z for tb buf
@@ -587,8 +577,8 @@ text \<open>Both together: \<open>unzip_member\<close> succeeds exactly on a val
 corollary unzip_member'_iff:
   fixes s :: lifted_globals
   assumes rd: "rd_ok cs h s" and e0: "src_eof_'' s = 0" and us: "ust cs obs s"
-    and bud: "member_body cs h = None \<Longrightarrow> length obs + 258 * (8 * length cs + 2 ^ 20 - 8 * h) \<le> unat (dst_cap_'' s)"
-    and room: "\<And>out e. member_body cs h = Some (out, e) \<Longrightarrow> length obs + length out \<le> unat (dst_cap_'' s)"
+    and bud: "member_body cs h = None \<Longrightarrow> length obs + 258 * (8 * length cs + 2 ^ 20 - 8 * h) \<le> out_lim"
+    and room: "\<And>out e. member_body cs h = Some (out, e) \<Longrightarrow> length obs + length out \<le> out_lim"
   shows "unzip_member' \<bullet> s \<lbrace>\<lambda>r t. (r = Result 0 \<longleftrightarrow> member_body cs h \<noteq> None) \<and>
     (\<forall>out e. member_body cs h = Some (out, e) \<longrightarrow> rd_ok cs e t \<and> ust cs (obs @ out) t \<and> gfr s t)\<rbrace>"
 proof (cases "member_body cs h")

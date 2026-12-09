@@ -53,8 +53,7 @@ lemma gi_tailT:
   assumes st: "dec_state cs obs i out s"
   shows "gi_tail \<bullet> s \<lbrace>\<lambda>r t. r = Exn 0 \<and> src_eof_'' t = src_eof_'' s \<and> dst_'' t = dst_'' s \<and>
     dst_cap_'' t = dst_cap_'' s \<and>
-    (src_eof_'' s = 0 \<longrightarrow> unat (gz_dst_len_'' t) = length obs + length out \<and>
-      (\<forall>j < length obs + length out. heap_w8 t (dst_'' s +\<^sub>p int j) = (obs @ out) ! j) \<and> gz_dst_overflow_'' t = 0 \<and>
+    (src_eof_'' s = 0 \<longrightarrow> dst_hold (obs @ out) t \<and>
       rd_ok cs ((i + 7) div 8) t \<and> sint (bytes_out_'' t) = int (length obs + length out) \<and> crc_of (crc_'' t) out \<and>
       mem_ok t \<and> gfr s t)\<rbrace>"
 proof -
@@ -79,8 +78,6 @@ proof -
           using o m unfolding u_def by (simp_all add: out_ok_def out_raw_def out_hist_def mem_ok_def valid_buf_def)
         have e0: "src_eof_'' u = 0"
           using True by (simp add: u_def)
-        have ov: "gz_dst_overflow_'' u = 0"
-          using raw e0 by (simp add: out_raw_def)
         have ru: "src_ok cs u \<and> inb_ok cs ((i + 7) div 8) u"
           using q unfolding u_def by simp
         show ?thesis
@@ -92,9 +89,7 @@ proof -
             have e: "out_erase t = out_erase u"
               using w by simp
             note sel = out_erase_sel[OF e] and val = out_erase_valid[OF e]
-            have "gz_dst_overflow_'' t = gz_dst_overflow_'' u"
-              using arg_cong[OF e, of gz_dst_overflow_''] by (simp add: out_erase_def)
-            moreover have "rd_ok cs ((i + 7) div 8) t"
+            have "rd_ok cs ((i + 7) div 8) t"
               using rd_ok_flush[OF ru mu e] w by simp
             moreover have "mem_ok t"
               using mu unfolding mem_ok_def valid_buf_def sel val .
@@ -103,7 +98,7 @@ proof -
             moreover have "gfr s t"
               using gfr_out[OF e] by (simp add: u_def)
             ultimately show ?thesis
-              using w ov sel True e0 by (simp add: u_def)
+              using w sel True e0 by (simp add: u_def)
           qed
           done
       qed
@@ -146,13 +141,13 @@ lemma block_stepT:
   fixes t :: lifted_globals
   assumes st: "dec_state cs obs i os t" and e0: "src_eof_'' t = 0" and lz: "lz_decode toks [] = Some os"
     and us: "unat (huft_used_'' t) = 0" and pv: "pool_valid t" and ct: "ctabs_ok t"
-    and RL: "8 * length cs + 2 ^ 20 \<le> R" and bud: "length obs + length os + 258 * (R - i) \<le> unat (dst_cap_'' t)"
+    and RL: "8 * length cs + 2 ^ 20 \<le> R" and bud: "length obs + length os + 258 * (R - i) \<le> out_lim"
     and sr: "\<forall>ts' iE. inflate_blocks (bytes_bits cs) i = Some (ts', iE) \<longrightarrow>
        inflate_blocks (bytes_bits cs) i0 = Some (toks @ ts', iE)"
   shows "inflate_block' \<bullet> t \<lbrace>\<lambda>r t2. r \<noteq> Result 0 \<or> (dst_cap_'' t2 = dst_cap_'' t \<and> dst_'' t2 = dst_'' t \<and>
      pool_valid t2 \<and> ctabs_ok t2 \<and> gfr t t2 \<and>
      (\<exists>i2 os2 toks2. dec_state cs obs i2 os2 t2 \<and> i < i2 \<and> lz_decode toks2 [] = Some os2 \<and>
-        length obs + length os2 + 258 * (R - i2) \<le> unat (dst_cap_'' t) \<and>
+        length obs + length os2 + 258 * (R - i2) \<le> out_lim \<and>
         (src_eof_'' t2 = 0 \<longrightarrow>
           (inflate_e_'' t2 = 0 \<longrightarrow> (\<forall>ts' iE. inflate_blocks (bytes_bits cs) i2 = Some (ts', iE) \<longrightarrow>
              inflate_blocks (bytes_bits cs) i0 = Some (toks2 @ ts', iE))) \<and>
@@ -171,12 +166,12 @@ proof -
     next
       case True
       obtain i3 os2 tk where q: "dec_state cs obs i3 os2 t2" "i < i3" "src_eof_'' t2 = 0 \<longrightarrow> lz_decode tk os = Some os2"
-        "length obs + length os2 + 258 * (R - i3) \<le> unat (dst_cap_'' t)" "(inflate_e_'' t2 = 0) \<longleftrightarrow> pbits cs i 1 = 0"
+        "length obs + length os2 + 258 * (R - i3) \<le> out_lim" "(inflate_e_'' t2 = 0) \<longleftrightarrow> pbits cs i 1 = 0"
         "dst_cap_'' t2 = dst_cap_'' t" "pool_valid t2" "dst_'' t2 = dst_'' t" "ctabs_ok t2" "gfr t t2"
         "i3 \<le> 8 * length cs \<longrightarrow> blk_decT (pbits cs (i + 1) 2) (bytes_bits cs) (i + 3) = Some (tk, i3)"
       proof -
         from p True have "\<exists>i3 os2 ts. dec_state cs obs i3 os2 t2 \<and> i < i3 \<and> (src_eof_'' t2 = 0 \<longrightarrow> lz_decode ts os = Some os2) \<and>
-          length obs + length os2 + 258 * (R - i3) \<le> unat (dst_cap_'' t) \<and> (inflate_e_'' t2 = 0) = (pbits cs i 1 = 0) \<and>
+          length obs + length os2 + 258 * (R - i3) \<le> out_lim \<and> (inflate_e_'' t2 = 0) = (pbits cs i 1 = 0) \<and>
           dst_cap_'' t2 = dst_cap_'' t \<and> pool_valid t2 \<and> dst_'' t2 = dst_'' t \<and> ctabs_ok t2 \<and> gfr t t2 \<and>
           (i3 \<le> 8 * length cs \<longrightarrow> blk_decT (pbits cs (i + 1) 2) (bytes_bits cs) (i + 3) = Some (ts, i3))"
           by simp
@@ -251,13 +246,11 @@ theorem gzip_inflate_total:
   fixes s :: lifted_globals
   assumes init: "dec_state cs obs i0 [] (s\<lparr>outcnt_'' := 0, bk_'' := 0, bb_'' := 0, fresh_'' := 1, huft_used_'' := 0\<rparr>)"
     and e0: "src_eof_'' s = 0" and pv: "pool_valid s" and ct: "ctabs_ok s"
-    and RL: "8 * length cs + 2 ^ 20 \<le> R" and bud: "length obs + 258 * (R - i0) \<le> unat (dst_cap_'' s)"
+    and RL: "8 * length cs + 2 ^ 20 \<le> R" and bud: "length obs + 258 * (R - i0) \<le> out_lim"
   shows "gzip_inflate' \<bullet> s \<lbrace>\<lambda>r t. r \<noteq> Result 0 \<or> src_eof_'' t \<noteq> 0 \<or>
     (\<exists>ts iE out. inflate_blocks (bytes_bits cs) i0 = Some (ts, iE) \<and> lz_decode ts [] = Some out \<and>
-     length obs + length out + 258 * (R - iE) \<le> unat (dst_cap_'' s) \<and>
-     unat (gz_dst_len_'' t) = length obs + length out \<and>
-     (\<forall>j < length obs + length out. heap_w8 t (dst_'' s +\<^sub>p int j) = (obs @ out) ! j) \<and>
-     gz_dst_overflow_'' t = 0 \<and> rd_ok cs ((iE + 7) div 8) t \<and> sint (bytes_out_'' t) = int (length obs + length out) \<and>
+     length obs + length out + 258 * (R - iE) \<le> out_lim \<and>
+     dst_hold (obs @ out) t \<and> rd_ok cs ((iE + 7) div 8) t \<and> sint (bytes_out_'' t) = int (length obs + length out) \<and>
      crc_of (crc_'' t) out \<and> mem_ok t \<and> dst_'' t = dst_'' s \<and> dst_cap_'' t = dst_cap_'' s \<and> gfr s t)\<rbrace>"
 proof -
   define SR where "SR = (\<lambda>(t :: lifted_globals) i toks. src_eof_'' t = 0 \<longrightarrow>
@@ -266,7 +259,7 @@ proof -
      (inflate_e_'' t \<noteq> 0 \<longrightarrow> inflate_blocks (bytes_bits cs) i0 = Some (toks, i)))"
   define GI where "GI = (\<lambda>t :: lifted_globals. dst_cap_'' t = dst_cap_'' s \<and> dst_'' t = dst_'' s \<and> pool_valid t \<and> ctabs_ok t \<and>
      gfr s t \<and> (\<exists>i os toks. dec_state cs obs i os t \<and> lz_decode toks [] = Some os \<and>
-        length obs + length os + 258 * (R - i) \<le> unat (dst_cap_'' s) \<and> SR t i toks))"
+        length obs + length os + 258 * (R - i) \<le> out_lim \<and> SR t i toks))"
   define \<mu> where "\<mu> = (\<lambda>t :: lifted_globals. if inflate_e_'' t = 0 \<and> src_eof_'' t = 0 then Suc (8 * length cs - jpos t (bk_'' t)) else 0)"
   define LI where "LI = (\<lambda>(r :: (int option, unit) exception_or_result) (t :: lifted_globals).
     (\<forall>e. r = Exn e \<longrightarrow> e \<noteq> 0) \<and> (\<forall>v. r = Result v \<longrightarrow> GI t))"
@@ -274,7 +267,7 @@ proof -
     if t: "inflate_e_'' t = 0" "src_eof_'' t = 0" "dec_state cs obs i os t"
       and q: "dst_cap_'' t2 = dst_cap_'' s" "dst_'' t2 = dst_'' s" "pool_valid t2" "ctabs_ok t2" "gfr s t2"
         "dec_state cs obs i2 os2 t2" "i < i2" "lz_decode toks2 [] = Some os2"
-        "length obs + length os2 + 258 * (R - i2) \<le> unat (dst_cap_'' s)" "SR t2 i2 toks2"
+        "length obs + length os2 + 258 * (R - i2) \<le> out_lim" "SR t2 i2 toks2"
     for t t2 i os i2 os2 toks2
   proof
     show "GI t2"
@@ -329,11 +322,11 @@ proof -
           case True
           obtain i2 os2 toks2 where q: "dst_cap_'' t1 = dst_cap_'' s" "dst_'' t1 = dst_'' s" "pool_valid t1" "ctabs_ok t1"
             "gfr s t1" "dec_state cs obs i2 os2 t1" "lz_decode toks2 [] = Some os2"
-            "length obs + length os2 + 258 * (R - i2) \<le> unat (dst_cap_'' s)" "SR t1 i2 toks2"
+            "length obs + length os2 + 258 * (R - i2) \<le> out_lim" "SR t1 i2 toks2"
           proof -
             from p rv True have "dst_cap_'' t1 = dst_cap_'' s \<and> dst_'' t1 = dst_'' s \<and> pool_valid t1 \<and> ctabs_ok t1 \<and>
                 gfr s t1 \<and> (\<exists>i2 os2 toks2. dec_state cs obs i2 os2 t1 \<and> i0 < i2 \<and> lz_decode toks2 [] = Some os2 \<and>
-                   length obs + length os2 + 258 * (R - i2) \<le> unat (dst_cap_'' s) \<and> SR t1 i2 toks2)"
+                   length obs + length os2 + 258 * (R - i2) \<le> out_lim \<and> SR t1 i2 toks2)"
               unfolding SR_def by simp
             then show ?thesis
               by (elim exE conjE) (rule that)
@@ -351,7 +344,7 @@ proof -
               have g: "GI t" and nc: "\<not> (inflate_e_'' t = 0 \<and> src_eof_'' t = 0)"
                 using x unfolding LI_def by simp_all
               obtain i os toks where gi: "dec_state cs obs i os t" "lz_decode toks [] = Some os"
-                "length obs + length os + 258 * (R - i) \<le> unat (dst_cap_'' s)" "SR t i toks"
+                "length obs + length os + 258 * (R - i) \<le> out_lim" "SR t i toks"
                 and gd: "dst_'' t = dst_'' s" "dst_cap_'' t = dst_cap_'' s" and gs: "gfr s t"
                 using g unfolding GI_def by blast
               show ?thesis
@@ -380,7 +373,7 @@ proof -
               have c: "inflate_e_'' t = 0" "src_eof_'' t = 0" and g: "GI t"
                 using x unfolding LI_def by simp_all
               obtain i os toks where gi: "dec_state cs obs i os t" "lz_decode toks [] = Some os"
-                "length obs + length os + 258 * (R - i) \<le> unat (dst_cap_'' s)" "SR t i toks"
+                "length obs + length os + 258 * (R - i) \<le> out_lim" "SR t i toks"
                 and gf: "dst_cap_'' t = dst_cap_'' s" "dst_'' t = dst_'' s" "pool_valid t" "ctabs_ok t" "gfr s t"
                 using g unfolding GI_def by blast
               define t0 where "t0 = huft_used_''_update (\<lambda>old. 0) t"
@@ -394,7 +387,7 @@ proof -
                 using gf(3) by (simp add: t0_def pool_valid_upd)
               have ct0: "ctabs_ok t0"
                 using gf(4) by (simp add: t0_def ctabs_ok_def tab16_def)
-              have bud0: "length obs + length os + 258 * (R - i) \<le> unat (dst_cap_'' t0)"
+              have bud0: "length obs + length os + 258 * (R - i) \<le> out_lim"
                 using gi(3) gf(1) by (simp add: t0_def)
               have sr: "\<forall>ts' iE. inflate_blocks (bytes_bits cs) i = Some (ts', iE) \<longrightarrow>
                   inflate_blocks (bytes_bits cs) i0 = Some (toks @ ts', iE)"
@@ -420,11 +413,11 @@ proof -
                       case True
                       obtain i2 os2 toks2 where q2: "dst_cap_'' t2 = dst_cap_'' s" "dst_'' t2 = dst_'' s" "pool_valid t2"
                         "ctabs_ok t2" "gfr s t2" "dec_state cs obs i2 os2 t2" "i < i2" "lz_decode toks2 [] = Some os2"
-                        "length obs + length os2 + 258 * (R - i2) \<le> unat (dst_cap_'' s)" "SR t2 i2 toks2"
+                        "length obs + length os2 + 258 * (R - i2) \<le> out_lim" "SR t2 i2 toks2"
                       proof -
                         from y rv2 True gf(1,2) gfr_trans[OF gf(5)] have "dst_cap_'' t2 = dst_cap_'' s \<and> dst_'' t2 = dst_'' s \<and> pool_valid t2 \<and>
                             ctabs_ok t2 \<and> gfr s t2 \<and> (\<exists>i2 os2 toks2. dec_state cs obs i2 os2 t2 \<and> i < i2 \<and> lz_decode toks2 [] = Some os2 \<and>
-                            length obs + length os2 + 258 * (R - i2) \<le> unat (dst_cap_'' s) \<and> SR t2 i2 toks2)"
+                            length obs + length os2 + 258 * (R - i2) \<le> out_lim \<and> SR t2 i2 toks2)"
                           unfolding SR_def t0_def by simp
                         then show ?thesis
                           by (elim exE conjE) (rule that)

@@ -211,7 +211,7 @@ lemma dec_statel_hbe:
   shows "dec_statel cs obs i os b k w t = dec_statel cs obs i os b k w y"
 proof -
   have e: "dec_statel cs obs i os b k w (hbe x) = dec_statel cs obs i os b k w x" for x
-    by (simp add: hbe_def dec_statel_def dec_okl_def dec_oklr_def la_def out_ok_def out_raw_def out_hist_def mem_ok_def
+    by (simp add: hbe_def dec_statel_def dec_okl_def dec_oklr_def la_def out_ok_def out_raw_def out_hist_def mem_ok_def dst_hold_def Let_def
         valid_buf_def src_ok_def bytes_at_def inb_ok_def inb_hist_def eof_ok_def)
   show ?thesis
     using e[of t] e[of y] assms by simp
@@ -801,7 +801,7 @@ lemma codes_fin:
   fixes t :: lifted_globals
   assumes tabs: "ic_tabs lt dt Ll Ld tlb tdb (pool_of t)" and st: "dec_state cs obs j os t"
     and sp: "inflate_codes lt dt (bytes_bits cs) j = Some (ts, i')" and lz: "lz_decode ts os = Some os'"
-    and room: "length obs + length os' \<le> unat (dst_cap_'' t)" and pv: "pool_valid t" and Ll: "Ll \<le> 16" and Ld: "Ld \<le> 16"
+    and room: "length obs + length os' \<le> out_lim" and pv: "pool_valid t" and Ll: "Ll \<le> 16" and Ld: "Ld \<le> 16"
     and eb: "i' + 24 \<le> 8 * length cs"
   shows "(do { ret \<leftarrow> liftE (inflate_codes' tlb tdb (int Ll) (int Ld)); throw (if ret \<noteq> 0 then 1 else 0) }
       :: (int, int, lifted_globals) exn_monad) \<bullet> t
@@ -879,7 +879,7 @@ lemma dyn_dist_correct:
     and tl: "tab_ok lt Gl Ll Vl (pool_of y) (unat tlb) (unat (huft_used_'' y))"
     and vl: "\<forall>v < length lt. lt ! v \<noteq> 0 \<longrightarrow> v < 286 \<longrightarrow> Vl (idx lt v) = lit_v v" and Ll: "Ll \<le> 16"
     and st: "dec_state cs obs j os y" and sp: "inflate_codes lt dt (bytes_bits cs) j = Some (ts, i')"
-    and lz: "lz_decode ts os = Some os'" and room: "length obs + length os' \<le> unat (dst_cap_'' y)"
+    and lz: "lz_decode ts os = Some os'" and room: "length obs + length os' \<le> out_lim"
     and us: "unat (huft_used_'' y) \<le> 15190" and pv: "pool_valid y" and ct: "ctabs_ok y"
     and eb: "i' + 24 \<le> 8 * length cs"
   shows "dyn_dist tlb (int Ll) nl nd \<bullet> y \<lbrace>\<lambda>r t.
@@ -944,7 +944,7 @@ proof -
           (\<forall>v < length dt. dt ! v \<noteq> 0 \<longrightarrow> v < 30 \<longrightarrow> Vd (idx dt v) = dist_v v)) \<or> (\<forall>x \<in> set dt. x = 0)"
         by (rule dtab)
     qed
-    have roomt: "length obs + length os' \<le> unat (dst_cap_'' t)"
+    have roomt: "length obs + length os' \<le> out_lim"
       using room ctt by simp
     have sd: "sint (huft_m_'' t) = int Ld"
       unfolding hm(1) by (rule sint_of_nat_small) (use hm(2) in simp)
@@ -1032,7 +1032,7 @@ lemma dyn_tail_correct:
     and nl: "257 \<le> unat nl" "unat nl \<le> 286" and nd: "1 \<le> unat nd" "unat nd \<le> 30"
     and hl: "huft_ok lt" and hd: "huft_ok dt"
     and st: "dec_state cs obs j os y" and sp: "inflate_codes lt dt (bytes_bits cs) j = Some (ts, i')"
-    and lz: "lz_decode ts os = Some os'" and room: "length obs + length os' \<le> unat (dst_cap_'' y)"
+    and lz: "lz_decode ts os = Some os'" and room: "length obs + length os' \<le> out_lim"
     and us: "unat (huft_used_'' y) = u" "u \<le> 5317" and pv: "pool_valid y" and ct: "ctabs_ok y"
     and eb: "i' + 24 \<le> 8 * length cs"
   shows "dyn_tail nl nd \<bullet> y \<lbrace>\<lambda>r t.
@@ -1100,7 +1100,7 @@ proof -
         using ble_hbe[OF q1(2)] by (simp add: y1_def)
       have cto: "ctabs_ok t"
         using ctabs_ok_hbe[OF q1(2)] ct1 by simp
-      have roomt: "length obs + length os' \<le> unat (dst_cap_'' t)"
+      have roomt: "length obs + length os' \<le> out_lim"
         using room ctt by simp
       have nd': "1 \<le> unat nd" "unat nd \<le> 30" "unat nl + unat nd \<le> 316"
         using nl nd by simp_all
@@ -1135,7 +1135,7 @@ qed
 theorem inflate_dynamic'_correct:
   fixes s :: lifted_globals
   assumes st: "dec_state cs obs i os s" and sp: "inflate_dynamic (bytes_bits cs) i = Some (ts, i')"
-    and lz: "lz_decode ts os = Some os'" and room: "length obs + length os' \<le> unat (dst_cap_'' s)"
+    and lz: "lz_decode ts os = Some os'" and room: "length obs + length os' \<le> out_lim"
     and us: "unat (huft_used_'' s) = used" "used \<le> 4000" and pv: "pool_valid s" and ct: "ctabs_ok s"
     and eb: "i' + 24 \<le> 8 * length cs"
   shows "inflate_dynamic' \<bullet> s \<lbrace>\<lambda>r t.
@@ -1398,7 +1398,7 @@ proof (cases rule: inflate_dynamic_SomeE)
                                 using ble_hbe[OF q1(2)] ble_lerase[OF l5] by (simp add: y1_def)
                               have b8: "ble t8 = ble s"
                                 using ble_lerase[OF l7] b6 by (simp add: t8_def ble_def hbe_def doe_def dec_erase_def out_erase_def)
-                              have room8: "length obs + length os' \<le> unat (dst_cap_'' t8)"
+                              have room8: "length obs + length os' \<le> out_lim"
                                 using room ct8 by simp
                               have us8: "unat (huft_used_'' t8) = unat (huft_used_'' t6)" "unat (huft_used_'' t6) \<le> 5317"
                                 using loerase_sel(3)[OF l7] q1(7) us(2) tb_values(3) by (simp_all add: t8_def)

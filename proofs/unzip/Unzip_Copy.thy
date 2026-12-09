@@ -12,7 +12,7 @@ definition putw :: "8 word \<Rightarrow> lifted_globals \<Rightarrow> lifted_glo
 
 lemma put_raw:
   assumes raw: "out_raw obs os s" and mem: "mem_ok s" and W: "unat (outcnt_'' s) < 32768"
-    and room: "length obs + length os < unat (dst_cap_'' s)"
+    and room: "length obs + length os < out_lim"
   shows "out_raw obs (os @ [c]) (putw c s)" "unat (outcnt_'' (putw c s)) = unat (outcnt_'' s) + 1"
     "mem_ok (putw c s)" "out_frame s (putw c s)" "fresh_'' (putw c s) = fresh_'' s"
     "IS_VALID(8 word) s (window_'' s +\<^sub>p uint (outcnt_'' s))"
@@ -21,9 +21,7 @@ proof -
   let ?s1 = "putw c s"
   have Wl: "?W \<le> length os" and h: "out_hist os s"
     using raw by (simp_all add: out_raw_def Let_def)
-  have ovf: "gz_dst_overflow_'' s = 0"
-    and dl: "unat (gz_dst_len_'' s) = length obs + (length os - ?W)"
-    and dv: "\<forall>j<length obs + (length os - ?W). heap_w8 s (dst_'' s +\<^sub>p int j) = (obs @ os) ! j"
+  have dh: "dst_hold (obs @ take (length os - ?W) os) s"
     and bo: "sint (bytes_out_'' s) = int (length obs + (length os - ?W))" and cr: "crc_of (crc_'' s) (take (length os - ?W) os)"
     if E: "src_eof_'' s = 0"
     using raw E by (simp_all add: out_raw_def Let_def)
@@ -53,17 +51,10 @@ proof -
     ultimately show False
       by blast
   qed
-  have dv1: "\<forall>j<length obs + (length os - ?W). heap_w8 ?s1 (dst_'' s +\<^sub>p int j) = (obs @ os) ! j"
-    if E: "src_eof_'' s = 0"
-  proof (intro allI impI)
-    fix j assume j: "j < length obs + (length os - ?W)"
-    then have "j < unat (dst_cap_'' s)"
-      using room by simp
-    then have "dst_'' s +\<^sub>p int j \<noteq> window_'' s +\<^sub>p uint (outcnt_'' s)"
-      using wd by blast
-    then show "heap_w8 ?s1 (dst_'' s +\<^sub>p int j) = (obs @ os) ! j"
-      using dv[OF E] j by (simp add: putw_def)
-  qed
+  have dh1: "dst_hold X ?s1" if "dst_hold X s" for X
+    using that wd unfolding dst_hold_def by (simp add: putw_def)
+  have tk: "take (length (os @ [c]) - (?W + 1)) (os @ [c]) = take (length os - ?W) os"
+    using Wl by simp
   have sel1: "gz_dst_overflow_'' ?s1 = gz_dst_overflow_'' s" "dst_'' ?s1 = dst_'' s"
     "dst_cap_'' ?s1 = dst_cap_'' s" "gz_dst_len_'' ?s1 = gz_dst_len_'' s" "window_'' ?s1 = window_'' s"
     "fresh_'' ?s1 = fresh_'' s" "src_eof_'' ?s1 = src_eof_'' s"
@@ -72,22 +63,14 @@ proof -
     by simp
   show "out_raw obs (os @ [c]) ?s1"
     unfolding out_raw_def Let_def
-    apply (simp add: w1 h1 sel1)
+    apply (simp only: w1 h1 sel1 tk)
     apply (intro conjI allI impI)
     subgoal using W by simp
     subgoal using Wl by simp
     subgoal using room by simp
-    subgoal using ovf by simp
-    subgoal using dl by simp
-    subgoal for j
-    proof -
-      assume E: "src_eof_'' s = 0" and j: "j < length obs + (length os - unat (outcnt_'' s))"
-      then have jl: "j < length (obs @ os)" by simp
-      have "(obs @ os @ [c]) ! j = (obs @ os) ! j"
-        using nth_append[of "obs @ os" "[c]" j] jl by simp
-      then show ?thesis using dv1[OF E] j by simp
-    qed
-    subgoal using bo by (simp add: putw_def)
+    subgoal by (rule TrueI)
+    subgoal using dh1[OF dh] by simp
+    subgoal using bo Wl by (simp add: putw_def)
     subgoal using cr by (simp add: putw_def)
     done
   have er1: "out_erase ?s1 = out_erase s"
@@ -142,11 +125,9 @@ proof -
     using raw by (simp add: s2_def out_raw_def out_hist_def Let_def)
   have mem2: "mem_ok s2"
     using mem by (simp add: s2_def mem_ok_def valid_buf_def)
-  have h: "out_hist os s" and cap: "length obs + length os \<le> unat (dst_cap_'' s)"
+  have h: "out_hist os s" and cap: "length obs + length os \<le> out_lim"
     and Wl: "unat (outcnt_'' s) \<le> length os"
     using raw by (simp_all add: out_raw_def Let_def)
-  have ovf: "src_eof_'' s = 0 \<Longrightarrow> gz_dst_overflow_'' s = 0"
-    using raw by (simp add: out_raw_def Let_def)
   show ?thesis
     apply (fold s2_def)
     apply (rule runs_to_weaken[OF flush_window'_correct[OF raw2 mem2]])
@@ -158,8 +139,7 @@ proof -
         and ht: "\<forall>p. \<not> in_buf (dst_'' s2) (unat (dst_cap_'' s2)) p \<longrightarrow> heap_w8 t p = heap_w8 s2 p"
         and et: "src_eof_'' t = src_eof_'' s2"
         using p by simp_all
-      have dlt: "unat (gz_dst_len_'' t) = length obs + length os"
-        and dvt: "\<forall>j<length obs + length os. heap_w8 t (dst_'' s2 +\<^sub>p int j) = (obs @ os) ! j"
+      have dht: "dst_hold (obs @ os) t"
         and bot: "sint (bytes_out_'' t) = int (length obs + length os)" and crt: "crc_of (crc_'' t) os"
         if E: "src_eof_'' t = 0"
         using p E et by (simp_all add: s2_def)
@@ -195,7 +175,7 @@ proof -
       qed
       have ok: "out_ok obs os t"
         unfolding out_ok_def out_raw_def Let_def
-        using t0 sel sel2 ovf cap hist dlt dvt ft full Wl bot crt et by (simp add: s2_def)
+        using t0 sel sel2 cap hist dht ft full Wl bot crt et by (simp add: s2_def)
       have fr: "out_frame s t"
         unfolding out_frame_def
       proof (intro conjI allI impI)
@@ -279,7 +259,7 @@ definition cstep :: "32 word \<times> 32 word \<times> 32 word \<Rightarrow> (32
    })"
 
 lemma cstep_correct:
-  assumes cp: "cp_ok obs os dist d (t\<lparr>outcnt_'' := w\<rparr>)" and room: "length obs + length os < unat (dst_cap_'' t)"
+  assumes cp: "cp_ok obs os dist d (t\<lparr>outcnt_'' := w\<rparr>)" and room: "length obs + length os < out_lim"
   shows "cstep (d, e, w) \<bullet> t \<lbrace>\<lambda>r t'. r = Result (d + 1, e - 1, w + 1) \<and>
     t'\<lparr>outcnt_'' := w + 1\<rparr> = putw (os ! (length os - dist)) (t\<lparr>outcnt_'' := w\<rparr>) \<and> fresh_'' t' = fresh_'' t\<rbrace>"
 proof -
@@ -292,7 +272,7 @@ proof -
     using raw by (simp add: out_raw_def)
   have vw: "valid_buf t (window_'' t) 32768"
     using mem by (simp add: mem_ok_def V_def)
-  have rmV: "length obs + length os < unat (dst_cap_'' V)"
+  have rmV: "length obs + length os < out_lim"
     using room by (simp add: V_def)
   have v1: "IS_VALID(8 word) t (window_'' t +\<^sub>p uint w)"
     using put_raw(6)[OF raw mem W rmV] by (simp add: V_def)
@@ -315,7 +295,7 @@ lemma cloopl:
   assumes raw: "out_raw obs os (s\<lparr>outcnt_'' := w0\<rparr>)" and mem: "mem_ok s"
     and dist: "1 \<le> dist" "dist \<le> 32768" "dist \<le> length os"
     and dw: "0 < ke \<Longrightarrow> unat dw = (unat w0 + 32768 - dist) mod 32768"
-    and ke: "unat k0 = ke" and room: "length obs + length os + ke \<le> unat (dst_cap_'' s)"
+    and ke: "unat k0 = ke" and room: "length obs + length os + ke \<le> out_lim"
     and wb: "unat w0 + ke \<le> 32768" "unat dw + ke \<le> 32768"
   shows "whileLoop (\<lambda>(d, e, w) s. e \<noteq> 0) cstep (dw, k0, w0) \<bullet> s
     \<lbrace>\<lambda>r t. (\<exists>d w. r = Result (d, 0, w) \<and> unat d = unat dw + ke \<and> unat w = unat w0 + ke \<and>
@@ -377,9 +357,9 @@ proof -
       qed
       have cp: "cp_ok obs ?cur dist d V"
         unfolding cp_ok_def V_def using k Wt dt dist dmod by simp
-      have rm: "length obs + length ?cur < unat (dst_cap_'' t)"
+      have rm: "length obs + length ?cur < out_lim"
         using room k ue cap by simp
-      have rmV: "length obs + length ?cur < unat (dst_cap_'' V)"
+      have rmV: "length obs + length ?cur < out_lim"
         using rm by (simp add: V_def)
       have WV: "unat (outcnt_'' V) < 32768"
         using Wt by (simp add: V_def)
@@ -444,7 +424,7 @@ lemma chunk_correct:
   assumes ok: "out_ok obs os (s\<lparr>outcnt_'' := w\<rparr>)" and mem: "mem_ok s"
     and dist: "1 \<le> dist" "dist \<le> 32768" "dist \<le> length os"
     and dm: "unat d mod 32768 = (unat w + 32768 - dist) mod 32768"
-    and n0: "0 < unat n" and room: "length obs + length os + unat n \<le> unat (dst_cap_'' s)"
+    and n0: "0 < unat n" and room: "length obs + length os + unat n \<le> out_lim"
   shows "CHUNK (d, n, w) \<bullet> s \<lbrace>\<lambda>r t. \<exists>d' e w'. r = Result (d', n - e, w') \<and> 1 \<le> unat e \<and> unat e \<le> unat n \<and>
     out_ok obs (lz_copy (unat e) dist os) (t\<lparr>outcnt_'' := w'\<rparr>) \<and> mem_ok t \<and> out_frame s t \<and>
     unat d' mod 32768 = (unat w' + 32768 - dist) mod 32768\<rbrace>"
@@ -478,11 +458,11 @@ proof -
     using ue n0 W D0 by auto
   have c1: "cp_ok obs os dist d0 V"
     unfolding cp_ok_def using raw mem W D0 dist ud0 by (simp add: V_def)
-  have rm1: "length obs + length os < unat (dst_cap_'' s)"
+  have rm1: "length obs + length os < out_lim"
     using room e1b by simp
   let ?c = "os ! (length os - dist)"
   let ?os1 = "lz_copy 1 dist os"
-  have rmV: "length obs + length os < unat (dst_cap_'' V)"
+  have rmV: "length obs + length os < out_lim"
     using rm1 by (simp add: V_def)
   have WV: "unat (outcnt_'' V) < 32768"
     using W by (simp add: V_def)
@@ -646,7 +626,7 @@ lemma COPY_correct:
   assumes ok: "out_ok obs os (s\<lparr>outcnt_'' := w\<rparr>)" and mem: "mem_ok s"
     and dist: "1 \<le> dist" "dist \<le> 32768" "dist \<le> length os"
     and dm: "unat d mod 32768 = (unat w + 32768 - dist) mod 32768"
-    and n0: "0 < unat n" and room: "length obs + length os + unat n \<le> unat (dst_cap_'' s)"
+    and n0: "0 < unat n" and room: "length obs + length os + unat n \<le> out_lim"
   shows "COPY d n w \<bullet> s \<lbrace>\<lambda>r t. \<exists>w'. r = Result w' \<and> out_ok obs (lz_copy (unat n) dist os) (t\<lparr>outcnt_'' := w'\<rparr>) \<and>
     mem_ok t \<and> out_frame s t\<rbrace>"
 proof -
@@ -667,7 +647,7 @@ proof -
       using nz by (simp add: unat_gt_0)
     have dist': "dist \<le> length (lz_copy k dist os)"
       using dist by simp
-    have room': "length obs + length (lz_copy k dist os) + unat n' \<le> unat (dst_cap_'' t)"
+    have room': "length obs + length (lz_copy k dist os) + unat n' \<le> out_lim"
       using room k(1) cap by simp
     show ?thesis
       apply (rule runs_to_weaken[OF chunk_correct[OF k(2,3) dist(1,2) dist' k(5) n0' room']])

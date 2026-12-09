@@ -1120,9 +1120,9 @@ lemma dyn_tailT:
     and l15: "\<forall>x \<in> set lt. x \<le> 15" "\<forall>x \<in> set dt. x \<le> 15"
     and st: "dec_state cs obs j os y"
     and us: "unat (huft_used_'' y) = u" "u \<le> 5317" and pv: "pool_valid y" and ct: "ctabs_ok y"
-    and RL: "8 * length cs < R" and bud: "length obs + length os + 258 * (R - j) \<le> unat (dst_cap_'' y)"
+    and RL: "8 * length cs < R" and bud: "length obs + length os + 258 * (R - j) \<le> out_lim"
   shows "dyn_tail nl nd \<bullet> y \<lbrace>\<lambda>r t. (\<exists>e. r = Exn e \<and> e \<noteq> 0) \<or> (r = Exn 0 \<and> (\<exists>i' os' toks. dec_state cs obs i' os' t \<and> j < i' \<and>
-      lz_decode toks os = Some os' \<and> length obs + length os' + 258 * (R - i') \<le> unat (dst_cap_'' y) \<and> huft_ok lt \<and> huft_ok dt \<and>
+      lz_decode toks os = Some os' \<and> length obs + length os' + 258 * (R - i') \<le> out_lim \<and> huft_ok lt \<and> huft_ok dt \<and>
       (i' \<le> 8 * length cs \<longrightarrow> inflate_codes lt dt (bytes_bits cs) j = Some (toks, i')) \<and>
       dst_cap_'' t = dst_cap_'' y \<and> pool_valid t \<and> ble t = ble y))\<rbrace>"
 proof -
@@ -1330,7 +1330,7 @@ proof -
             using hbe_dst_cap[OF q3(2)] dc1 by (simp add: y2_def)
           have bl2: "ble t2 = ble y"
             using ble_hbe[OF q3(2)] bl1 by (simp add: y2_def)
-          have bud2: "length obs + length os + 258 * (R - j) \<le> unat (dst_cap_'' t2)"
+          have bud2: "length obs + length os + 258 * (R - j) \<le> out_lim"
             using bud dc2 by simp
           note IC = inflate_codes_total[OF tabs st2 L(3) LD(3) RL bud2]
           show ?thesis
@@ -1346,7 +1346,7 @@ proof -
             next
               case True
               obtain i' os' toks where w1: "dec_state cs obs i' os' t3" "j < i'" "lz_decode toks os = Some os'"
-                "length obs + length os' + 258 * (R - i') \<le> unat (dst_cap_'' t2)"
+                "length obs + length os' + 258 * (R - i') \<le> out_lim"
                 "i' \<le> 8 * length cs \<longrightarrow> inflate_codes lt dt (bytes_bits cs) j = Some (toks, i')"
                 "pool_of t3 = pool_of t2" "dst_cap_'' t3 = dst_cap_'' t2" "doe t3 = doe t2"
                 using w True by blast
@@ -1424,10 +1424,10 @@ theorem inflate_dynamic_total:
   fixes s :: lifted_globals
   assumes st: "dec_state cs obs i os s"
     and us: "unat (huft_used_'' s) = used" "used \<le> 4000" and pv: "pool_valid s" and ct: "ctabs_ok s"
-    and RL: "8 * length cs < R" and bud: "length obs + length os + 258 * (R - i) \<le> unat (dst_cap_'' s)"
+    and RL: "8 * length cs < R" and bud: "length obs + length os + 258 * (R - i) \<le> out_lim"
   shows "inflate_dynamic' \<bullet> s \<lbrace>\<lambda>r t. r \<noteq> Result 0 \<or>
     (\<exists>i' os' toks. dec_state cs obs i' os' t \<and> i < i' \<and> (src_eof_'' t = 0 \<longrightarrow> lz_decode toks os = Some os') \<and>
-       length obs + length os' + 258 * (R - i') \<le> unat (dst_cap_'' s) \<and>
+       length obs + length os' + 258 * (R - i') \<le> out_lim \<and>
        (i' \<le> 8 * length cs \<longrightarrow> inflate_dynamic (bytes_bits cs) i = Some (toks, i')) \<and>
        dst_cap_'' t = dst_cap_'' s \<and> pool_valid t \<and> ble t = ble s)\<rbrace>"
 proof -
@@ -1756,7 +1756,7 @@ proof -
                                         using ctabs_ok_lerase[OF ok(8)] ct6 by (simp add: t8_def ctabs_ok_def tab16_def)
                                       have ii5: "i < i5"
                                         using ok(4) unfolding i4_def by simp
-                                      have bud8: "length obs + length osr + 258 * (R - i5) \<le> unat (dst_cap_'' t8)"
+                                      have bud8: "length obs + length osr + 258 * (R - i5) \<le> out_lim"
                                       proof -
                                         have "258 * (R - i5) \<le> 258 * (R - i)"
                                           using ii5 by simp
@@ -1777,7 +1777,7 @@ proof -
                                         proof -
                                           from w consider (e) e where "r8 = Exn e" "e \<noteq> 0" | (ok2) i' os' toks where "r8 = Exn 0"
                                             "dec_state cs obs i' os' t9" "i5 < i'" "lz_decode toks osr = Some os'"
-                                            "length obs + length os' + 258 * (R - i') \<le> unat (dst_cap_'' t8)"
+                                            "length obs + length os' + 258 * (R - i') \<le> out_lim"
                                             "huft_ok (take (unat (0x101 + of_nat hl :: 32 word)) lens)"
                                             "huft_ok (drop (unat (0x101 + of_nat hl :: 32 word)) lens)"
                                             "i' \<le> 8 * length cs \<longrightarrow> inflate_codes (take (unat (0x101 + of_nat hl :: 32 word)) lens)

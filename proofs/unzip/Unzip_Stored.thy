@@ -182,17 +182,8 @@ proof -
     using ht din that by blast
   have hist: "out_hist os t"
     using ok hw unfolding out_ok_def out_raw_def out_hist_def by (simp add: sel)
-  have dl: "\<forall>j<length obs + (length os - unat (outcnt_'' s)). heap_w8 t (dst_'' s +\<^sub>p int j) = (obs @ os) ! j"
-    if E: "src_eof_'' s = 0"
-  proof (intro allI impI)
-    fix j assume j: "j < length obs + (length os - unat (outcnt_'' s))"
-    have "length obs + length os \<le> unat (dst_cap_'' s)"
-      using ok by (simp add: out_ok_def out_raw_def)
-    then have "j < unat (dst_cap_'' s)"
-      using j by simp
-    then show "heap_w8 t (dst_'' s +\<^sub>p int j) = (obs @ os) ! j"
-      using hd ok j E by (simp add: out_ok_def out_raw_def Let_def)
-  qed
+  have dl: "dst_hold X t = dst_hold X s" for X
+    by (rule dst_hold_cong) (use sel hd in simp_all)
   show ?thesis
     using ok hist dl mo unfolding out_ok_def out_raw_def Let_def by (auto simp: sel)
 qed
@@ -423,7 +414,7 @@ lemma dec_statel_r: "dec_statel cs obs i os b k w s \<longleftrightarrow> dec_st
 
 lemma out_ok_bbk [simp]:
   "out_ok obs os (bb_''_update fb x) = out_ok obs os x" "out_ok obs os (bk_''_update f x) = out_ok obs os x"
-  by (simp_all add: out_ok_def out_raw_def out_hist_def)
+  by (simp_all add: out_ok_def out_raw_def out_hist_def Let_def)
 
 lemma mem_ok_upd [simp]:
   "mem_ok (bb_''_update fb x) = mem_ok x" "mem_ok (bk_''_update f x) = mem_ok x"
@@ -604,7 +595,7 @@ proof -
 qed
 
 lemma put_slide_full:
-  assumes "dec_statel cs obs i os b k w s" "length obs + length os < unat (dst_cap_'' s)"
+  assumes "dec_statel cs obs i os b k w s" "length obs + length os < out_lim"
   shows "put_slide C w \<bullet> s \<lbrace>\<lambda>r t. \<exists>w'. r = Result w' \<and> dec_statel cs obs i (os @ [C s]) b k w' t \<and>
            dst_cap_'' t = dst_cap_'' s \<and> doe t = doe s\<rbrace>"
 proof -
@@ -667,7 +658,7 @@ subsection \<open>\<open>inflate_stored\<close>\<close>
 theorem inflate_stored'_correct:
   assumes st: "dec_state cs obs i os s"
     and sp: "inflate_stored (bytes_bits cs) i = Some (map Lit xs, i')"
-    and room: "length obs + length os + length xs \<le> unat (dst_cap_'' s)"
+    and room: "length obs + length os + length xs \<le> out_lim"
   shows "inflate_stored' \<bullet> s \<lbrace>\<lambda>r t. r = Result 0 \<and> dec_state cs obs i' (os @ xs) t \<and> doe t = doe s\<rbrace>"
 proof -
   let ?p = "(i + 7) div 8 * 8" and ?bs = "bytes_bits cs"
@@ -791,7 +782,7 @@ proof -
                 using pb by simp
               have jn: "j < n"
                 using j m0' by (simp add: unat_eq_zero[symmetric])
-              have roomj: "length obs + length (os @ take j xs) < unat (dst_cap_'' t)"
+              have roomj: "length obs + length (os @ take j xs) < out_lim"
                 using room jn nx cj by simp
               have um: "unat (m - 1) = n - Suc j"
               proof -
@@ -819,7 +810,7 @@ proof -
                     then show ?thesis
                       using xs jn by simp
                   qed
-                  have room3: "length obs + length (os @ take j xs) < unat (dst_cap_'' t3)"
+                  have room3: "length obs + length (os @ take j xs) < out_lim"
                     using roomj c3 cj by simp
                   show ?thesis
                     apply runs_to_vcg

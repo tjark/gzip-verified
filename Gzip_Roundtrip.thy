@@ -20,17 +20,18 @@ definition unzip_pre :: "lifted_globals \<Rightarrow> 8 word ptr \<Rightarrow> b
      (\<forall>j < unat cap. \<not> in_buf ib 32768 (outp +\<^sub>p int j) \<and> \<not> in_buf q (length cs) (outp +\<^sub>p int j)) \<and>
      (\<forall>j < 13. IS_VALID(8 word) s (hb +\<^sub>p int j) \<and> \<not> in_buf ib 32768 (hb +\<^sub>p int j) \<and>
         \<not> in_buf q (length cs) (hb +\<^sub>p int j) \<and> \<not> in_buf outp (unat cap) (hb +\<^sub>p int j)) \<and>
-     (\<forall>x < 0x40000. IS_VALID(huft_C) s (hp +\<^sub>p int x)) \<and> unat cap \<le> 2 ^ 62 \<and> ctabs_ok s)"
+     (\<forall>x < 0x40000. IS_VALID(huft_C) s (hp +\<^sub>p int x)) \<and> ctabs_ok s)"
 
 lemma unzip_inverse:
   fixes s :: lifted_globals
   assumes pre: "unzip_pre s q cs n outp cap work" and sp: "gunzip cs = Some (inp, length cs)"
-    and room: "length inp \<le> unat cap"
+    and sz: "length inp \<le> 2 ^ 62"
   shows "unzip' q n outp cap work \<bullet> s \<lbrace>\<lambda>r t.
-    (r = Result 0 \<and> unat (gz_dst_len_'' t) = length inp \<and>
-     (\<forall>j < length inp. heap_w8 t (outp +\<^sub>p int j) = inp ! j) \<and> gz_dst_overflow_'' t = 0)\<rbrace>"
+    (r = Result 0 \<and> unat (gz_dst_len_'' t) = min (length inp) (unat cap) \<and>
+     (gz_dst_overflow_'' t \<noteq> 0 \<longleftrightarrow> unat cap < length inp) \<and>
+     (\<forall>j < min (length inp) (unat cap). heap_w8 t (outp +\<^sub>p int j) = inp ! j))\<rbrace>"
   using pre unfolding unzip_pre_def Let_def
-  by (intro unzip'_correct[OF _ _ _ _ _ _ _ _ _ _ _ gunzip_all_single[OF sp] room]) auto
+  by (intro unzip'_correct[OF _ _ _ _ _ _ _ _ _ _ _ gunzip_all_single[OF sp] sz]) auto
 
 text \<open>The member that \<open>zip\<close> writes is the gzip member of RFC 1952 for its input.\<close>
 
@@ -52,8 +53,8 @@ text \<open>
   compressor's bit count cannot overflow), on input \<open>inp\<close> returns 0 and produces a gzip member \<open>cs\<close> (RFC 1952)
   whose decoding by the specification \<^const>\<open>gunzip\<close> is \<open>inp\<close>. The output buffer \<open>out\<close> overflows
   exactly when \<open>cs\<close> does not fit into its \<open>cap\<close> bytes; otherwise \<open>out\<close> holds \<open>cs\<close>. Moreover, the
-  decompressor \<open>unzip\<close>, run on \<open>cs\<close> in any suitable memory layout with room for the result,
-  reproduces \<open>inp\<close> and returns 0.
+  decompressor \<open>unzip\<close>, run on \<open>cs\<close> in any suitable memory layout, returns 0 and reproduces
+  \<open>inp\<close> in its output buffer as far as it fits; its overflow flag says whether all of \<open>inp\<close> fits.
 \<close>
 
 theorem zip_round_trip:
@@ -65,10 +66,11 @@ theorem zip_round_trip:
   shows "zip' p n out cap work nm stamp \<bullet> s \<lbrace>\<lambda>r t. r = Result 0 \<and> (\<exists>cs. gunzip cs = Some (inp, length cs) \<and>
     (gz_dst_overflow_'' t = 0 \<longleftrightarrow> length cs \<le> unat cap) \<and>
     (gz_dst_overflow_'' t = 0 \<longrightarrow> map (\<lambda>j. heap_w8 t (out +\<^sub>p int j)) [0..<unat (gz_dst_len_'' t)] = cs) \<and>
-    (\<forall>s' q n' outp cap' work'. unzip_pre s' q cs n' outp cap' work' \<longrightarrow> length inp \<le> unat cap' \<longrightarrow>
+    (\<forall>s' q n' outp cap' work'. unzip_pre s' q cs n' outp cap' work' \<longrightarrow>
        unzip' q n' outp cap' work' \<bullet> s' \<lbrace>\<lambda>r' t'.
-         r' = Result 0 \<and> unat (gz_dst_len_'' t') = length inp \<and>
-         (\<forall>j < length inp. heap_w8 t' (outp +\<^sub>p int j) = inp ! j) \<and> gz_dst_overflow_'' t' = 0\<rbrace>))\<rbrace>"
+         r' = Result 0 \<and> unat (gz_dst_len_'' t') = min (length inp) (unat cap') \<and>
+         (gz_dst_overflow_'' t' \<noteq> 0 \<longleftrightarrow> unat cap' < length inp) \<and>
+         (\<forall>j < min (length inp) (unat cap'). heap_w8 t' (outp +\<^sub>p int j) = inp ! j)\<rbrace>))\<rbrace>"
 proof -
   have nmz: "\<forall>x. (if nm = NULL then None else Some name) = Some x \<longrightarrow> 0 \<notin> set x"
     using nmo by (simp add: name_ok_def)
@@ -86,8 +88,10 @@ proof -
         unfolding gz_def using q nmz by (intro gunzip_member) simp_all
       have lg: "length gz = length (zip_hdr nm name stamp (xfl_of (level_'' s))) + (length ds + 8)"
         unfolding e[symmetric] by (simp add: le32_def)
+      have sz': "length inp \<le> 2 ^ 62"
+        using sz by simp
       show ?thesis
-        using q e g lg unzip_inverse[OF _ g] by (intro exI[of _ gz]) simp
+        using q e g lg unzip_inverse[OF _ g sz'] by (intro exI[of _ gz]) simp
     qed
     done
 qed

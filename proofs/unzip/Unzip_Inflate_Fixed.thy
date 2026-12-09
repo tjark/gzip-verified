@@ -88,7 +88,7 @@ lemma dec_state_hbe:
   shows "dec_state cs obs i os t = dec_state cs obs i os y"
 proof -
   have e: "dec_state cs obs i os (hbe x) = dec_state cs obs i os x" for x
-    by (simp add: hbe_def dec_state_def dec_ok_def la_def out_ok_def out_raw_def out_hist_def mem_ok_def
+    by (simp add: hbe_def dec_state_def dec_ok_def la_def out_ok_def out_raw_def out_hist_def mem_ok_def dst_hold_def Let_def
         valid_buf_def src_ok_def bytes_at_def inb_ok_def inb_hist_def eof_ok_def)
   show ?thesis
     using e[of t] e[of y] assms by simp
@@ -326,7 +326,7 @@ theorem inflate_fixed'_correct:
   fixes s :: lifted_globals
   assumes st: "dec_state cs obs i os s"
     and sp: "inflate_codes fixed_lit_lens fixed_dist_lens (bytes_bits cs) i = Some (ts, i')"
-    and lz: "lz_decode ts os = Some os'" and room: "length obs + length os' \<le> unat (dst_cap_'' s)"
+    and lz: "lz_decode ts os = Some os'" and room: "length obs + length os' \<le> out_lim"
     and us: "unat (huft_used_'' s) = used" "used \<le> 4000" and pv: "pool_valid s" and ct: "ctabs_ok s"
     and eb: "i' + 24 \<le> 8 * length cs"
   shows "inflate_fixed' \<bullet> s \<lbrace>\<lambda>r t.
@@ -456,7 +456,7 @@ theorem inflate_fixed'_correct:
                   (\<forall>v < length fixed_dist_lens. fixed_dist_lens ! v \<noteq> 0 \<longrightarrow> v < 30 \<longrightarrow> Vd (idx fixed_dist_lens v) = dist_v v)"
                 using ok2(6) by blast
             qed
-            have room2: "length obs + length os' \<le> unat (dst_cap_'' t2)"
+            have room2: "length obs + length os' \<le> out_lim"
               using room ok2(3) by simp
             note IC = inflate_codes'_correct[OF tabs ok2(2) sp lz room2 _ _ eb, simplified]
             show ?thesis

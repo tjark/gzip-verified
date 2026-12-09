@@ -387,7 +387,7 @@ proof -
 qed
 
 lemma LIT_correct:
-  assumes st: "dec_statel cs obs i os b k w s" and room: "length obs + length os < unat (dst_cap_'' s)"
+  assumes st: "dec_statel cs obs i os b k w s" and room: "length obs + length os < out_lim"
     and vt: "IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint t)"
   shows "LIT t b k w \<bullet> s \<lbrace>\<lambda>r u. \<exists>w'. r = Result (b, k, w') \<and>
     dec_statel cs obs i (os @ [UCAST(16 \<rightarrow> 8) (n_C (hp s t))]) b k w' u \<and> dst_cap_'' u = dst_cap_'' s \<and> doe u = doe s\<rbrace>"
@@ -426,7 +426,7 @@ definition ic_post :: "byte list \<Rightarrow> byte list \<Rightarrow> nat list 
 lemma ic_step0:
   assumes tabs: "ic_tabs lt dt Ll Ld tz0 tz1 (pool_of s)" and st: "dec_statel cs obs j os1 b k w s"
     and sp: "inflate_codes lt dt (bytes_bits cs) j = Some (ts, i')" and lz: "lz_decode ts os1 = Some os'"
-    and room: "length obs + length os' \<le> unat (dst_cap_'' s)" and Ll: "Ll \<le> 16" and Ld: "Ld \<le> 16"
+    and room: "length obs + length os' \<le> out_lim" and Ll: "Ll \<le> 16" and Ld: "Ld \<le> 16"
   shows "ic_body0 tz0 tz1 (int Ll) (int Ld) (b, k, w) \<bullet> s \<lbrace>ic_post obs cs lt dt i' os' (length ts) s\<rbrace>"
   using sp
 proof (cases rule: inflate_codes_SomeE)
@@ -452,7 +452,7 @@ proof (cases rule: inflate_codes_SomeE)
       note pe = pool_entryl[OF pu]
       have ln: "length os1 + 1 \<le> length os'"
         using lz lit(4) lz_decode_len[of ts3 "os1 @ [of_nat sy]" os'] by simp
-      have rm: "length obs + length os1 < unat (dst_cap_'' u)"
+      have rm: "length obs + length os1 < out_lim"
         using ln room q(5) by simp
       show ?thesis
         unfolding q(1)
@@ -677,7 +677,7 @@ next
                   qed
                   have uL: "unat (of_nat LEN :: 32 word) = LEN"
                     using LL by (simp add: unat_of_nat_eq)
-                  have rm5: "length obs + length os1 + unat (of_nat LEN :: 32 word) \<le> unat (dst_cap_'' u4)"
+                  have rm5: "length obs + length os1 + unat (of_nat LEN :: 32 word) \<le> out_lim"
                     using lz_decode_len[OF lzc(2)] room cap4 uL by simp
                   have n05: "0 < unat (of_nat LEN :: 32 word)"
                     using uL LL by simp
@@ -729,7 +729,7 @@ qed
 lemma ic_step:
   assumes tabs: "ic_tabs lt dt Ll Ld tz0 tz1 (pool_of s)" and st: "dec_statel cs obs j os1 b k w s"
     and sp: "inflate_codes lt dt (bytes_bits cs) j = Some (ts, i')" and lz: "lz_decode ts os1 = Some os'"
-    and room: "length obs + length os' \<le> unat (dst_cap_'' s)" and Ll: "Ll \<le> 16" and Ld: "Ld \<le> 16"
+    and room: "length obs + length os' \<le> out_lim" and Ll: "Ll \<le> 16" and Ld: "Ld \<le> 16"
     and eb: "i' + 24 \<le> 8 * length cs"
   shows "ic_body tz0 tz1 (int Ll) (int Ld) (b, k, w) \<bullet> s \<lbrace>ic_post obs cs lt dt i' os' (length ts) s\<rbrace>"
 proof -
@@ -749,7 +749,7 @@ lemma pool_of_writeback [simp]: "pool_of (s\<lparr>outcnt_'' := w, bb_'' := b, b
 theorem inflate_codes'_correct:
   assumes tabs: "ic_tabs lt dt Ll Ld tz0 tz1 (pool_of s)" and st: "dec_state cs obs i os s"
     and sp: "inflate_codes lt dt (bytes_bits cs) i = Some (ts, i')" and lz: "lz_decode ts os = Some os'"
-    and room: "length obs + length os' \<le> unat (dst_cap_'' s)" and Ll: "Ll \<le> 16" and Ld: "Ld \<le> 16"
+    and room: "length obs + length os' \<le> out_lim" and Ll: "Ll \<le> 16" and Ld: "Ld \<le> 16"
     and eb: "i' + 24 \<le> 8 * length cs"
   shows "inflate_codes' tz0 tz1 (int Ll) (int Ld) \<bullet> s \<lbrace>\<lambda>r t. r = Result 0 \<and> dec_state cs obs i' os' t \<and>
     pool_of t = pool_of s \<and> dst_cap_'' t = dst_cap_'' s \<and> doe t = doe s\<rbrace>"
@@ -803,7 +803,7 @@ proof -
         using wm unfolding W_def v by auto
       have tabs': "ic_tabs lt dt Ll Ld tz0 tz1 (pool_of t)"
         using tabs pt by simp
-      have room': "length obs + length os' \<le> unat (dst_cap_'' t)"
+      have room': "length obs + length os' \<le> out_lim"
         using room ct by simp
       show ?thesis
         unfolding v

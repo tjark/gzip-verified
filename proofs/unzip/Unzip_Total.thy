@@ -270,14 +270,18 @@ definition ubody :: "(int + unit, unit, lifted_globals) exn_monad" where
      when (method < 0) (throw (Inr ()))
    }"
 
-text \<open>The output so far is \<open>X\<close>.\<close>
+text \<open>
+  The output so far is \<open>X\<close>: the buffer \<open>outp\<close> of \<open>cap\<close> bytes holds as much of it as fits, and the
+  overflow flag says whether all of it fits.
+\<close>
 
-definition outfacts :: "byte list \<Rightarrow> 8 word ptr \<Rightarrow> lifted_globals \<Rightarrow> bool" where
-  "outfacts X outp t \<longleftrightarrow> unat (gz_dst_len_'' t) = length X \<and> (\<forall>j < length X. heap_w8 t (outp +\<^sub>p int j) = X ! j) \<and>
-     gz_dst_overflow_'' t = 0"
+definition outfacts :: "byte list \<Rightarrow> 8 word ptr \<Rightarrow> ulg \<Rightarrow> lifted_globals \<Rightarrow> bool" where
+  "outfacts X outp cap t \<longleftrightarrow> unat (gz_dst_len_'' t) = min (length X) (unat cap) \<and>
+     (gz_dst_overflow_'' t \<noteq> 0 \<longleftrightarrow> unat cap < length X) \<and>
+     (\<forall>j < min (length X) (unat cap). heap_w8 t (outp +\<^sub>p int j) = X ! j)"
 
-lemma ust_outfacts: "ust cs X t \<Longrightarrow> outfacts X (dst_'' t) t"
-  by (simp add: ust_def outfacts_def)
+lemma ust_outfacts: "ust cs X t \<Longrightarrow> outfacts X (dst_'' t) (dst_cap_'' t) t"
+  by (simp add: ust_def outfacts_def dst_hold_def)
 
 text \<open>
   The invariant of the loop, before the member that starts at \<open>p\<close>, whose header ends at \<open>h\<close>:
@@ -292,7 +296,7 @@ definition upost :: "byte list \<Rightarrow> lifted_globals \<Rightarrow> nat \<
     lifted_globals \<Rightarrow> bool" where
   "upost cs S1 h r t \<longleftrightarrow> (\<forall>v. r = Result v \<longrightarrow> jinv cs S1 t \<and> h < rd_pos t \<and> rd_pos t \<le> length cs) \<and>
      (\<forall>res. r = Exn (Inl res) \<longrightarrow> res \<noteq> 0 \<and> gunzip_all cs = None) \<and>
-     (\<forall>u. r = Exn (Inr u) \<longrightarrow> (\<exists>X. gunzip_all cs = Some X \<and> outfacts X (dst_'' S1) t))"
+     (\<forall>u. r = Exn (Inr u) \<longrightarrow> (\<exists>X. gunzip_all cs = Some X \<and> outfacts X (dst_'' S1) (dst_cap_'' S1) t))"
 
 lemma jinv_pos:
   assumes "jinv cs S1 t"
@@ -365,8 +369,8 @@ proof -
         by (rule ust_dec_frame[OF us f2])
       have g2: "gfr S1 t2"
         by (rule gfr_trans[OF g1 dec_frame_gfr[OF f2]])
-      have dst2: "dst_'' t2 = dst_'' S1"
-        using gfr_sel(6)[OF g2] .
+      have dst2: "dst_'' t2 = dst_'' S1" "dst_cap_'' t2 = dst_cap_'' S1"
+        using gfr_sel(6,7)[OF g2] by simp_all
       show ?thesis
       proof (cases "length cs \<le> e")
         case True
@@ -477,8 +481,8 @@ proof -
                 using rest_garbage_header[OF el] False by simp
               have us3: "ust cs obs t3"
                 by (rule ust_hd_frame[OF us2 f3])
-              have dst3: "dst_'' t3 = dst_'' S1"
-                using gfr_sel(6)[OF gfr_trans[OF g2 hd_frame_gfr[OF f3]]] .
+              have dst3: "dst_'' t3 = dst_'' S1" "dst_cap_'' t3 = dst_cap_'' S1"
+                using gfr_sel(6,7)[OF gfr_trans[OF g2 hd_frame_gfr[OF f3]]] by simp_all
               show ?thesis
               proof (cases "src_eof_'' t3 = 0")
                 case True
@@ -525,8 +529,8 @@ text \<open>One iteration of the loop.\<close>
 
 lemma ubody_correct:
   assumes j: "jinv cs S1 t"
-    and bn: "gunzip_all cs = None \<Longrightarrow> 258 * (8 * length cs + 2 ^ 20) \<le> unat (dst_cap_'' S1)"
-    and bs: "\<And>X. gunzip_all cs = Some X \<Longrightarrow> length X \<le> unat (dst_cap_'' S1)"
+    and bn: "gunzip_all cs = None \<Longrightarrow> 258 * (8 * length cs + 2 ^ 20) \<le> out_lim"
+    and bs: "\<And>X. gunzip_all cs = Some X \<Longrightarrow> length X \<le> out_lim"
   shows "ubody \<bullet> t \<lbrace>\<lambda>r t'. upost cs S1 (rd_pos t) r t'\<rbrace>"
 proof -
   obtain p h obs where gh: "gz_header cs p = Some h" and rd: "rd_ok cs h t" and us: "ust cs obs t"
@@ -543,25 +547,25 @@ proof -
     using gfr_sel(7)[OF g1] .
   have loh: "length obs \<le> 258 * (8 * h)"
     using lo ph by simp
-  have bud: "length obs + 258 * (8 * length cs + 2 ^ 20 - 8 * h) \<le> unat (dst_cap_'' t)"
+  have bud: "length obs + 258 * (8 * length cs + 2 ^ 20 - 8 * h) \<le> out_lim"
     if mb: "member_body cs h = None"
   proof -
     have "gunzip_all cs = None"
       using ga gunzip_from_none[OF gh mb] by simp
-    then have c: "258 * (8 * length cs + 2 ^ 20) \<le> unat (dst_cap_'' t)"
+    then have c: "258 * (8 * length cs + 2 ^ 20) \<le> out_lim"
       using bn cap by simp
     have "8 * h \<le> 8 * length cs + 2 ^ 20"
       using ph by simp
     then show ?thesis
       using out_bound_sub[OF loh _ c] by simp
   qed
-  have room: "length obs + length out \<le> unat (dst_cap_'' t)"
+  have room: "length obs + length out \<le> out_lim"
     if mb: "member_body cs h = Some (out, e)" for out e
   proof (cases "gunzip_all cs")
     case None
     have mo: "length out \<le> 258 * (8 * e - 8 * h)" "h < e" "e \<le> length cs"
       using member_body_length[OF mb] by simp_all
-    have c: "258 * (8 * length cs + 2 ^ 20) \<le> unat (dst_cap_'' t)"
+    have c: "258 * (8 * length cs + 2 ^ 20) \<le> out_lim"
       using bn[OF None] cap by simp
     have "length obs + length out \<le> 258 * (8 * e)"
       using out_bound_add[OF loh mo(1)] mo(2) by simp
@@ -619,9 +623,10 @@ qed
 
 text \<open>
   The decompressor on any input: it returns 0 exactly for the files that the specification
-  \<^const>\<open>gunzip_all\<close> accepts, and then the output buffer holds their data. The output buffer must
-  have room for 258 bytes per input bit (plus a margin) when the input is invalid, and for the data
-  when it is valid.
+  \<^const>\<open>gunzip_all\<close> accepts; then the output buffer holds as much of their data as fits, and the
+  overflow flag says whether all of it fits. The output must stay below \<open>2^62\<close> bytes (Gzip's byte
+  count \<open>bytes_out\<close> is a signed 64-bit number): for invalid input, the bound of 258 bytes per input
+  bit (plus a margin), for valid input, the data.
 \<close>
 
 theorem unzip'_gen:
@@ -637,11 +642,11 @@ theorem unzip'_gen:
     and hdr: "\<forall>j < 13. IS_VALID(8 word) s (hb +\<^sub>p int j) \<and> \<not> in_buf ib 32768 (hb +\<^sub>p int j) \<and>
         \<not> in_buf inp (length cs) (hb +\<^sub>p int j) \<and> \<not> in_buf outp (unat cap) (hb +\<^sub>p int j)"
     and pool: "\<forall>x < 0x40000. IS_VALID(huft_C) s (hpl +\<^sub>p int x)"
-    and bn: "gunzip_all cs = None \<Longrightarrow> 258 * (8 * length cs + 2 ^ 20) \<le> unat cap"
-    and bs: "\<And>X. gunzip_all cs = Some X \<Longrightarrow> length X \<le> unat cap"
-    and cap: "unat cap \<le> 2 ^ 62" and ct: "ctabs_ok s"
+    and bn: "gunzip_all cs = None \<Longrightarrow> 258 * (8 * length cs + 2 ^ 20) \<le> 2 ^ 62"
+    and bs: "\<And>X. gunzip_all cs = Some X \<Longrightarrow> length X \<le> 2 ^ 62"
+    and ct: "ctabs_ok s"
   shows "unzip' inp n outp cap work \<bullet> s \<lbrace>\<lambda>r t. (r = Result 0 \<longleftrightarrow> gunzip_all cs \<noteq> None) \<and>
-    (\<forall>X. gunzip_all cs = Some X \<longrightarrow> outfacts X outp t)\<rbrace>"
+    (\<forall>X. gunzip_all cs = Some X \<longrightarrow> outfacts X outp cap t)\<rbrace>"
 proof -
   define S1 where "S1 = s\<lparr>inbuf_'' := ib, window_'' := wd, huft_pool_'' := hpl, hdr_'' := hb, src_'' := inp,
     src_len_'' := n, src_pos_'' := 0, src_eof_'' := 0, dst_'' := outp, dst_cap_'' := cap, gz_dst_len_'' := 0,
@@ -655,7 +660,7 @@ proof -
     unfolding ust_def
   proof (intro conjI)
     show "mem_ok S1"
-      using bufs disj cap src(2) by (simp add: mem_ok_def valid_buf_def S1_def)
+      using bufs disj src(2) by (simp add: mem_ok_def valid_buf_def S1_def)
     show "pool_valid S1"
       using pool by (simp add: pool_valid_def S1_def)
     show "ctabs_ok S1"
@@ -664,7 +669,7 @@ proof -
       by (rule hd1)
     show "\<forall>j<13. \<not> in_buf (dst_'' S1) (unat (dst_cap_'' S1)) (hdr_'' S1 +\<^sub>p int j)"
       using hdr by (simp add: S1_def)
-  qed (simp_all add: S1_def)
+  qed (simp_all add: S1_def dst_hold_def)
   have dS: "dst_'' S1 = outp" "dst_cap_'' S1 = cap"
     by (simp_all add: S1_def)
   have nh: "gz_header cs 0 = None" if "gz_headerP cs = None"
@@ -743,7 +748,7 @@ proof -
         define LI where "LI = (\<lambda>(r :: ((int + unit) option, unit) exception_or_result) t'.
           (\<forall>v. r = Result v \<longrightarrow> jinv cs S1 t') \<and>
           (\<forall>res. r = Exn (Inl res) \<longrightarrow> res \<noteq> 0 \<and> gunzip_all cs = None) \<and>
-          (\<forall>u. r = Exn (Inr u) \<longrightarrow> (\<exists>X. gunzip_all cs = Some X \<and> outfacts X outp t')))"
+          (\<forall>u. r = Exn (Inr u) \<longrightarrow> (\<exists>X. gunzip_all cs = Some X \<and> outfacts X outp cap t')))"
         show ?thesis
           unfolding r
           apply (simp only: case_exception_or_result_Result)
@@ -765,7 +770,7 @@ proof -
               using q unfolding LI_def by simp
           next
             case (Inr u)
-            then obtain X where X: "gunzip_all cs = Some X" "outfacts X outp t'"
+            then obtain X where X: "gunzip_all cs = Some X" "outfacts X outp cap t'"
               using q unfolding LI_def by auto
             then show ?thesis
               using Inr by (simp; runs_to_vcg; simp)
@@ -778,8 +783,8 @@ proof -
               using jinv_pos[OF jt] by blast
             show ?thesis
               apply (rule runs_to_weaken[OF ubody_correct[OF jt]])
-              subgoal using bn dS by simp
-              subgoal using bs dS by simp
+              subgoal using bn by (simp add: out_lim_def)
+              subgoal using bs by (simp add: out_lim_def)
               using hp dS by (auto simp: upost_def LI_def)
           qed
           done
@@ -788,7 +793,7 @@ proof -
     done
 qed
 
-text \<open>Valid input: \<open>unzip\<close> decompresses all members, given room for the data.\<close>
+text \<open>Valid input: \<open>unzip\<close> decompresses all members into the buffer, as far as they fit.\<close>
 
 corollary unzip'_correct:
   fixes s :: lifted_globals and inp outp :: "8 word ptr" and n cap :: ulg and work :: "gz_work_C ptr"
@@ -803,14 +808,15 @@ corollary unzip'_correct:
     and hdr: "\<forall>j < 13. IS_VALID(8 word) s (hb +\<^sub>p int j) \<and> \<not> in_buf ib 32768 (hb +\<^sub>p int j) \<and>
         \<not> in_buf inp (length cs) (hb +\<^sub>p int j) \<and> \<not> in_buf outp (unat cap) (hb +\<^sub>p int j)"
     and pool: "\<forall>x < 0x40000. IS_VALID(huft_C) s (hpl +\<^sub>p int x)"
-    and sp: "gunzip_all cs = Some out" and room: "length out \<le> unat cap" and cap: "unat cap \<le> 2 ^ 62"
+    and sp: "gunzip_all cs = Some out" and sz: "length out \<le> 2 ^ 62"
     and ct: "ctabs_ok s"
   shows "unzip' inp n outp cap work \<bullet> s \<lbrace>\<lambda>r t.
-    (r = Result 0 \<and> unat (gz_dst_len_'' t) = length out \<and>
-     (\<forall>j < length out. heap_w8 t (outp +\<^sub>p int j) = out ! j) \<and> gz_dst_overflow_'' t = 0)\<rbrace>"
+    (r = Result 0 \<and> unat (gz_dst_len_'' t) = min (length out) (unat cap) \<and>
+     (gz_dst_overflow_'' t \<noteq> 0 \<longleftrightarrow> unat cap < length out) \<and>
+     (\<forall>j < min (length out) (unat cap). heap_w8 t (outp +\<^sub>p int j) = out ! j))\<rbrace>"
   apply (rule runs_to_weaken[OF unzip'_gen[OF wv src[unfolded ib_def] bufs[unfolded ib_def wd_def]
-      disj[unfolded ib_def wd_def] hdr[unfolded ib_def hb_def] pool[unfolded hpl_def] _ _ cap ct]])
-  using sp room by (auto simp: outfacts_def)
+      disj[unfolded ib_def wd_def] hdr[unfolded ib_def hb_def] pool[unfolded hpl_def] _ _ ct]])
+  using sp sz by (auto simp: outfacts_def)
 
 text \<open>Any input: \<open>unzip\<close> returns 0 exactly for the files that the specification accepts.\<close>
 
@@ -827,18 +833,19 @@ theorem unzip'_iff:
     and hdr: "\<forall>j < 13. IS_VALID(8 word) s (hb +\<^sub>p int j) \<and> \<not> in_buf ib 32768 (hb +\<^sub>p int j) \<and>
         \<not> in_buf inp (length cs) (hb +\<^sub>p int j) \<and> \<not> in_buf outp (unat cap) (hb +\<^sub>p int j)"
     and pool: "\<forall>x < 0x40000. IS_VALID(huft_C) s (hpl +\<^sub>p int x)"
-    and cap: "258 * (8 * length cs + 2 ^ 20) \<le> unat cap" "unat cap \<le> 2 ^ 62"
+    and sz: "258 * (8 * length cs + 2 ^ 20) \<le> 2 ^ 62"
     and ct: "ctabs_ok s"
   shows "unzip' inp n outp cap work \<bullet> s \<lbrace>\<lambda>r t. (r = Result 0 \<longleftrightarrow> gunzip_all cs \<noteq> None) \<and>
-    (\<forall>out. gunzip_all cs = Some out \<longrightarrow> unat (gz_dst_len_'' t) = length out \<and>
-       (\<forall>j < length out. heap_w8 t (outp +\<^sub>p int j) = out ! j) \<and> gz_dst_overflow_'' t = 0)\<rbrace>"
+    (\<forall>out. gunzip_all cs = Some out \<longrightarrow> unat (gz_dst_len_'' t) = min (length out) (unat cap) \<and>
+       (gz_dst_overflow_'' t \<noteq> 0 \<longleftrightarrow> unat cap < length out) \<and>
+       (\<forall>j < min (length out) (unat cap). heap_w8 t (outp +\<^sub>p int j) = out ! j))\<rbrace>"
 proof -
-  have bs: "length X \<le> unat cap" if "gunzip_all cs = Some X" for X
-    using gunzip_all_length[OF that] cap(1) by simp
+  have bs: "length X \<le> 2 ^ 62" if "gunzip_all cs = Some X" for X
+    using gunzip_all_length[OF that] sz by simp
   show ?thesis
     apply (rule runs_to_weaken[OF unzip'_gen[OF wv src[unfolded ib_def] bufs[unfolded ib_def wd_def]
-        disj[unfolded ib_def wd_def] hdr[unfolded ib_def hb_def] pool[unfolded hpl_def] _ bs cap(2) ct]])
-    subgoal using cap(1) by simp
+        disj[unfolded ib_def wd_def] hdr[unfolded ib_def hb_def] pool[unfolded hpl_def] _ bs ct]])
+    subgoal using sz by simp
     by (auto simp: outfacts_def)
 qed
 

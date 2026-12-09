@@ -1826,7 +1826,9 @@ proof -
                       subgoal using hok by simp
                       apply (rule disjI2)
                       apply (intro conjI exI[where x = s0] exI[where x = TBL] exI[where x = pth] exI[where x = used'])
-                      using P Q hbe3 G0 pt3 ut3 bud f3 cs[OF ce1] e3 by simp_all
+                      by (rule G0 P(1,2) Q(1-3) |
+                          simp (no_asm_use) only: Q(4-9) P(3,4) hbe3 pt3 ut3 f3(3) cs(1-3)[OF ce1] e3a(5-7) |
+                          use P Q hbe3 G0 pt3 ut3 bud f3 cs[OF ce1] e3 in simp)+
                   qed
                   done
               next
@@ -1880,7 +1882,9 @@ proof -
                       subgoal using P(1,2) y0 inc(2) by auto
                       apply (rule disjI2)
                       apply (intro conjI exI[where x = s0] exI[where x = TBL] exI[where x = pth] exI[where x = used'])
-                      using P Q hbe3 G0 pt3 ut3 bud f3 cs[OF ce1] e3 by simp_all
+                      by (rule G0 P(1,2) Q(1-3) |
+                          simp (no_asm_use) only: Q(4-9) P(3,4) hbe3 pt3 ut3 f3(3) cs(1-3)[OF ce1] e3a(5-7) |
+                          use P Q hbe3 G0 pt3 ut3 bud f3 cs[OF ce1] e3 in simp)+
                   qed
                   done
                   next

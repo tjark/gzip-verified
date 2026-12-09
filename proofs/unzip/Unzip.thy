@@ -96,7 +96,7 @@ lemma block_step:
   fixes s :: lifted_globals
   assumes st: "dec_state cs obs i os s"
     and ib: "inflate_blocks (bytes_bits cs) i = Some (ts, iE)" and lz: "lz_decode ts os = Some out"
-    and room: "length obs + length out \<le> unat (dst_cap_'' s)" and us: "unat (huft_used_'' s) = 0" and pv: "pool_valid s"
+    and room: "length obs + length out \<le> out_lim" and us: "unat (huft_used_'' s) = 0" and pv: "pool_valid s"
     and ct: "ctabs_ok s" and eb: "iE + 24 \<le> 8 * length cs"
   shows "inflate_block' \<bullet> s \<lbrace>\<lambda>r t. (r = Result 0 \<and> dst_cap_'' t = dst_cap_'' s \<and>
     dst_'' t = dst_'' s \<and> pool_valid t \<and> ctabs_ok t \<and> gfr s t \<and>
@@ -130,7 +130,7 @@ proof (cases rule: inflate_blocks_SomeE)
     show ?thesis
       by (rule that[of os2]) (use o2 t2(1) False in blast)+
   qed
-  have room2: "length obs + length os2 \<le> unat (dst_cap_'' s)"
+  have room2: "length obs + length os2 \<le> out_lim"
   proof (cases "fin = 1")
     case True
     then show ?thesis using l3 room by simp
@@ -442,8 +442,7 @@ lemma mem_ok_fresh [simp]: "mem_ok (fresh_''_update f s) = mem_ok s"
 lemma gi_tail_correct:
   fixes s :: lifted_globals
   assumes st: "dec_state cs obs i out s" and ql: "(i + 7) div 8 + 3 \<le> length cs"
-  shows "gi_tail \<bullet> s \<lbrace>\<lambda>r t. r = Exn 0 \<and> unat (gz_dst_len_'' t) = length obs + length out \<and>
-    (\<forall>j < length obs + length out. heap_w8 t (dst_'' s +\<^sub>p int j) = (obs @ out) ! j) \<and> gz_dst_overflow_'' t = 0 \<and>
+  shows "gi_tail \<bullet> s \<lbrace>\<lambda>r t. r = Exn 0 \<and> dst_hold (obs @ out) t \<and>
     rd_ok cs ((i + 7) div 8) t \<and> sint (bytes_out_'' t) = int (length obs + length out) \<and> crc_of (crc_'' t) out \<and>
     out_erase t = out_erase (s\<lparr>bk_'' := bk_'' t, inptr_'' := inptr_'' t\<rparr>) \<and> mem_ok t \<and> gfr s t\<rbrace>"
 proof -
@@ -472,8 +471,6 @@ proof -
         using ql by presburger
       have e0: "src_eof_'' u = 0"
         using dec_ok_eof0[OF dk i24] by (simp add: u_def)
-      have ov: "gz_dst_overflow_'' u = 0"
-        using raw e0 by (simp add: out_raw_def)
       have ru: "src_ok cs u \<and> inb_ok cs ((i + 7) div 8) u"
         using q unfolding u_def by simp
       show ?thesis
@@ -485,9 +482,7 @@ proof -
           have e: "out_erase t = out_erase u"
             using w by simp
           note sel = out_erase_sel[OF e] and val = out_erase_valid[OF e]
-          have "gz_dst_overflow_'' t = gz_dst_overflow_'' u"
-            using arg_cong[OF e, of gz_dst_overflow_''] by (simp add: out_erase_def)
-          moreover have "rd_ok cs ((i + 7) div 8) t"
+          have "rd_ok cs ((i + 7) div 8) t"
             using rd_ok_flush[OF ru mu e] w by simp
           moreover have "mem_ok t"
             using mu unfolding mem_ok_def valid_buf_def sel val .
@@ -501,12 +496,12 @@ proof -
           moreover have "gfr s t"
           proof -
             have "gfr (s\<lparr>bk_'' := bk_'' t, inptr_'' := inptr_'' t\<rparr>) t"
-              using calculation(4) by (rule gfr_out)
+              using calculation(3) by (rule gfr_out)
             then show ?thesis
               by simp
           qed
           ultimately show ?thesis
-            using w ov e0 by (simp add: u_def)
+            using w e0 by (simp add: u_def)
         qed
         done
     qed
@@ -543,10 +538,9 @@ theorem gzip_inflate'_correct:
   fixes s :: lifted_globals
   assumes init: "dec_state cs obs i0 [] (s\<lparr>outcnt_'' := 0, bk_'' := 0, bb_'' := 0, fresh_'' := 1, huft_used_'' := 0\<rparr>)"
     and pv: "pool_valid s" and ib: "inflate_blocks (bytes_bits cs) i0 = Some (ts, iE)"
-    and lz: "lz_decode ts [] = Some out" and room: "length obs + length out \<le> unat (dst_cap_'' s)"
+    and lz: "lz_decode ts [] = Some out" and room: "length obs + length out \<le> out_lim"
     and ct: "ctabs_ok s" and ql: "(iE + 7) div 8 + 3 \<le> length cs"
-  shows "gzip_inflate' \<bullet> s \<lbrace>\<lambda>r t. (r = Result 0 \<and> unat (gz_dst_len_'' t) = length obs + length out \<and>
-    (\<forall>j < length obs + length out. heap_w8 t (dst_'' s +\<^sub>p int j) = (obs @ out) ! j) \<and> gz_dst_overflow_'' t = 0 \<and>
+  shows "gzip_inflate' \<bullet> s \<lbrace>\<lambda>r t. (r = Result 0 \<and> dst_hold (obs @ out) t \<and>
     rd_ok cs ((iE + 7) div 8) t \<and> sint (bytes_out_'' t) = int (length obs + length out) \<and> crc_of (crc_'' t) out \<and>
     mem_ok t \<and> dst_'' t = dst_'' s \<and> dst_cap_'' t = dst_cap_'' s \<and> gfr s t)\<rbrace>"
 proof -
@@ -651,7 +645,7 @@ proof -
           define t0 where "t0 = huft_used_''_update (\<lambda>old. 0) t"
           have st0: "dec_state cs obs i os t0"
             using w(1) unfolding t0_def by (simp add: dec_state_upd)
-          have room0: "length obs + length out \<le> unat (dst_cap_'' t0)"
+          have room0: "length obs + length out \<le> out_lim"
             using room ct unfolding t0_def by simp
           have us0: "unat (huft_used_'' t0) = 0"
             unfolding t0_def by simp
