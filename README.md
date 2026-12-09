@@ -318,8 +318,9 @@ Proofs does, run this from this directory:
 isabelle build -v -o browser_info -o "document=pdf" -o "document_variants=document:outline=/proof,/ML" -D .
 ```
 
-Without the document, `isabelle build -D .` is enough. The translation of
-the C code alone takes about 6 minutes.
+Without the document, `isabelle build -D .` is enough. With 16 threads the
+session takes about 15 minutes, of which the translation of the C code takes
+about 12.
 
 ### Other architectures
 
