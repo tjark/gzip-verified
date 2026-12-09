@@ -1,5 +1,3 @@
-chapter AFP
-
 session Gzip = AutoCorres2_Main +
   description "Verification of the compressor and decompressor of GNU Gzip: DEFLATE (RFC 1951) in the gzip file format (RFC 1952)"
   options [timeout = 3600]

@@ -300,7 +300,7 @@ Requirements:
   [Archive of Formal Proofs](https://www.isa-afp.org/), registered as an
   Isabelle component, for AutoCorres2.
 
-Everything is in one session, `Gzip` (chapter `AFP`), defined in [`ROOT`](ROOT):
+Everything is in one session, `Gzip`, defined in [`ROOT`](ROOT):
 
 | Directory | Contents |
 |---|---|
