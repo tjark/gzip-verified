@@ -470,8 +470,9 @@ void set_level (int n);
    if rsync is nonzero and --no-rsyncable otherwise, for a file
    with time stamp STAMP and base name NAME (a 0-terminated string, or
    NULL to store no name, as gzip -n or gzip on standard input does).
-   Returns 0 (OK).  The compressed length is left in gz_dst_len;
-   gz_dst_overflow is set if the output did not fit into cap bytes.  */
+   Returns 0 (OK).  The output is left in dst[0..gz_dst_len);
+   gz_dst_overflow is set if it did not fit into cap bytes (gz_dst_len is
+   then cap).  */
 int zip (const uch *in, ulg n, uch *out, ulg cap, struct gz_work *work,
          const uch *name, ulg stamp);
 extern int read_buf   (unsigned w, unsigned size);  /* (T5, T9) file_read */

@@ -48,8 +48,8 @@ The basis is GNU Gzip release 1.15 (2026-09-20): tag `v1.15` of
   compression gives back the input, for every input, compression level and
   `--rsyncable` setting, under assumptions on memory and a bound on the input
   size (see [What is proved](#what-is-proved)). Decompression of any input
-  terminates, and fails with an error code exactly when the specification
-  rejects the input.
+  below about 2 PiB terminates, and fails with an error code exactly when the
+  specification rejects the input.
 - **The proofs stay within RFC 1951 and RFC 1952.** What goes beyond the two
   RFCs, such as which error code Gzip gives for which kind of invalid input,
   its exit status, or its output before an error, is checked by the tests
@@ -88,7 +88,7 @@ that AutoCorres2 supports, except that `long` is 32 or 64 bits wide and that
 `longest_match` has a second variant for `UNALIGNED_OK`, which compares two
 bytes at a time. Gzip defines `UNALIGNED_OK` on RISC-V when the compiler
 reports fast misaligned access (`__riscv_misaligned_fast`); a build may also
-define it on the command line, as Debian does on amd64.
+define it on the command line, as Debian 13 (gzip 1.13) does on amd64.
 [`deflate.c`](code/deflate.c) contains both variants, as the functions
 `longest_match_aligned` and `longest_match_unaligned`, and selects one of
 them in the same way (T2). For the verification,
@@ -103,10 +103,11 @@ The interface, declared in `gzip.h` (where Gzip declares `zip` and `unzip`), is:
 | `set_level(n)` | set the compression level, like Gzip's options `-1` .. `-9` (default 6) |
 | `set_rsync(r)` | select `--rsyncable` if `r` is nonzero and `--no-rsyncable` (the default) otherwise |
 | `zip(in, n, out, cap, work, name, stamp)` | compress `in[0..n)` into a gzip file at `out[0..cap)`, exactly as `gzip -LEVEL [--rsyncable]` writes it for a file with time stamp `stamp` and base name `name` (`NULL` for no name, as `gzip -n` does) |
-| `unzip(in, n, out, cap, work)` | decompress the gzip file `in[0..n)` (one or more members) into `out[0..cap)`, as `gzip -dc` does; returns 0 on success, otherwise Gzip's error code (1 also if the CRC or the length in a trailer does not match); `exit_code` is then Gzip's exit status |
+| `unzip(in, n, out, cap, work)` | decompress the gzip file `in[0..n)` (one or more members) into `out[0..cap)`, as `gzip -dc` does; returns 0 on success, otherwise -1 (unsupported header), the error code of Gzip's `inflate` (1, 2: invalid data), 4 (input ends too early, T6), or 1 (CRC or length in a trailer does not match); after a successful return, `exit_code` is Gzip's exit status |
 
-Both functions report the output length in `gz_dst_len`, and set
-`gz_dst_overflow` if the output did not fit into `cap` bytes. The caller
+Both functions report the number of bytes written to `out` in `gz_dst_len`
+(at most `cap`), and set `gz_dst_overflow` if the output did not fit into
+`cap` bytes. The caller
 supplies the large buffers in a `struct gz_work`.
 
 ## What is proved
@@ -143,9 +144,8 @@ and produces a byte string `cs` with the following properties:
   the input `inp`: `gunzip cs = Some (inp, length cs)`. The specification
   checks the header, decodes the DEFLATE data, and checks the CRC-32 and the
   length in the trailer.
-- The output buffer holds the longest prefix of `cs` that fits into it, and
-  the overflow flag is set exactly when `cs` does not fit. Otherwise the
-  output buffer holds all of `cs`.
+- The output buffer holds as much of `cs` as fits (all of it if `cs` fits),
+  and the overflow flag is set exactly when `cs` does not fit.
 - Running `unzip` on `cs` gives back the input. More precisely, take any state
   in which `cs` is stored in valid, non-overlapping buffers and the constant
   tables of `inflate.c` (`cplens`, `cplext`, `cpdist`, `cpdext`) hold their
@@ -162,8 +162,10 @@ members. The specification `gunzip_all` decodes a file member by member, as
 (`gunzip_all cs = Some out`), not only the output of `zip`, including headers
 with the optional fields FEXTRA, FNAME, FCOMMENT and FHCRC: it returns 0, the
 output buffer holds the longest prefix of `out` that fits, and the overflow
-flag is set exactly when `out` does not fit. The only bound is that `out` is
-at most 2^62 bytes, so that Gzip's `long` counter `bytes_out` cannot overflow.
+flag is set exactly when `out` does not fit. Like `unzip_pre`, the theorem
+assumes valid, non-overlapping buffers and the initial values of the tables
+of `inflate.c`. The only bound is that `out` is at most 2^62 bytes, so that
+Gzip's byte count `bytes_out` (a signed 64-bit `off_t`) cannot overflow.
 
 `unzip` is also verified on arbitrary input: `unzip'_iff` in the same theory
 shows that on any input `cs` it terminates without undefined behaviour,
@@ -174,7 +176,9 @@ output buffer may have any size. The only bound is on the input:
 cannot overflow even on invalid input, where the decoder may produce up to 258
 bytes per input bit before it detects an error.
 [`proofs/unzip/Unzip_Member.thy`](proofs/unzip/Unzip_Member.thy) proves the
-same for a single member. The memory assumptions of these theorems include that
+corresponding results for `unzip_member`, which decodes the body of one member
+after its header; `Unzip_Total.thy` builds the theorems about whole files from
+them. The memory assumptions of these theorems include that
 Gzip's header buffer `hdr` does not overlap the output buffer, because `unzip`
 reads the header of a later member after it has written output.
 
@@ -265,8 +269,8 @@ counter only modulo 8 (for padding and byte alignment), compares it with 0
 only before the first block, and `zip.c` ignores the value that
 `gzip_deflate` returns.
 
-On the 32-bit architectures, `zip` takes its input in a buffer of at
-most 2^32 bytes, so the overflow cannot happen. On the 64-bit architectures it
+On the 32-bit architectures, `zip` takes its input in a buffer of fewer
+than 2^32 bytes, so the overflow cannot happen. On the 64-bit architectures it
 can, and `zip_round_trip` therefore assumes that the input is shorter than
 2^59 bytes. The proofs show that each block adds at most 14 bits per input
 byte to `compressed_len`, plus 128 bits: whichever block type `flush_block`
