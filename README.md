@@ -88,7 +88,7 @@ that AutoCorres2 supports, except that `long` is 32 or 64 bits wide and that
 `longest_match` has a second variant for `UNALIGNED_OK`, which compares two
 bytes at a time. Gzip defines `UNALIGNED_OK` on RISC-V when the compiler
 reports fast misaligned access (`__riscv_misaligned_fast`); a build may also
-define it on the command line, as Debian 13 (gzip 1.13) does on amd64.
+define it on the command line.
 [`deflate.c`](code/deflate.c) contains both variants, as the functions
 `longest_match_aligned` and `longest_match_unaligned`, and selects one of
 them in the same way (T2). For the verification,
