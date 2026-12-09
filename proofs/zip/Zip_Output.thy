@@ -6,17 +6,14 @@ section \<open>The output of the compressor: bytes and bits\<close>
 
 text \<open>
   \<open>ob_ok ob s\<close>: the compressor has produced the bytes \<open>ob\<close>: the first ones were written to
-  \<open>dst\<close> (unless it overflowed), the last \<open>outcnt\<close> ones are still in \<open>outbuf\<close>.
-  \<open>dst\<close> overflows only when the bytes flushed so far do not fit.
+  \<open>dst\<close> as far as they fit (\<^const>\<open>dst_hold\<close>), the last \<open>outcnt\<close> ones are still in \<open>outbuf\<close>.
+  \<open>dst\<close> overflows exactly when the bytes flushed so far do not fit.
 \<close>
 
 definition obr :: "byte list \<Rightarrow> lifted_globals \<Rightarrow> bool" where
   "obr ob s \<longleftrightarrow> unat (outcnt_'' s) \<le> 32768 \<and> unat (outcnt_'' s) \<le> length ob \<and>
-     unat (gz_dst_len_'' s) \<le> unat (dst_cap_'' s) \<and>
      (\<forall>j < unat (outcnt_'' s). heap_w8 s (outbuf_'' s +\<^sub>p int j) = ob ! (length ob - unat (outcnt_'' s) + j)) \<and>
-     (gz_dst_overflow_'' s = 0 \<longrightarrow> unat (gz_dst_len_'' s) = length ob - unat (outcnt_'' s) \<and>
-        (\<forall>j < length ob - unat (outcnt_'' s). heap_w8 s (dst_'' s +\<^sub>p int j) = ob ! j)) \<and>
-     (gz_dst_overflow_'' s \<noteq> 0 \<longrightarrow> unat (dst_cap_'' s) < length ob - unat (outcnt_'' s))"
+     dst_hold (take (length ob - unat (outcnt_'' s)) ob) s"
 
 definition ob_ok :: "byte list \<Rightarrow> lifted_globals \<Rightarrow> bool" where
   "ob_ok ob s \<longleftrightarrow> obr ob s \<and> unat (outcnt_'' s) < 32768"
@@ -65,6 +62,10 @@ begin
 
 subsection \<open>\<open>flush_outbuf\<close>\<close>
 
+lemma oerase_out_erase:
+  "oerase y = (out_erase y)\<lparr>fresh_'' := fresh_'' y, crc_'' := crc_'' y, bytes_out_'' := bytes_out_'' y\<rparr>"
+  by (simp add: oerase_def out_erase_def)
+
 lemma flush_outbuf'_correct:
   fixes s :: lifted_globals
   assumes ob: "obr ob s" and m: "omem_ok s"
@@ -73,33 +74,22 @@ proof -
   let ?W = "unat (outcnt_'' s)" and ?D = "length ob - unat (outcnt_'' s)"
   have W: "?W \<le> 32768" "?W \<le> length ob"
     and ov: "\<forall>j < ?W. heap_w8 s (outbuf_'' s +\<^sub>p int j) = ob ! (?D + j)"
-    and dd: "gz_dst_overflow_'' s = 0 \<longrightarrow> unat (gz_dst_len_'' s) = ?D \<and> (\<forall>j < ?D. heap_w8 s (dst_'' s +\<^sub>p int j) = ob ! j)"
+    and dh: "dst_hold (take ?D ob) s"
     using ob by (simp_all add: obr_def)
   have vo: "valid_buf s (outbuf_'' s) 32768" and vd: "valid_buf s (dst_'' s) (unat (dst_cap_'' s))"
     and dj: "\<forall>j < 32768. \<not> in_buf (dst_'' s) (unat (dst_cap_'' s)) (outbuf_'' s +\<^sub>p int j)"
     using m by (simp_all add: omem_ok_def)
-  have lc0: "unat (gz_dst_len_'' s) \<le> unat (dst_cap_'' s)"
-    and do0: "gz_dst_overflow_'' s \<noteq> 0 \<longrightarrow> unat (dst_cap_'' s) < ?D"
-    using ob by (simp_all add: obr_def)
   define I where "I = (\<lambda>(i :: 32 word) (t :: lifted_globals). unat i \<le> ?W \<and> outcnt_'' t = outcnt_'' s \<and> oframe s t \<and>
-    unat (gz_dst_len_'' t) \<le> unat (dst_cap_'' s) \<and>
     (\<forall>j < ?W. heap_w8 t (outbuf_'' s +\<^sub>p int j) = heap_w8 s (outbuf_'' s +\<^sub>p int j)) \<and>
-    (gz_dst_overflow_'' t = 0 \<longrightarrow> unat (gz_dst_len_'' t) = ?D + unat i \<and>
-       (\<forall>j < ?D + unat i. heap_w8 t (dst_'' s +\<^sub>p int j) = ob ! j)) \<and>
-    (gz_dst_overflow_'' t \<noteq> 0 \<longrightarrow> unat (dst_cap_'' s) < ?D + unat i))"
+    dst_hold (take (?D + unat i) ob) t)"
   have fin: "ob_ok ob (t\<lparr>outcnt_'' := 0\<rparr>) \<and> oframe s (t\<lparr>outcnt_'' := 0\<rparr>)" if "I i t" "unat i = ?W" for i t
   proof -
-    have fr: "oframe s t" and ot: "outcnt_'' t = outcnt_'' s" and lct: "unat (gz_dst_len_'' t) \<le> unat (dst_cap_'' s)"
-      and dt: "gz_dst_overflow_'' t = 0 \<longrightarrow> unat (gz_dst_len_'' t) = length ob \<and>
-         (\<forall>j < length ob. heap_w8 t (dst_'' s +\<^sub>p int j) = ob ! j)"
-      and dto: "gz_dst_overflow_'' t \<noteq> 0 \<longrightarrow> unat (dst_cap_'' s) < length ob"
+    have fr: "oframe s t" and dt: "dst_hold ob t"
       using that W unfolding I_def by auto
-    have e: "oerase t = oerase s" and dst: "dst_'' t = dst_'' s"
-      using fr oerase_sel(2) unfolding oframe_def by blast+
     have "oerase (t\<lparr>outcnt_'' := 0\<rparr>) = oerase s"
-      using e by (simp add: oerase_def)
+      using fr by (simp add: oframe_def oerase_def)
     then show ?thesis
-      using dt dto dst fr lct oerase_sel(3)[OF e] unfolding ob_ok_def obr_def oframe_def by simp
+      using dt fr unfolding ob_ok_def obr_def oframe_def by simp
   qed
   show ?thesis
     unfolding flush_outbuf'_def
@@ -107,7 +97,7 @@ proof -
     subgoal using ob by (simp add: ob_ok_def)
     apply (rule runs_to_whileLoop_res'[where I = I and R = "measure (\<lambda>(i :: 32 word, t :: lifted_globals). ?W - unat i)"])
     subgoal by simp
-    subgoal unfolding I_def using dd lc0 do0 by simp
+    subgoal unfolding I_def using dh by simp
     subgoal premises p for i t
     proof -
       have Ii: "I i t" and nl: "\<not> i < outcnt_'' t"
@@ -124,11 +114,9 @@ proof -
         using p by simp_all
       have ui: "unat i < ?W"
         using il I unfolding I_def by (simp add: word_less_nat_alt)
-      have fr: "oframe s t" and ot: "outcnt_'' t = outcnt_'' s" and lct: "unat (gz_dst_len_'' t) \<le> unat (dst_cap_'' s)"
+      have fr: "oframe s t" and ot: "outcnt_'' t = outcnt_'' s"
         and ob_t: "\<forall>j < ?W. heap_w8 t (outbuf_'' s +\<^sub>p int j) = heap_w8 s (outbuf_'' s +\<^sub>p int j)"
-        and dt: "gz_dst_overflow_'' t = 0 \<longrightarrow> unat (gz_dst_len_'' t) = ?D + unat i \<and>
-           (\<forall>j < ?D + unat i. heap_w8 t (dst_'' s +\<^sub>p int j) = ob ! j)"
-        and dto: "gz_dst_overflow_'' t \<noteq> 0 \<longrightarrow> unat (dst_cap_'' s) < ?D + unat i"
+        and dt: "dst_hold (take (?D + unat i) ob) t"
         using I unfolding I_def by simp_all
       have e: "oerase t = oerase s"
         using fr unfolding oframe_def by blast
@@ -143,6 +131,8 @@ proof -
         using ob_t[rule_format, OF ui] ov[rule_format, OF ui] by (rule trans)
       have c: "heap_w8 t (outbuf_'' t +\<^sub>p uint i) = ob ! (?D + unat i)"
         unfolding ui32 using c0 sel by simp
+      have vdt: "valid_buf t (dst_'' t) (unat (dst_cap_'' t))"
+        using vd sel unfolding valid_buf_def by simp
       have ui1: "unat (i + 1) = Suc (unat i)"
       proof -
         have "unat (i + 1) = unat i + unat (1 :: 32 word)"
@@ -151,121 +141,38 @@ proof -
       qed
       have m1: "?W - unat (i + 1) < ?W - unat i"
         using ui1 ui by simp
-      have g4: "I (i + 1) (t\<lparr>gz_dst_overflow_'' := 1\<rparr>)" if nl: "\<not> gz_dst_len_'' t < dst_cap_'' t"
+      have tk1: "take (?D + unat i) ob @ [ob ! (?D + unat i)] = take (?D + unat (i + 1)) ob"
       proof -
-        have "oframe s (t\<lparr>gz_dst_overflow_'' := 1\<rparr>)"
-          using fr by (simp add: oframe_def oerase_def)
-        moreover have "unat (dst_cap_'' s) < ?D + unat (i + 1)"
-        proof (cases "gz_dst_overflow_'' t = 0")
-          case True
-          then have "unat (gz_dst_len_'' t) = ?D + unat i" using dt by simp
-          moreover have "unat (dst_cap_'' s) \<le> unat (gz_dst_len_'' t)"
-            using nl sel(3) by (simp add: word_less_nat_alt)
-          ultimately show ?thesis using ui1 by simp
-        next
-          case False
-          then show ?thesis using dto ui1 by simp
-        qed
-        ultimately show ?thesis
-          unfolding I_def using ui1 ui ot ob_t lct by simp
-      qed
-      have g1: "IS_VALID(8 word) t (dst_'' t +\<^sub>p uint (gz_dst_len_'' t))" if lt: "gz_dst_len_'' t < dst_cap_'' t"
-      proof -
-        have Lc: "unat (gz_dst_len_'' t) < unat (dst_cap_'' s)"
-          using lt sel by (simp add: word_less_nat_alt)
-        have v: "IS_VALID(8 word) s (dst_'' s +\<^sub>p int (unat (gz_dst_len_'' t)))"
-          by (rule vd[unfolded valid_buf_def, rule_format]) (use Lc in simp)
-        have e: "uint (gz_dst_len_'' t) = int (unat (gz_dst_len_'' t))"
-          by (rule uint_nat)
+        have lt: "?D + unat i < length ob"
+          using ui W by simp
         show ?thesis
-          unfolding e sel(2) sel(4) by (rule v)
+          unfolding ui1 add_Suc_right by (rule take_Suc_conv_app_nth[OF lt, symmetric])
       qed
-      have g2: "I (i + 1) (gz_dst_len_''_update (\<lambda>a. a + 1) (heap_w8_update
-          (\<lambda>a. a(dst_'' t +\<^sub>p uint (gz_dst_len_'' t) := heap_w8 t (outbuf_'' t +\<^sub>p uint i))) t))"
-        if lt: "gz_dst_len_'' t < dst_cap_'' t"
+      have step: "I (i + 1) u"
+        if u: "dst_hold (take (?D + unat i) ob @ [ob ! (?D + unat i)]) u" "out_erase u = out_erase t"
+          "outcnt_'' u = outcnt_'' t" "fresh_'' u = fresh_'' t" "crc_'' u = crc_'' t" "bytes_out_'' u = bytes_out_'' t"
+          "\<forall>p. \<not> in_buf (dst_'' t) (unat (dst_cap_'' t)) p \<longrightarrow> heap_w8 u p = heap_w8 t p" for u
       proof -
-        define L where "L = unat (gz_dst_len_'' t)"
-        define q where "q = dst_'' s +\<^sub>p int L"
-        define t2 where "t2 = gz_dst_len_''_update (\<lambda>a. a + 1) (heap_w8_update
-          (\<lambda>a. a(dst_'' t +\<^sub>p uint (gz_dst_len_'' t) := heap_w8 t (outbuf_'' t +\<^sub>p uint i))) t)"
-        have Lc: "L < unat (dst_cap_'' s)"
-          using lt sel by (simp add: word_less_nat_alt L_def)
-        have uL: "uint (gz_dst_len_'' t) = int L"
-          unfolding L_def by (rule uint_nat)
-        have h2: "heap_w8 t2 = (heap_w8 t)(q := ob ! (?D + unat i))"
-          unfolding t2_def q_def using c sel uL by simp
-        have qin: "in_buf (dst_'' s) (unat (dst_cap_'' s)) q"
-          unfolding q_def by (rule in_buf_offset[OF Lc])
-        have len2: "unat (gz_dst_len_'' t2) = Suc L"
-        proof -
-          have "unat (gz_dst_len_'' t + 1) = unat (gz_dst_len_'' t) + unat (1 :: ulg)"
-            by (rule unat_add_lem[THEN iffD1]) (use Lc unat_lt2p[of "dst_cap_'' s"] in \<open>simp add: L_def\<close>)
-          then show ?thesis
-            by (simp add: t2_def L_def)
-        qed
-        have fr2: "oframe s t2"
-        proof -
-          have "oerase t2 = oerase t"
-            by (simp add: t2_def oerase_def)
-          moreover have "heap_w8 t2 p = heap_w8 s p"
-            if "\<not> in_buf (outbuf_'' s) 32768 p" "\<not> in_buf (dst_'' s) (unat (dst_cap_'' s)) p" for p
-            using that fr qin h2 unfolding oframe_def by auto
-          ultimately show ?thesis
-            using fr unfolding oframe_def by simp
-        qed
-        have ob2: "\<forall>j < ?W. heap_w8 t2 (outbuf_'' s +\<^sub>p int j) = heap_w8 s (outbuf_'' s +\<^sub>p int j)"
-        proof (intro allI impI)
-          fix j assume j: "j < ?W"
-          have "outbuf_'' s +\<^sub>p int j \<noteq> q"
-            using dj j W qin by auto
-          then show "heap_w8 t2 (outbuf_'' s +\<^sub>p int j) = heap_w8 s (outbuf_'' s +\<^sub>p int j)"
-            using h2 ob_t j by simp
-        qed
-        have d2: "gz_dst_overflow_'' t2 = 0 \<longrightarrow> unat (gz_dst_len_'' t2) = ?D + unat (i + 1) \<and>
-            (\<forall>j < ?D + unat (i + 1). heap_w8 t2 (dst_'' s +\<^sub>p int j) = ob ! j)"
-        proof
-          assume o0: "gz_dst_overflow_'' t2 = 0"
-          then have dt': "L = ?D + unat i" "\<forall>j < ?D + unat i. heap_w8 t (dst_'' s +\<^sub>p int j) = ob ! j"
-            using dt by (simp_all add: t2_def L_def)
-          have "heap_w8 t2 (dst_'' s +\<^sub>p int j) = ob ! j" if j: "j < ?D + unat (i + 1)" for j
-          proof (cases "j = L")
-            case True
-            then show ?thesis
-              using h2 dt'(1) by (simp add: q_def)
-          next
-            case False
-            have jl: "j < ?D + unat i"
-              using j False dt'(1) ui1 by simp
-            have "dst_'' s +\<^sub>p int j \<noteq> q"
-            proof
-              assume "dst_'' s +\<^sub>p int j = q"
-              then have "j = L"
-                using ptr_add_inj8[of "dst_'' s" j L] Lc jl unat_lt2p[of "dst_cap_'' s"] dt'(1)
-                by (simp add: q_def)
-              then show False
-                using False by simp
-            qed
-            then show ?thesis
-              using h2 dt'(2) jl by simp
-          qed
-          then show "unat (gz_dst_len_'' t2) = ?D + unat (i + 1) \<and>
-              (\<forall>j < ?D + unat (i + 1). heap_w8 t2 (dst_'' s +\<^sub>p int j) = ob ! j)"
-            using len2 dt'(1) ui1 by simp
-        qed
-        have dto2: "gz_dst_overflow_'' t \<noteq> 0 \<longrightarrow> unat (dst_cap_'' s) < ?D + unat (i + 1)"
-          using dto ui1 by auto
+        have eu: "oerase u = oerase t"
+          using u(2,4-6) by (simp add: oerase_out_erase)
+        have hu: "\<forall>p. \<not> in_buf (dst_'' s) (unat (dst_cap_'' s)) p \<longrightarrow> heap_w8 u p = heap_w8 t p"
+          using u(7) sel by simp
+        have fru: "oframe s u"
+          using fr eu hu e unfolding oframe_def by simp
+        have obu: "\<forall>j < ?W. heap_w8 u (outbuf_'' s +\<^sub>p int j) = heap_w8 s (outbuf_'' s +\<^sub>p int j)"
+          using hu ob_t dj W by simp
         show ?thesis
-          unfolding I_def t2_def[symmetric] using ui1 ui ot fr2 ob2 d2 len2 Lc dto2 by (simp add: t2_def L_def)
+          unfolding I_def using ui1 ui u(1,3) ot fru obu tk1 by simp
       qed
       show ?thesis
         apply runs_to_vcg
         subgoal by (rule vi)
-        unfolding write_dst'_def
+        unfolding c
+        apply (rule runs_to_weaken[OF dst_hold_write[OF dt vdt]])
+        apply (elim conjE)
+        apply (simp only: case_exception_or_result_Result)
         apply runs_to_vcg
-        subgoal by (rule g1)
-        subgoal by (rule g2)
-        subgoal by (rule m1)
-        subgoal by (rule g4) (simp_all add: not_less)
+        subgoal by (rule step) simp_all
         subgoal by (rule m1)
         done
     qed
@@ -290,8 +197,7 @@ proof -
   have vo: "valid_buf s (outbuf_'' s) 32768" and dj: "\<forall>j < 32768. \<not> in_buf (dst_'' s) (unat (dst_cap_'' s)) (outbuf_'' s +\<^sub>p int j)"
     using m by (simp_all add: omem_ok_def)
   have W: "?W \<le> length ob" and ov: "\<forall>j < ?W. heap_w8 s (outbuf_'' s +\<^sub>p int j) = ob ! (length ob - ?W + j)"
-    and dd: "gz_dst_overflow_'' s = 0 \<longrightarrow> unat (gz_dst_len_'' s) = length ob - ?W \<and>
-       (\<forall>j < length ob - ?W. heap_w8 s (dst_'' s +\<^sub>p int j) = ob ! j)"
+    and dd: "dst_hold (take (length ob - ?W) ob) s"
     using ob by (simp_all add: obr_def)
   have h: "heap_w8 t = (heap_w8 s)(q := bv)"
     unfolding t_def q_def uW by simp
@@ -336,16 +242,12 @@ proof -
         using h qne[OF jW] ov W jW by (simp add: nth_append)
     qed
   qed
-  have dd2: "gz_dst_overflow_'' t = 0 \<longrightarrow> unat (gz_dst_len_'' t) = length (ob @ [bv]) - unat (outcnt_'' t) \<and>
-       (\<forall>j < length (ob @ [bv]) - unat (outcnt_'' t). heap_w8 t (dst_'' t +\<^sub>p int j) = (ob @ [bv]) ! j)"
-  proof
-    assume o0: "gz_dst_overflow_'' t = 0"
-    then have d0: "unat (gz_dst_len_'' s) = length ob - ?W" "\<forall>j < length ob - ?W. heap_w8 s (dst_'' s +\<^sub>p int j) = ob ! j"
-      using dd by (simp_all add: t_def)
-    have "heap_w8 t (dst_'' s +\<^sub>p int j) = (ob @ [bv]) ! j" if "j < length ob - ?W" for j
+  have dd2: "dst_hold (take (length (ob @ [bv]) - unat (outcnt_'' t)) (ob @ [bv])) t"
+  proof -
+    have tk: "take (length (ob @ [bv]) - unat (outcnt_'' t)) (ob @ [bv]) = take (length ob - ?W) ob"
+      using ut W by simp
+    have "heap_w8 t (dst_'' s +\<^sub>p int j) = heap_w8 s (dst_'' s +\<^sub>p int j)" if jc: "j < unat (dst_cap_'' s)" for j
     proof -
-      have jc: "j < unat (dst_cap_'' s)"
-        using that d0(1) ob by (simp add: obr_def)
       have "dst_'' s +\<^sub>p int j \<noteq> q"
       proof
         assume e: "dst_'' s +\<^sub>p int j = q"
@@ -354,21 +256,16 @@ proof -
         then show False
           using e dj lt jc by (metis in_buf_def)
       qed
-      moreover have "j < length ob"
-        using that by linarith
-      ultimately show ?thesis
-        using h d0(2) that by (simp add: nth_append)
+      then show ?thesis
+        using h by simp
     qed
-    then show "unat (gz_dst_len_'' t) = length (ob @ [bv]) - unat (outcnt_'' t) \<and>
-       (\<forall>j < length (ob @ [bv]) - unat (outcnt_'' t). heap_w8 t (dst_'' t +\<^sub>p int j) = (ob @ [bv]) ! j)"
-      using d0(1) ut W by (simp add: t_def)
+    then have "dst_hold (take (length ob - ?W) ob) t"
+      using dd by (subst dst_hold_cong[of t s]) (simp_all add: t_def)
+    then show ?thesis
+      using tk by simp
   qed
-  have lc: "unat (gz_dst_len_'' t) \<le> unat (dst_cap_'' t)"
-    using ob by (simp add: obr_def t_def)
-  have do2: "gz_dst_overflow_'' t \<noteq> 0 \<longrightarrow> unat (dst_cap_'' t) < length (ob @ [bv]) - unat (outcnt_'' t)"
-    using ob ut W by (simp add: obr_def t_def)
   show "obr (ob @ [bv]) (outcnt_''_update (\<lambda>a. a + 1) (heap_w8_update (\<lambda>a. a(outbuf_'' s +\<^sub>p uint (outcnt_'' s) := bv)) s))"
-    unfolding t_def[symmetric] obr_def using ut lt W ob2 dd2 lc do2 by (simp add: t_def)
+    unfolding t_def[symmetric] obr_def using ut lt W ob2 dd2 by (simp add: t_def)
 qed
 
 text \<open>The macros \<open>put_byte\<close> and \<open>put_short\<close> (inlined by the C parser), with the byte values as functions of the state.\<close>
@@ -625,7 +522,7 @@ definition bw_ok :: "bool list \<Rightarrow> lifted_globals \<Rightarrow> bool" 
 
 lemma ob_ok_bi [simp]:
   "ob_ok ob (bi_buf_''_update f s) = ob_ok ob s" "ob_ok ob (bi_valid_''_update g s) = ob_ok ob s"
-  by (simp_all add: ob_ok_def obr_def)
+  by (simp_all add: ob_ok_def obr_def dst_hold_def)
 
 lemma omem_ok_bi [simp]:
   "omem_ok (bi_buf_''_update f s) = omem_ok s" "omem_ok (bi_valid_''_update g s) = omem_ok s"

@@ -469,7 +469,7 @@ lemma cframe_trans: "cframe s u \<Longrightarrow> cframe u t \<Longrightarrow> c
   unfolding cframe_def using cerase_sel by (metis (no_types, lifting))
 
 lemma bw_ok_cl [simp]: "bw_ok B (compressed_len_''_update f t) = bw_ok B t"
-  by (simp add: bw_ok_def ob_ok_def obr_def pend_def)
+  by (simp add: bw_ok_def ob_ok_def obr_def pend_def dst_hold_def)
 
 lemma omem_ok_cl [simp]: "omem_ok (compressed_len_''_update f t) = omem_ok t"
   by (simp add: omem_ok_def valid_buf_def)
@@ -1029,7 +1029,7 @@ lemma bw_ok_sel:
     "gz_dst_len_'' t = gz_dst_len_'' s" "gz_dst_overflow_'' t = gz_dst_overflow_'' s" "heap_w8 t = heap_w8 s"
     "bi_buf_'' t = bi_buf_'' s" "bi_valid_'' t = bi_valid_'' s"
   shows "bw_ok B t = bw_ok B s"
-  unfolding bw_ok_def ob_ok_def obr_def pend_def assms ..
+  unfolding bw_ok_def ob_ok_def obr_def pend_def dst_hold_def assms ..
 
 lemma omem_ok_sel:
   assumes "outbuf_'' t = outbuf_'' s" "dst_'' t = dst_'' s" "dst_cap_'' t = dst_cap_'' s"

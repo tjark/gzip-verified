@@ -233,7 +233,9 @@
    (T15) With UNALIGNED_OK, longest_match (here longest_match_unaligned,
          T2) reads two bytes of the window at a time as *(ush*)p, which C
          leaves undefined at odd addresses and the C parser's alignment
-         guard rejects.  Such a load became USH_AT(i), which assembles the
+         guard rejects.  Such a load also breaks C's aliasing rule at any
+         address, because window is an array of uch read through an lvalue
+         of type ush.  Such a load became USH_AT(i), which assembles the
          two bytes window[i], window[i+1] in little-endian order (the byte
          order of all architectures above).  The code only compares such
          values for equality, which is the same in any byte order.

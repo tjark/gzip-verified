@@ -143,8 +143,9 @@ and produces a byte string `cs` with the following properties:
   the input `inp`: `gunzip cs = Some (inp, length cs)`. The specification
   checks the header, decodes the DEFLATE data, and checks the CRC-32 and the
   length in the trailer.
-- The overflow flag is set exactly when `cs` does not fit into the output
-  buffer. Otherwise the output buffer holds `cs`.
+- The output buffer holds the longest prefix of `cs` that fits into it, and
+  the overflow flag is set exactly when `cs` does not fit. Otherwise the
+  output buffer holds all of `cs`.
 - Running `unzip` on `cs` gives back the input. More precisely, take any state
   in which `cs` is stored in valid, non-overlapping buffers and the constant
   tables of `inflate.c` (`cplens`, `cplext`, `cpdist`, `cpdext`) hold their
@@ -232,8 +233,10 @@ others. The proofs state sizes such as `n` and `cap` with the type `ulg`, C's
 - **Gzip's unaligned loads.** With `UNALIGNED_OK`, Gzip reads two bytes of
   the window at once as `*(ush*)p`, at addresses that may be odd. C leaves
   such loads undefined, and the C parser's alignment guard rejects them.
+  They also break C's aliasing rule even at even addresses: `window` is an
+  array of `uch`, which may not be read through an lvalue of type `ush`.
   `deflate.c` assembles the 16-bit value from the two bytes instead (T15),
-  and the proofs are about that.
+  which avoids both problems, and the proofs are about that.
 - **The machine model.** The theorems are about AutoCorres2's translation of
   the C code for one target architecture, chosen by `L4V_ARCH`. That
   translation fixes the sizes of the C types and the semantics of the

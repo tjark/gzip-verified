@@ -51,8 +51,8 @@ text \<open>
   variable, set by \<open>set_level\<close>), with or without \<open>--rsyncable\<close> (the global \<open>rsync\<close>, set by
   \<open>set_rsync\<close>; with \<open>--rsyncable\<close> the input must be shorter than \<open>2^54\<close> bytes, so that the
   compressor's bit count cannot overflow), on input \<open>inp\<close> returns 0 and produces a gzip member \<open>cs\<close> (RFC 1952)
-  whose decoding by the specification \<^const>\<open>gunzip\<close> is \<open>inp\<close>. The output buffer \<open>out\<close> overflows
-  exactly when \<open>cs\<close> does not fit into its \<open>cap\<close> bytes; otherwise \<open>out\<close> holds \<open>cs\<close>. Moreover, the
+  whose decoding by the specification \<^const>\<open>gunzip\<close> is \<open>inp\<close>. The output buffer \<open>out\<close> of
+  \<open>cap\<close> bytes holds as much of \<open>cs\<close> as fits, and it overflows exactly when \<open>cs\<close> does not fit. Moreover, the
   decompressor \<open>unzip\<close>, run on \<open>cs\<close> in any suitable memory layout, returns 0 and reproduces
   \<open>inp\<close> in its output buffer as far as it fits; its overflow flag says whether all of \<open>inp\<close> fits.
 \<close>
@@ -64,8 +64,9 @@ theorem zip_round_trip:
     and et: "etabs_ok s" and ds: "descs_ok s" and cr: "ct_ready s"
     and lv: "1 \<le> sint (level_'' s)" "sint (level_'' s) \<le> 9" and nmo: "name_ok s nm name out cap work"
   shows "zip' p n out cap work nm stamp \<bullet> s \<lbrace>\<lambda>r t. r = Result 0 \<and> (\<exists>cs. gunzip cs = Some (inp, length cs) \<and>
-    (gz_dst_overflow_'' t = 0 \<longleftrightarrow> length cs \<le> unat cap) \<and>
-    (gz_dst_overflow_'' t = 0 \<longrightarrow> map (\<lambda>j. heap_w8 t (out +\<^sub>p int j)) [0..<unat (gz_dst_len_'' t)] = cs) \<and>
+    unat (gz_dst_len_'' t) = min (length cs) (unat cap) \<and>
+    (gz_dst_overflow_'' t \<noteq> 0 \<longleftrightarrow> unat cap < length cs) \<and>
+    (\<forall>j < min (length cs) (unat cap). heap_w8 t (out +\<^sub>p int j) = cs ! j) \<and>
     (\<forall>s' q n' outp cap' work'. unzip_pre s' q cs n' outp cap' work' \<longrightarrow>
        unzip' q n' outp cap' work' \<bullet> s' \<lbrace>\<lambda>r' t'.
          r' = Result 0 \<and> unat (gz_dst_len_'' t') = min (length inp) (unat cap') \<and>
@@ -91,7 +92,7 @@ proof -
       have sz': "length inp \<le> 2 ^ 62"
         using sz by simp
       show ?thesis
-        using q e g lg unzip_inverse[OF _ g sz'] by (intro exI[of _ gz]) simp
+        using q e g lg unzip_inverse[OF _ g sz'] by (intro exI[of _ gz]) (simp add: outfacts_def)
     qed
     done
 qed

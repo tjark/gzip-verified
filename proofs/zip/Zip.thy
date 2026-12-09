@@ -490,7 +490,7 @@ lemma ob_ok_cong:
   assumes "cf t = cf s" "heap_w8 t = heap_w8 s" "outcnt_'' t = outcnt_'' s" "gz_dst_len_'' t = gz_dst_len_'' s"
     "gz_dst_overflow_'' t = gz_dst_overflow_'' s"
   shows "ob_ok ob t = ob_ok ob s" "omem_ok t = omem_ok s"
-  using assms cf_sel[OF assms(1)] by (simp_all add: ob_ok_def obr_def omem_ok_def valid_buf_def)
+  using assms cf_sel[OF assms(1)] by (simp_all add: ob_ok_def obr_def dst_hold_def omem_ok_def valid_buf_def)
 
 end
 
@@ -534,10 +534,7 @@ theorem zip'_correct_pre:
   shows "zip' p n out cap work nm stamp \<bullet> s \<lbrace>\<lambda>r t. r = Result 0 \<and> (\<exists>ds c bl pad. bl \<noteq> [] \<and> (\<forall>b\<in>set bl. blk_ok b) \<and>
     bytes_bits ds = blocks_bits 0 bl @ pad \<and> length pad < 8 \<and> lz_decode (concat (map blk_toks bl)) [] = Some inp \<and>
     crc_of c inp \<and>
-    (gz_dst_overflow_'' t = 0 \<longleftrightarrow>
-       length (pre @ ds @ le32 (UCAST(addr_bitsize \<rightarrow> 32) c) @ le32 (word_of_nat (length inp))) \<le> unat cap) \<and>
-    (gz_dst_overflow_'' t = 0 \<longrightarrow> map (\<lambda>j. heap_w8 t (out +\<^sub>p int j)) [0..<unat (gz_dst_len_'' t)] =
-       pre @ ds @ le32 (UCAST(addr_bitsize \<rightarrow> 32) c) @ le32 (word_of_nat (length inp))))\<rbrace>"
+    outfacts (pre @ ds @ le32 (UCAST(addr_bitsize \<rightarrow> 32) c) @ le32 (word_of_nat (length inp))) out cap t)\<rbrace>"
 proof -
   define W where "W = heap_gz_work_C s work"
   define s1 where "s1 = s\<lparr>inbuf_'' := inbuf_C W, outbuf_'' := outbuf_C W, d_buf_'' := d_buf_C W, window_'' := window_C W,
@@ -558,7 +555,7 @@ proof -
   have om1: "omem_ok s1"
     using m1 unfolding mem_inv_def by blast
   have ob1: "ob_ok [] s1"
-    unfolding ob_ok_def obr_def s1_def by simp
+    unfolding ob_ok_def obr_def dst_hold_def s1_def by simp
   have et1: "etabs_ok s1"
     by (rule etabs_ok_cong[THEN iffD2, OF _ _ et]) (simp_all add: s1_def)
   have ds1: "descs_ok s1"
@@ -759,18 +756,12 @@ proof -
                         unfolding ucast_scast_bytes_in bi5 by simp
                       have obG: "ob_ok G t10" and z10: "outcnt_'' t10 = 0"
                         using pF b8 bw8 c6 unfolding G_def put_long_le32[symmetric] getcrc'_def by simp_all
-                      have o6: "gz_dst_overflow_'' t10 = 0 \<longrightarrow> unat (gz_dst_len_'' t10) = length G \<and>
-                          (\<forall>j < length G. heap_w8 t10 (dst_'' t10 +\<^sub>p int j) = G ! j)"
-                        "gz_dst_overflow_'' t10 \<noteq> 0 \<longrightarrow> unat (dst_cap_'' t10) < length G"
-                        "unat (gz_dst_len_'' t10) \<le> unat (dst_cap_'' t10)"
-                        using obG z10 unfolding ob_ok_def obr_def by simp_all
-                      have M: "map (\<lambda>j. heap_w8 t10 (out +\<^sub>p int j)) [0..<unat (gz_dst_len_'' t10)] = G"
-                        if "gz_dst_overflow_'' t10 = 0"
-                        using o6(1) d10 that by (intro nth_equalityI) simp_all
-                      have F: "gz_dst_overflow_'' t10 = 0 \<longleftrightarrow> length G \<le> unat cap"
-                        using o6 d10 by (cases "gz_dst_overflow_'' t10 = 0") auto
+                      have o6: "dst_hold G t10"
+                        using obG z10 unfolding ob_ok_def obr_def by simp
+                      have F: "outfacts G out cap t10"
+                        using dst_hold_outfacts[OF o6] d10 by simp
                       show ?thesis
-                        using bl lz bits pad8 crc5 M F unfolding G_def by blast
+                        using bl lz bits pad8 crc5 F unfolding G_def by blast
                     qed
                     done
                 qed
@@ -959,18 +950,12 @@ proof -
                         unfolding ucast_scast_bytes_in bi5 by simp
                       have obG: "ob_ok G t10" and z10: "outcnt_'' t10 = 0"
                         using pF b8 bw8 c6 unfolding G_def put_long_le32[symmetric] getcrc'_def by simp_all
-                      have o6: "gz_dst_overflow_'' t10 = 0 \<longrightarrow> unat (gz_dst_len_'' t10) = length G \<and>
-                          (\<forall>j < length G. heap_w8 t10 (dst_'' t10 +\<^sub>p int j) = G ! j)"
-                        "gz_dst_overflow_'' t10 \<noteq> 0 \<longrightarrow> unat (dst_cap_'' t10) < length G"
-                        "unat (gz_dst_len_'' t10) \<le> unat (dst_cap_'' t10)"
-                        using obG z10 unfolding ob_ok_def obr_def by simp_all
-                      have M: "map (\<lambda>j. heap_w8 t10 (out +\<^sub>p int j)) [0..<unat (gz_dst_len_'' t10)] = G"
-                        if "gz_dst_overflow_'' t10 = 0"
-                        using o6(1) d10 that by (intro nth_equalityI) simp_all
-                      have F: "gz_dst_overflow_'' t10 = 0 \<longleftrightarrow> length G \<le> unat cap"
-                        using o6 d10 by (cases "gz_dst_overflow_'' t10 = 0") auto
+                      have o6: "dst_hold G t10"
+                        using obG z10 unfolding ob_ok_def obr_def by simp
+                      have F: "outfacts G out cap t10"
+                        using dst_hold_outfacts[OF o6] d10 by simp
                       show ?thesis
-                        using bl lz bits pad8 crc5 M F unfolding G_def by blast
+                        using bl lz bits pad8 crc5 F unfolding G_def by blast
                     qed
                     done
                 qed
@@ -998,10 +983,7 @@ theorem zip'_correct:
   shows "zip' p n out cap work nm stamp \<bullet> s \<lbrace>\<lambda>r t. r = Result 0 \<and> (\<exists>ds c bl pad. bl \<noteq> [] \<and> (\<forall>b\<in>set bl. blk_ok b) \<and>
     bytes_bits ds = blocks_bits 0 bl @ pad \<and> length pad < 8 \<and> lz_decode (concat (map blk_toks bl)) [] = Some inp \<and>
     crc_of c inp \<and>
-    (gz_dst_overflow_'' t = 0 \<longleftrightarrow>
-       length (H @ ds @ le32 (UCAST(addr_bitsize \<rightarrow> 32) c) @ le32 (word_of_nat (length inp))) \<le> unat cap) \<and>
-    (gz_dst_overflow_'' t = 0 \<longrightarrow> map (\<lambda>j. heap_w8 t (out +\<^sub>p int j)) [0..<unat (gz_dst_len_'' t)] =
-       H @ ds @ le32 (UCAST(addr_bitsize \<rightarrow> 32) c) @ le32 (word_of_nat (length inp))))\<rbrace>"
+    outfacts (H @ ds @ le32 (UCAST(addr_bitsize \<rightarrow> 32) c) @ le32 (word_of_nat (length inp))) out cap t)\<rbrace>"
 proof -
   interpret Z: zip_pre where pre = H
     by unfold_locales

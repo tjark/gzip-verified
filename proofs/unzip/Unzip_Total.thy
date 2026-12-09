@@ -270,16 +270,6 @@ definition ubody :: "(int + unit, unit, lifted_globals) exn_monad" where
      when (method < 0) (throw (Inr ()))
    }"
 
-text \<open>
-  The output so far is \<open>X\<close>: the buffer \<open>outp\<close> of \<open>cap\<close> bytes holds as much of it as fits, and the
-  overflow flag says whether all of it fits.
-\<close>
-
-definition outfacts :: "byte list \<Rightarrow> 8 word ptr \<Rightarrow> ulg \<Rightarrow> lifted_globals \<Rightarrow> bool" where
-  "outfacts X outp cap t \<longleftrightarrow> unat (gz_dst_len_'' t) = min (length X) (unat cap) \<and>
-     (gz_dst_overflow_'' t \<noteq> 0 \<longleftrightarrow> unat cap < length X) \<and>
-     (\<forall>j < min (length X) (unat cap). heap_w8 t (outp +\<^sub>p int j) = X ! j)"
-
 lemma ust_outfacts: "ust cs X t \<Longrightarrow> outfacts X (dst_'' t) (dst_cap_'' t) t"
   by (simp add: ust_def outfacts_def dst_hold_def)
 

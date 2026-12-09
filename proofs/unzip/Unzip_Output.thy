@@ -72,6 +72,19 @@ lemma dst_hold_upd [simp]:
   "dst_hold xs (bytes_in_''_update f17 s) = dst_hold xs s"
   by (simp_all add: dst_hold_def)
 
+text \<open>
+  The output is \<open>X\<close>: the buffer \<open>outp\<close> of \<open>cap\<close> bytes holds as much of it as fits, and the
+  overflow flag says whether all of it fits.
+\<close>
+
+definition outfacts :: "byte list \<Rightarrow> 8 word ptr \<Rightarrow> ulg \<Rightarrow> lifted_globals \<Rightarrow> bool" where
+  "outfacts X outp cap t \<longleftrightarrow> unat (gz_dst_len_'' t) = min (length X) (unat cap) \<and>
+     (gz_dst_overflow_'' t \<noteq> 0 \<longleftrightarrow> unat cap < length X) \<and>
+     (\<forall>j < min (length X) (unat cap). heap_w8 t (outp +\<^sub>p int j) = X ! j)"
+
+lemma dst_hold_outfacts: "dst_hold X t \<Longrightarrow> outfacts X (dst_'' t) (dst_cap_'' t) t"
+  by (simp add: dst_hold_def outfacts_def)
+
 definition out_lim :: nat where
   "out_lim = 2 ^ 62"
 

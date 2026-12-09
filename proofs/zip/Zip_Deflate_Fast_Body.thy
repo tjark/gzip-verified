@@ -457,15 +457,14 @@ proof -
     and r: "0 \<le> sint (bi_valid_'' s)" "sint (bi_valid_'' s) \<le> 16" "\<forall>n. nat (sint (bi_valid_'' s)) \<le> n \<longrightarrow> \<not> bit (bi_buf_'' s) n"
     using bw unfolding bw_ok_def by blast
   define ob where "ob = pre @ ob0"
-  have o1: "unat (outcnt_'' s) \<le> 32768" "unat (outcnt_'' s) \<le> length ob" "unat (gz_dst_len_'' s) \<le> unat (dst_cap_'' s)"
+  have o1: "unat (outcnt_'' s) \<le> 32768" "unat (outcnt_'' s) \<le> length ob"
     "\<forall>j < unat (outcnt_'' s). heap_w8 s (outbuf_'' s +\<^sub>p int j) = ob ! (length ob - unat (outcnt_'' s) + j)"
-    "gz_dst_overflow_'' s = 0 \<longrightarrow> unat (gz_dst_len_'' s) = length ob - unat (outcnt_'' s) \<and>
-        (\<forall>j < length ob - unat (outcnt_'' s). heap_w8 s (dst_'' s +\<^sub>p int j) = ob ! j)"
-    "unat (outcnt_'' s) < 32768"
-    "gz_dst_overflow_'' s \<noteq> 0 \<longrightarrow> unat (dst_cap_'' s) < length ob - unat (outcnt_'' s)"
+    "dst_hold (take (length ob - unat (outcnt_'' s)) ob) s" "unat (outcnt_'' s) < 32768"
     using ob unfolding ob_ok_def obr_def ob_def[symmetric] by simp_all
+  have dt: "dst_hold (take (length ob - unat (outcnt_'' s)) ob) t"
+    using o1(4) by (subst dst_hold_cong[of t s]) (use q h2 in simp_all)
   have obt: "ob_ok ob t"
-    unfolding ob_ok_def obr_def q using o1 h1 h2 by (timed 60 \<open>auto\<close>)
+    unfolding ob_ok_def obr_def q using o1 h1 dt by simp
   have pe: "pend t = pend s"
     unfolding pend_def q ..
   have ex: "\<exists>ob'. ob_ok (pre @ ob') t \<and> B = bytes_bits ob' @ pend t"
