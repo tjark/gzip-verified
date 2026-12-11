@@ -17,10 +17,11 @@ theorem inflate_block_total:
   assumes st: "dec_state cs obs i os s" and i8: "i \<le> 8 * length cs"
     and us: "unat (huft_used_'' s) = used" "used \<le> 4000" and pv: "pool_valid s" and ct: "ctabs_ok s"
     and RL: "8 * length cs + 2 ^ 20 \<le> R" and bud: "length obs + length os + 258 * (R - i) \<le> out_lim"
+    and ve: "IS_VALID(32 word) s (mptr ep)"
   defines "fin \<equiv> pbits cs i 1" and "ty \<equiv> pbits cs (i + 1) 2"
-  shows "inflate_block' \<bullet> s \<lbrace>\<lambda>r t. r \<noteq> Result 0 \<or> (\<exists>i3 os2 ts. dec_state cs obs i3 os2 t \<and> i < i3 \<and>
+  shows "inflate_block' ep \<bullet> s \<lbrace>\<lambda>r t. r \<noteq> Result 0 \<or> (\<exists>i3 os2 ts. dec_state cs obs i3 os2 t \<and> i < i3 \<and>
     (src_eof_'' t = 0 \<longrightarrow> lz_decode ts os = Some os2) \<and> length obs + length os2 + 258 * (R - i3) \<le> out_lim \<and>
-    ((inflate_e_'' t = 0) \<longleftrightarrow> fin = 0) \<and> dst_cap_'' t = dst_cap_'' s \<and> pool_valid t \<and> dst_'' t = dst_'' s \<and>
+    ((heap_w32 t (mptr ep) = 0) \<longleftrightarrow> fin = 0) \<and> dst_cap_'' t = dst_cap_'' s \<and> pool_valid t \<and> dst_'' t = dst_'' s \<and>
     ctabs_ok t \<and> gfr s t \<and>
     (i3 \<le> 8 * length cs \<longrightarrow> blk_decT ty (bytes_bits cs) (i + 3) = Some (ts, i3)))\<rbrace>"
 proof -
@@ -67,15 +68,18 @@ proof -
         ultimately show ?thesis
           by (metis unat_eq_zero)
       qed
-      define u1' where "u1' = inflate_e_''_update (\<lambda>old. e) u1"
+      define u1' where "u1' = heap_w32_update (\<lambda>h. h(mptr ep := UCAST(32 signed \<rightarrow> 32) e)) u1"
+      have hu1: "heap_typing u1 = heap_typing s"
+        using arg_cong[OF e1, of heap_typing] by (simp add: dec_erase_def oerase_def)
       have st1': "dec_statel cs obs i1 os (b1 >> 1) (k1 - 1) w u1'" and o1': "outcnt_'' u1' = w \<or> src_eof_'' u1' \<noteq> 0 \<and> outcnt_'' u1' = 0"
         using st1 o1 by (simp_all add: u1'_def)
       show ?thesis
         unfolding r
         apply (simp only: Result_eq_Result res_exc_triv simp_thms prod.case case_exception_or_result_Result)
         apply runs_to_vcg
-        apply (fold e_def u1'_def)
-        apply (rule runs_to_weaken[OF NBU_fieldp[OF st1' o1' W2 M3]])
+        subgoal using ve hu1 by simp
+        apply (fold e_def)
+        apply (rule runs_to_weaken[OF NBU_fieldp[OF st1' o1' W2 M3, unfolded u1'_def]])
         subgoal premises p2 for r2 u2
         proof -
           obtain b2 k2 where r2: "r2 = Result (b2, k2)"
@@ -83,7 +87,7 @@ proof -
             and ty4': "pbits cs i1 (unat (2 :: 32 word)) < 2 ^ unat (2 :: 32 word)"
             and st2': "dec_statel cs obs (i1 + unat (2 :: 32 word)) os (b2 >> unat (2 :: 32 word)) (k2 - 2) w u2" and o2: "outcnt_'' u2 = w \<or> src_eof_'' u2 \<noteq> 0 \<and> outcnt_'' u2 = 0"
             and e2: "dec_erase (oerase u2) = dec_erase (oerase u1')"
-            using p2 by blast
+            using p2 unfolding u1'_def by blast
           have u2w: "unat (2 :: 32 word) = 2" "i1 + 2 = i2" "pbits cs i1 2 = ty"
             unfolding i1_def i2_def ty_def by simp_all
           have mv2: "u32_of_ulg b2 AND 3 = (of_nat ty :: 32 word)" and ty4: "ty < 4"
@@ -93,25 +97,29 @@ proof -
           obtain osr where stu: "dec_state cs obs i2 osr u" and osl: "length osr \<le> length os"
             and ose: "src_eof_'' u2 = 0 \<longrightarrow> osr = os"
             using statel_writeback_eof[OF st2 o2] unfolding u_def by blast
-          have du0: "doe u = (doe s)\<lparr>inflate_e_'' := e\<rparr>"
+          have du0: "doe u = heap_w32_update (\<lambda>h. h(mptr ep := UCAST(32 signed \<rightarrow> 32) e)) (doe s)"
           proof -
             have "doe u = doe u2"
               by (simp add: u_def doe_def dec_erase_def out_erase_def)
             also have "\<dots> = doe u1'"
               by (rule doe_oerase[OF e2])
-            also have "\<dots> = inflate_e_''_update (\<lambda>_. e) (doe u1)"
+            also have "\<dots> = heap_w32_update (\<lambda>h. h(mptr ep := UCAST(32 signed \<rightarrow> 32) e)) (doe u1)"
               unfolding u1'_def by (rule doe_e)
-            also have "\<dots> = inflate_e_''_update (\<lambda>_. e) (doe s)"
+            also have "\<dots> = heap_w32_update (\<lambda>h. h(mptr ep := UCAST(32 signed \<rightarrow> 32) e)) (doe s)"
               using doe_oerase[OF e1] by simp
             finally show ?thesis
               by simp
           qed
-          have ue: "inflate_e_'' u = e"
+          have ue: "heap_w32 u (mptr ep) = UCAST(32 signed \<rightarrow> 32) e"
             by (rule doe_e_eq[OF du0])
-          have du: "doe u = inflate_e_''_update (\<lambda>_. inflate_e_'' u) (doe s)"
-            using du0 ue by simp
-          have eu: "(inflate_e_'' u = 0) \<longleftrightarrow> fin = 0"
-            using ue ee by simp
+          have du: "doe u = heap_w32_update (\<lambda>_. heap_w32 u) (doe s)"
+            using arg_cong[OF du0, of "\<lambda>y. heap_w32_update (\<lambda>_. heap_w32 u) y"] by (simp add: doe_def dec_erase_def out_erase_def)
+          have eu: "(heap_w32 u (mptr ep) = 0) \<longleftrightarrow> fin = 0"
+            using ue ee by (simp add: ucast_eq_0)
+          have hu: "heap_typing u = heap_typing s"
+            using arg_cong[OF du0, of heap_typing] by (simp add: doe_def dec_erase_def out_erase_def)
+          have veu: "IS_VALID(32 word) u (mptr ep)"
+            using ve hu by simp
           have ctu: "ctabs_ok u"
           proof -
             have "heap_w16 (doe u) = heap_w16 (doe s)" "IS_VALID(16 word) (doe u) = IS_VALID(16 word) (doe s)"
@@ -167,7 +175,7 @@ proof -
                   "(of_nat ty :: 32 word) = 1 \<longleftrightarrow> ty = 1"
                   by (auto simp: word_unat_eq_iff)
               qed
-              have fin_e: "(inflate_e_'' t = 0) \<longleftrightarrow> fin = 0" if "inflate_e_'' t = inflate_e_'' u" for t
+              have fin_e: "(heap_w32 t (mptr ep) = 0) \<longleftrightarrow> fin = 0" if "heap_w32 t (mptr ep) = heap_w32 u (mptr ep)" for t
                 using that eu by simp
               consider "ty = 0" | "ty = 1" | "ty = 2" | "ty = 3"
                 using ty4 by arith
@@ -195,7 +203,7 @@ proof -
                     have osq: "osr = os" if "src_eof_'' t = 0"
                       using mo that ose by (auto simp: u_def)
                     have EX: "\<exists>i3 os2 ts. dec_state cs obs i3 os2 t \<and> i < i3 \<and> (src_eof_'' t = 0 \<longrightarrow> lz_decode ts os = Some os2) \<and>
-                        length obs + length os2 + 258 * (R - i3) \<le> out_lim \<and> ((inflate_e_'' t = 0) \<longleftrightarrow> fin = 0) \<and>
+                        length obs + length os2 + 258 * (R - i3) \<le> out_lim \<and> ((heap_w32 t (mptr ep) = 0) \<longleftrightarrow> fin = 0) \<and>
                         dst_cap_'' t = dst_cap_'' s \<and> pool_valid t \<and> dst_'' t = dst_'' s \<and> ctabs_ok t \<and> gfr s t \<and>
                         (i3 \<le> 8 * length cs \<longrightarrow> blk_decT 0 (bytes_bits cs) (i + 3) = Some (ts, i3))"
                       apply (rule exI[of _ i'], rule exI[of _ "osr @ xs"], rule exI[of _ "map Lit xs"])
@@ -221,7 +229,8 @@ proof -
                       "length obs + length os' + 258 * (R - i') \<le> out_lim"
                       "i' \<le> 8 * length cs \<longrightarrow> inflate_codes fixed_lit_lens fixed_dist_lens (bytes_bits cs) i2 = Some (toks, i')"
                       "dst_cap_'' t = dst_cap_'' u" "pool_valid t" "ble t = ble u"
-                      using w True by blast
+                      "heap_w32 t (mptr ep) = heap_w32 u (mptr ep)"
+                      using w True veu by blast
                     have ii: "i < i'"
                       using w1(2) unfolding i2_def by simp
                     have mo: "src_eof_'' u \<noteq> 0 \<longrightarrow> src_eof_'' t \<noteq> 0"
@@ -231,11 +240,11 @@ proof -
                     have lzg: "src_eof_'' t = 0 \<longrightarrow> lz_decode toks os = Some os'"
                       using osq w1(3) by auto
                     have EX: "\<exists>i3 os2 ts. dec_state cs obs i3 os2 t \<and> i < i3 \<and> (src_eof_'' t = 0 \<longrightarrow> lz_decode ts os = Some os2) \<and>
-                        length obs + length os2 + 258 * (R - i3) \<le> out_lim \<and> ((inflate_e_'' t = 0) \<longleftrightarrow> fin = 0) \<and>
+                        length obs + length os2 + 258 * (R - i3) \<le> out_lim \<and> ((heap_w32 t (mptr ep) = 0) \<longleftrightarrow> fin = 0) \<and>
                         dst_cap_'' t = dst_cap_'' s \<and> pool_valid t \<and> dst_'' t = dst_'' s \<and> ctabs_ok t \<and> gfr s t \<and>
                         (i3 \<le> 8 * length cs \<longrightarrow> blk_decT (Suc 0) (bytes_bits cs) (i + 3) = Some (ts, i3))"
                       apply (rule exI[of _ i'], rule exI[of _ os'], rule exI[of _ toks])
-                      using w1 ii ble_sel(3,4)[OF w1(8)] fin_e[of t] fr ctabs_ok_ble[OF w1(8)] ctu gfr_ble[OF w1(8) du0] lzg 2
+                      using w1 ii ble_sel(3,4)[OF w1(8)] fin_e[OF w1(9)] fr ctabs_ok_ble[OF w1(8)] ctu gfr_ble[OF w1(8) du0] lzg 2
                       unfolding i2_def by (simp add: blk_decT_def)
                     show ?thesis
                       using EX by blast
@@ -257,7 +266,8 @@ proof -
                       "length obs + length os' + 258 * (R - i') \<le> out_lim"
                       "i' \<le> 8 * length cs \<longrightarrow> inflate_dynamic (bytes_bits cs) i2 = Some (toks, i')"
                       "dst_cap_'' t = dst_cap_'' u" "pool_valid t" "ble t = ble u"
-                      using w True by blast
+                      "heap_w32 t (mptr ep) = heap_w32 u (mptr ep)"
+                      using w True veu by blast
                     have ii: "i < i'"
                       using w1(2) unfolding i2_def by simp
                     have mo: "src_eof_'' u \<noteq> 0 \<longrightarrow> src_eof_'' t \<noteq> 0"
@@ -267,11 +277,11 @@ proof -
                     have lzg: "src_eof_'' t = 0 \<longrightarrow> lz_decode toks os = Some os'"
                       using osq w1(3) by auto
                     have EX: "\<exists>i3 os2 ts. dec_state cs obs i3 os2 t \<and> i < i3 \<and> (src_eof_'' t = 0 \<longrightarrow> lz_decode ts os = Some os2) \<and>
-                        length obs + length os2 + 258 * (R - i3) \<le> out_lim \<and> ((inflate_e_'' t = 0) \<longleftrightarrow> fin = 0) \<and>
+                        length obs + length os2 + 258 * (R - i3) \<le> out_lim \<and> ((heap_w32 t (mptr ep) = 0) \<longleftrightarrow> fin = 0) \<and>
                         dst_cap_'' t = dst_cap_'' s \<and> pool_valid t \<and> dst_'' t = dst_'' s \<and> ctabs_ok t \<and> gfr s t \<and>
                         (i3 \<le> 8 * length cs \<longrightarrow> blk_decT 2 (bytes_bits cs) (i + 3) = Some (ts, i3))"
                       apply (rule exI[of _ i'], rule exI[of _ os'], rule exI[of _ toks])
-                      using w1 ii ble_sel(3,4)[OF w1(8)] fin_e[of t] fr ctabs_ok_ble[OF w1(8)] ctu gfr_ble[OF w1(8) du0] lzg 3
+                      using w1 ii ble_sel(3,4)[OF w1(8)] fin_e[OF w1(9)] fr ctabs_ok_ble[OF w1(8)] ctu gfr_ble[OF w1(8) du0] lzg 3
                       unfolding i2_def by (simp add: blk_decT_def)
                     show ?thesis
                       using EX by blast

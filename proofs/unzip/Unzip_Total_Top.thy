@@ -144,21 +144,22 @@ lemma block_stepT:
     and RL: "8 * length cs + 2 ^ 20 \<le> R" and bud: "length obs + length os + 258 * (R - i) \<le> out_lim"
     and sr: "\<forall>ts' iE. inflate_blocks (bytes_bits cs) i = Some (ts', iE) \<longrightarrow>
        inflate_blocks (bytes_bits cs) i0 = Some (toks @ ts', iE)"
-  shows "inflate_block' \<bullet> t \<lbrace>\<lambda>r t2. r \<noteq> Result 0 \<or> (dst_cap_'' t2 = dst_cap_'' t \<and> dst_'' t2 = dst_'' t \<and>
+    and ve: "IS_VALID(32 word) t (mptr ep)"
+  shows "inflate_block' ep \<bullet> t \<lbrace>\<lambda>r t2. r \<noteq> Result 0 \<or> (dst_cap_'' t2 = dst_cap_'' t \<and> dst_'' t2 = dst_'' t \<and>
      pool_valid t2 \<and> ctabs_ok t2 \<and> gfr t t2 \<and>
      (\<exists>i2 os2 toks2. dec_state cs obs i2 os2 t2 \<and> i < i2 \<and> lz_decode toks2 [] = Some os2 \<and>
         length obs + length os2 + 258 * (R - i2) \<le> out_lim \<and>
         (src_eof_'' t2 = 0 \<longrightarrow>
-          (inflate_e_'' t2 = 0 \<longrightarrow> (\<forall>ts' iE. inflate_blocks (bytes_bits cs) i2 = Some (ts', iE) \<longrightarrow>
+          (heap_w32 t2 (mptr ep) = 0 \<longrightarrow> (\<forall>ts' iE. inflate_blocks (bytes_bits cs) i2 = Some (ts', iE) \<longrightarrow>
              inflate_blocks (bytes_bits cs) i0 = Some (toks2 @ ts', iE))) \<and>
-          (inflate_e_'' t2 \<noteq> 0 \<longrightarrow> inflate_blocks (bytes_bits cs) i0 = Some (toks2, i2)))))\<rbrace>"
+          (heap_w32 t2 (mptr ep) \<noteq> 0 \<longrightarrow> inflate_blocks (bytes_bits cs) i0 = Some (toks2, i2)))))\<rbrace>"
 proof -
   have i8: "i \<le> 8 * length cs"
     by (rule dec_state_eof_pos[OF st e0])
   have u0: "(0::nat) \<le> 4000"
     by simp
   show ?thesis
-    apply (rule runs_to_weaken[OF inflate_block_total[OF st i8 us u0 pv ct RL bud]])
+    apply (rule runs_to_weaken[OF inflate_block_total[OF st i8 us u0 pv ct RL bud ve]])
     subgoal premises p for r t2
     proof (cases "r = Result 0")
       case False
@@ -166,12 +167,12 @@ proof -
     next
       case True
       obtain i3 os2 tk where q: "dec_state cs obs i3 os2 t2" "i < i3" "src_eof_'' t2 = 0 \<longrightarrow> lz_decode tk os = Some os2"
-        "length obs + length os2 + 258 * (R - i3) \<le> out_lim" "(inflate_e_'' t2 = 0) \<longleftrightarrow> pbits cs i 1 = 0"
+        "length obs + length os2 + 258 * (R - i3) \<le> out_lim" "(heap_w32 t2 (mptr ep) = 0) \<longleftrightarrow> pbits cs i 1 = 0"
         "dst_cap_'' t2 = dst_cap_'' t" "pool_valid t2" "dst_'' t2 = dst_'' t" "ctabs_ok t2" "gfr t t2"
         "i3 \<le> 8 * length cs \<longrightarrow> blk_decT (pbits cs (i + 1) 2) (bytes_bits cs) (i + 3) = Some (tk, i3)"
       proof -
         from p True have "\<exists>i3 os2 ts. dec_state cs obs i3 os2 t2 \<and> i < i3 \<and> (src_eof_'' t2 = 0 \<longrightarrow> lz_decode ts os = Some os2) \<and>
-          length obs + length os2 + 258 * (R - i3) \<le> out_lim \<and> (inflate_e_'' t2 = 0) = (pbits cs i 1 = 0) \<and>
+          length obs + length os2 + 258 * (R - i3) \<le> out_lim \<and> (heap_w32 t2 (mptr ep) = 0) = (pbits cs i 1 = 0) \<and>
           dst_cap_'' t2 = dst_cap_'' t \<and> pool_valid t2 \<and> dst_'' t2 = dst_'' t \<and> ctabs_ok t2 \<and> gfr t t2 \<and>
           (i3 \<le> 8 * length cs \<longrightarrow> blk_decT (pbits cs (i + 1) 2) (bytes_bits cs) (i + 3) = Some (ts, i3))"
           by simp
@@ -186,9 +187,9 @@ proof -
       have f2: "pbits cs i 1 < 2"
         using pbits_less[of cs i 1] by simp
       have sr2: "src_eof_'' t2 = 0 \<longrightarrow>
-          (inflate_e_'' t2 = 0 \<longrightarrow> (\<forall>ts' iE. inflate_blocks (bytes_bits cs) i3 = Some (ts', iE) \<longrightarrow>
+          (heap_w32 t2 (mptr ep) = 0 \<longrightarrow> (\<forall>ts' iE. inflate_blocks (bytes_bits cs) i3 = Some (ts', iE) \<longrightarrow>
              inflate_blocks (bytes_bits cs) i0 = Some ((toks @ tk) @ ts', iE))) \<and>
-          (inflate_e_'' t2 \<noteq> 0 \<longrightarrow> inflate_blocks (bytes_bits cs) i0 = Some (toks @ tk, i3))"
+          (heap_w32 t2 (mptr ep) \<noteq> 0 \<longrightarrow> inflate_blocks (bytes_bits cs) i0 = Some (toks @ tk, i3))"
       proof
         assume e2: "src_eof_'' t2 = 0"
         have b3: "i3 \<le> 8 * length cs"
@@ -198,12 +199,12 @@ proof -
         have i3b: "i + 3 \<le> 8 * length cs"
           using blk_dec_pos[OF bd] b3 by simp
         note IS = inflate_blocks_step[OF i3b bd]
-        show "(inflate_e_'' t2 = 0 \<longrightarrow> (\<forall>ts' iE. inflate_blocks (bytes_bits cs) i3 = Some (ts', iE) \<longrightarrow>
+        show "(heap_w32 t2 (mptr ep) = 0 \<longrightarrow> (\<forall>ts' iE. inflate_blocks (bytes_bits cs) i3 = Some (ts', iE) \<longrightarrow>
              inflate_blocks (bytes_bits cs) i0 = Some ((toks @ tk) @ ts', iE))) \<and>
-          (inflate_e_'' t2 \<noteq> 0 \<longrightarrow> inflate_blocks (bytes_bits cs) i0 = Some (toks @ tk, i3))"
+          (heap_w32 t2 (mptr ep) \<noteq> 0 \<longrightarrow> inflate_blocks (bytes_bits cs) i0 = Some (toks @ tk, i3))"
         proof (intro conjI impI allI)
           fix ts' iE
-          assume z: "inflate_e_'' t2 = 0" and ib: "inflate_blocks (bytes_bits cs) i3 = Some (ts', iE)"
+          assume z: "heap_w32 t2 (mptr ep) = 0" and ib: "inflate_blocks (bytes_bits cs) i3 = Some (ts', iE)"
           have "pbits cs i 1 \<noteq> 1"
             using z q(5) by simp
           then have "inflate_blocks (bytes_bits cs) i = Some (tk @ ts', iE)"
@@ -211,7 +212,7 @@ proof -
           then show "inflate_blocks (bytes_bits cs) i0 = Some ((toks @ tk) @ ts', iE)"
             using sr by simp
         next
-          assume nz: "inflate_e_'' t2 \<noteq> 0"
+          assume nz: "heap_w32 t2 (mptr ep) \<noteq> 0"
           have "pbits cs i 1 = 1"
             using nz q(5) f2 by simp
           then have "inflate_blocks (bytes_bits cs) i = Some (tk, i3)"
@@ -221,9 +222,9 @@ proof -
         qed
       qed
       have sr2': "src_eof_'' t2 = 0 \<longrightarrow>
-          (inflate_e_'' t2 = 0 \<longrightarrow> (\<forall>ts' iE. inflate_blocks (bytes_bits cs) i3 = Some (ts', iE) \<longrightarrow>
+          (heap_w32 t2 (mptr ep) = 0 \<longrightarrow> (\<forall>ts' iE. inflate_blocks (bytes_bits cs) i3 = Some (ts', iE) \<longrightarrow>
              inflate_blocks (bytes_bits cs) i0 = Some (tk2 @ ts', iE))) \<and>
-          (inflate_e_'' t2 \<noteq> 0 \<longrightarrow> inflate_blocks (bytes_bits cs) i0 = Some (tk2, i3))"
+          (heap_w32 t2 (mptr ep) \<noteq> 0 \<longrightarrow> inflate_blocks (bytes_bits cs) i0 = Some (tk2, i3))"
         using sr2 by (simp add: tk2_def)
       show ?thesis
         apply (rule disjI2)
@@ -242,29 +243,30 @@ qed
 
 subsection \<open>\<open>gzip_inflate\<close>\<close>
 
-theorem gzip_inflate_total:
+lemma gi_main_total:
   fixes s :: lifted_globals
   assumes init: "dec_state cs obs i0 [] (s\<lparr>outcnt_'' := 0, bk_'' := 0, bb_'' := 0, fresh_'' := 1, huft_used_'' := 0\<rparr>)"
     and e0: "src_eof_'' s = 0" and pv: "pool_valid s" and ct: "ctabs_ok s"
     and RL: "8 * length cs + 2 ^ 20 \<le> R" and bud: "length obs + 258 * (R - i0) \<le> out_lim"
-  shows "gzip_inflate' \<bullet> s \<lbrace>\<lambda>r t. r \<noteq> Result 0 \<or> src_eof_'' t \<noteq> 0 \<or>
+    and ve: "IS_VALID(32 word) s (mptr ep)"
+  shows "gi_main ep \<bullet> s \<lbrace>\<lambda>r t. r \<noteq> Result 0 \<or> src_eof_'' t \<noteq> 0 \<or>
     (\<exists>ts iE out. inflate_blocks (bytes_bits cs) i0 = Some (ts, iE) \<and> lz_decode ts [] = Some out \<and>
      length obs + length out + 258 * (R - iE) \<le> out_lim \<and>
      dst_hold (obs @ out) t \<and> rd_ok cs ((iE + 7) div 8) t \<and> sint (bytes_out_'' t) = int (length obs + length out) \<and>
      crc_of (crc_'' t) out \<and> mem_ok t \<and> dst_'' t = dst_'' s \<and> dst_cap_'' t = dst_cap_'' s \<and> gfr s t)\<rbrace>"
 proof -
   define SR where "SR = (\<lambda>(t :: lifted_globals) i toks. src_eof_'' t = 0 \<longrightarrow>
-     (inflate_e_'' t = 0 \<longrightarrow> (\<forall>ts' iE. inflate_blocks (bytes_bits cs) i = Some (ts', iE) \<longrightarrow>
+     (heap_w32 t (mptr ep) = 0 \<longrightarrow> (\<forall>ts' iE. inflate_blocks (bytes_bits cs) i = Some (ts', iE) \<longrightarrow>
         inflate_blocks (bytes_bits cs) i0 = Some (toks @ ts', iE))) \<and>
-     (inflate_e_'' t \<noteq> 0 \<longrightarrow> inflate_blocks (bytes_bits cs) i0 = Some (toks, i)))"
+     (heap_w32 t (mptr ep) \<noteq> 0 \<longrightarrow> inflate_blocks (bytes_bits cs) i0 = Some (toks, i)))"
   define GI where "GI = (\<lambda>t :: lifted_globals. dst_cap_'' t = dst_cap_'' s \<and> dst_'' t = dst_'' s \<and> pool_valid t \<and> ctabs_ok t \<and>
      gfr s t \<and> (\<exists>i os toks. dec_state cs obs i os t \<and> lz_decode toks [] = Some os \<and>
         length obs + length os + 258 * (R - i) \<le> out_lim \<and> SR t i toks))"
-  define \<mu> where "\<mu> = (\<lambda>t :: lifted_globals. if inflate_e_'' t = 0 \<and> src_eof_'' t = 0 then Suc (8 * length cs - jpos t (bk_'' t)) else 0)"
+  define \<mu> where "\<mu> = (\<lambda>t :: lifted_globals. if heap_w32 t (mptr ep) = 0 \<and> src_eof_'' t = 0 then Suc (8 * length cs - jpos t (bk_'' t)) else 0)"
   define LI where "LI = (\<lambda>(r :: (int option, unit) exception_or_result) (t :: lifted_globals).
     (\<forall>e. r = Exn e \<longrightarrow> e \<noteq> 0) \<and> (\<forall>v. r = Result v \<longrightarrow> GI t))"
   have step: "GI t2 \<and> \<mu> t2 < \<mu> t"
-    if t: "inflate_e_'' t = 0" "src_eof_'' t = 0" "dec_state cs obs i os t"
+    if t: "heap_w32 t (mptr ep) = 0" "src_eof_'' t = 0" "dec_state cs obs i os t"
       and q: "dst_cap_'' t2 = dst_cap_'' s" "dst_'' t2 = dst_'' s" "pool_valid t2" "ctabs_ok t2" "gfr s t2"
         "dec_state cs obs i2 os2 t2" "i < i2" "lz_decode toks2 [] = Some os2"
         "length obs + length os2 + 258 * (R - i2) \<le> out_lim" "SR t2 i2 toks2"
@@ -277,7 +279,7 @@ proof -
     have i8: "i \<le> 8 * length cs"
       by (rule dec_state_eof_pos[OF t(3,2)])
     show "\<mu> t2 < \<mu> t"
-    proof (cases "inflate_e_'' t2 = 0 \<and> src_eof_'' t2 = 0")
+    proof (cases "heap_w32 t2 (mptr ep) = 0 \<and> src_eof_'' t2 = 0")
       case True
       have "jpos t2 (bk_'' t2) = i2" "i2 \<le> 8 * length cs"
         using dec_state_jpos[OF q(6)] dec_state_eof_pos[OF q(6)] True by simp_all
@@ -296,7 +298,7 @@ proof -
       inflate_blocks (bytes_bits cs) i0 = Some ([] @ ts', iE)"
     by simp
   show ?thesis
-    unfolding gzip_inflate_split
+    unfolding gi_main_def
     apply runs_to_vcg
     apply (rule runs_to_weaken[OF block_stepT[where obs = obs and i = i0 and os = "[]" and toks = "[]" and i0 = i0, OF _ _ lz0 _ _ _ RL _ sr0]])
     subgoal using init by simp
@@ -305,6 +307,7 @@ proof -
     subgoal using pv by (simp add: pool_valid_def)
     subgoal using ct by (simp add: ctabs_ok_def tab16_def)
     subgoal using bud by simp
+    subgoal using ve by simp
     subgoal premises p for r t1
     proof -
       from res_unit_ex[of r] obtain v where rv: "r = Result v" ..
@@ -341,7 +344,7 @@ proof -
             subgoal by (rule L1)
             subgoal premises x for vv t
             proof -
-              have g: "GI t" and nc: "\<not> (inflate_e_'' t = 0 \<and> src_eof_'' t = 0)"
+              have g: "GI t" and nc: "\<not> (heap_w32 t (mptr ep) = 0 \<and> src_eof_'' t = 0)"
                 using x unfolding LI_def by simp_all
               obtain i os toks where gi: "dec_state cs obs i os t" "lz_decode toks [] = Some os"
                 "length obs + length os + 258 * (R - i) \<le> out_lim" "SR t i toks"
@@ -357,7 +360,7 @@ proof -
                     using w by simp
                 next
                   case True
-                  have ne: "inflate_e_'' t \<noteq> 0"
+                  have ne: "heap_w32 t (mptr ep) \<noteq> 0"
                     using nc True by simp
                   have ib: "inflate_blocks (bytes_bits cs) i0 = Some (toks, i)"
                     using gi(4) True ne unfolding SR_def by simp
@@ -370,7 +373,7 @@ proof -
               using x unfolding LI_def by simp
             subgoal premises x for vv t
             proof -
-              have c: "inflate_e_'' t = 0" "src_eof_'' t = 0" and g: "GI t"
+              have c: "heap_w32 t (mptr ep) = 0" "src_eof_'' t = 0" and g: "GI t"
                 using x unfolding LI_def by simp_all
               obtain i os toks where gi: "dec_state cs obs i os t" "lz_decode toks [] = Some os"
                 "length obs + length os + 258 * (R - i) \<le> out_lim" "SR t i toks"
@@ -387,12 +390,14 @@ proof -
                 using gf(3) by (simp add: t0_def pool_valid_upd)
               have ct0: "ctabs_ok t0"
                 using gf(4) by (simp add: t0_def ctabs_ok_def tab16_def)
+              have vt0: "IS_VALID(32 word) t0 (mptr ep)"
+                using ve ble_sel(3)[OF gf(5)[unfolded gfr_def]] by (simp add: t0_def)
               have bud0: "length obs + length os + 258 * (R - i) \<le> out_lim"
                 using gi(3) gf(1) by (simp add: t0_def)
               have sr: "\<forall>ts' iE. inflate_blocks (bytes_bits cs) i = Some (ts', iE) \<longrightarrow>
                   inflate_blocks (bytes_bits cs) i0 = Some (toks @ ts', iE)"
                 using gi(4) c unfolding SR_def by simp
-              note BS = block_stepT[OF st0 e00 gi(2) us0 pv0 ct0 RL bud0 sr]
+              note BS = block_stepT[OF st0 e00 gi(2) us0 pv0 ct0 RL bud0 sr vt0]
               show ?thesis
                 unfolding gi_body_def
                 apply runs_to_vcg
@@ -440,6 +445,65 @@ proof -
         done
     qed
     done
+qed
+
+theorem gzip_inflate_total:
+  fixes s :: lifted_globals
+  assumes init: "dec_state cs obs i0 [] (s\<lparr>outcnt_'' := 0, bk_'' := 0, bb_'' := 0, fresh_'' := 1, huft_used_'' := 0\<rparr>)"
+    and e0: "src_eof_'' s = 0" and pv: "pool_valid s" and ct: "ctabs_ok s"
+    and RL: "8 * length cs + 2 ^ 20 \<le> R" and bud: "length obs + 258 * (R - i0) \<le> out_lim"
+  shows "gzip_inflate' \<bullet> s \<lbrace>\<lambda>r t. r \<noteq> Result 0 \<or> src_eof_'' t \<noteq> 0 \<or>
+    (\<exists>ts iE out. inflate_blocks (bytes_bits cs) i0 = Some (ts, iE) \<and> lz_decode ts [] = Some out \<and>
+     length obs + length out + 258 * (R - iE) \<le> out_lim \<and>
+     dst_hold (obs @ out) t \<and> rd_ok cs ((iE + 7) div 8) t \<and> sint (bytes_out_'' t) = int (length obs + length out) \<and>
+     crc_of (crc_'' t) out \<and> mem_ok t \<and> dst_'' t = dst_'' s \<and> dst_cap_'' t = dst_cap_'' s \<and> gfr s t)\<rbrace>"
+proof -
+  have "gzip_inflate' \<bullet> s \<lbrace>\<lambda>r t. (r \<noteq> Result 0 \<or> src_eof_'' t \<noteq> 0) \<or>
+    ((\<exists>ts iE out. inflate_blocks (bytes_bits cs) i0 = Some (ts, iE) \<and> lz_decode ts [] = Some out \<and>
+     length obs + length out + 258 * (R - iE) \<le> out_lim \<and>
+     dst_hold (obs @ out) t \<and> rd_ok cs ((iE + 7) div 8) t \<and> sint (bytes_out_'' t) = int (length obs + length out) \<and>
+     crc_of (crc_'' t) out \<and> mem_ok t \<and> dst_'' t = dst_'' s \<and> dst_cap_'' t = dst_cap_'' s) \<and> ble t = ble s)\<rbrace>"
+    unfolding gzip_inflate_split
+    apply (rule stack1_wrapT)
+    subgoal premises Y for y ep
+    proof -
+      define upd where "upd = (\<lambda>z :: lifted_globals. z\<lparr>outcnt_'' := 0, bk_'' := 0, bb_'' := 0, fresh_'' := 1, huft_used_'' := 0\<rparr>)"
+      have e': "(upd y)\<lparr>heap_w32 := heap_w32 (upd s), heap_typing := heap_typing (upd s)\<rparr> = upd s"
+        using Y(2) by (cases y, cases s) (simp add: upd_def)
+      have sv': "same_valid (heap_typing (upd y)) (heap_typing (upd s))"
+        using Y(1) by (simp add: upd_def)
+      note T' = stk_transport[OF sv' e']
+      note TY = stk_transport[OF Y(1) Y(2)]
+      have init': "dec_state cs obs i0 [] (y\<lparr>outcnt_'' := 0, bk_'' := 0, bb_'' := 0, fresh_'' := 1, huft_used_'' := 0\<rparr>)"
+        using init T'(1) by (simp add: upd_def)
+      have sy: "pool_valid y" "ctabs_ok y" "dst_cap_'' y = dst_cap_'' s"
+        using TY pv ct by simp_all
+      have dy: "dst_'' y = dst_'' s" "src_eof_'' y = src_eof_'' s"
+        using arg_cong[OF Y(2), of dst_''] arg_cong[OF Y(2), of src_eof_''] by simp_all
+      have e0': "src_eof_'' y = 0"
+        using e0 dy(2) by simp
+      show ?thesis
+        apply (rule runs_to_weaken[OF gi_main_total[OF init' e0' sy(1,2) RL bud Y(3)]])
+        using sy(3) dy(1) by (auto simp: gfr_def)
+    qed
+    subgoal premises Q for r u u'
+    proof -
+      have "src_eof_'' u' = src_eof_'' u"
+        using arg_cong[OF Q(2), of src_eof_''] by simp
+      then show ?thesis
+        using Q(1) by simp
+    qed
+    subgoal premises Q for r u u'
+    proof -
+      note TQ = stk_transport[OF Q(2) Q(3)] top_transport[OF Q(2) Q(3)]
+      have "dst_'' u' = dst_'' u" "bytes_out_'' u' = bytes_out_'' u" "crc_'' u' = crc_'' u"
+        using arg_cong[OF Q(3), of dst_''] arg_cong[OF Q(3), of bytes_out_''] arg_cong[OF Q(3), of crc_''] by simp_all
+      then show ?thesis
+        using Q(1) TQ by simp
+    qed
+    done
+  then show ?thesis
+    by (rule runs_to_weaken) (auto simp: gfr_def)
 qed
 
 end

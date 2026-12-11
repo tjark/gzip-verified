@@ -2,6 +2,142 @@ theory Zip_Gen_Codes
   imports Zip_Output
 begin
 
+section \<open>The tree nodes \<open>ct_data\<close>\<close>
+
+text \<open>
+  A node of a Huffman tree (\<open>ct_data\<close> in \<open>trees.c\<close>) has two unions: \<open>fc\<close> holds the frequency
+  \<open>Freq\<close> while the tree is built and the code \<open>Code\<close> afterwards, \<open>dl\<close> holds the father \<open>Dad\<close>
+  while the tree is built and the code length \<open>Len\<close> afterwards.  The C parser makes the first
+  member of each union the canonical one; the other one is reached by \<^const>\<open>coerce\<close>.  Both
+  members of each union are the same 16 bits, so \<open>Code\<close> is \<open>Freq\<close> and \<open>Len\<close> is \<open>Dad\<close>.
+\<close>
+
+lemma code_coerce [simp]:
+  "code_C (COERCE(ct_data_C'fc_C'union \<rightarrow> ct_data_C'fc_C'union'code_C) v) = freq_C v"
+  by (cases v) (simp add: coerce_def from_bytes_def to_bytes_p_def to_bytes_def size_of_def
+      typ_info_t_ct_data_C'fc_C'union_def typ_info_t_ct_data_C'fc_C'union'code_C_def
+      final_pad_def padup_def ti_typ_pad_combine_def ti_typ_combine_def empty_typ_info_def adjust_ti_def
+      typ_info_word word_tag_def update_desc_def word_rcat_rsplit length_word_rsplit_exp_size' word_size)
+
+lemma len_coerce [simp]:
+  "len_C (COERCE(ct_data_C'dl_C'union \<rightarrow> ct_data_C'dl_C'union'len_C) v) = dad_C v"
+  by (cases v) (simp add: coerce_def from_bytes_def to_bytes_p_def to_bytes_def size_of_def
+      typ_info_t_ct_data_C'dl_C'union_def typ_info_t_ct_data_C'dl_C'union'len_C_def
+      final_pad_def padup_def ti_typ_pad_combine_def ti_typ_combine_def empty_typ_info_def adjust_ti_def
+      typ_info_word word_tag_def update_desc_def word_rcat_rsplit length_word_rsplit_exp_size' word_size)
+
+lemma code_map [simp]: "coerce_map (code_C_update f) = (freq_C_update f :: ct_data_C'fc_C'union \<Rightarrow> _)"
+proof
+  fix v :: ct_data_C'fc_C'union
+  show "coerce_map (code_C_update f) v = freq_C_update f v"
+    by (cases v) (simp add: coerce_map_def coerce_def from_bytes_def to_bytes_p_def to_bytes_def size_of_def
+        typ_info_t_ct_data_C'fc_C'union_def typ_info_t_ct_data_C'fc_C'union'code_C_def
+        final_pad_def padup_def ti_typ_pad_combine_def ti_typ_combine_def empty_typ_info_def adjust_ti_def
+        typ_info_word word_tag_def update_desc_def word_rcat_rsplit length_word_rsplit_exp_size' word_size)
+qed
+
+lemma len_map [simp]: "coerce_map (len_C_update f) = (dad_C_update f :: ct_data_C'dl_C'union \<Rightarrow> _)"
+proof
+  fix v :: ct_data_C'dl_C'union
+  show "coerce_map (len_C_update f) v = dad_C_update f v"
+    by (cases v) (simp add: coerce_map_def coerce_def from_bytes_def to_bytes_p_def to_bytes_def size_of_def
+        typ_info_t_ct_data_C'dl_C'union_def typ_info_t_ct_data_C'dl_C'union'len_C_def
+        final_pad_def padup_def ti_typ_pad_combine_def ti_typ_combine_def empty_typ_info_def adjust_ti_def
+        typ_info_word word_tag_def update_desc_def word_rcat_rsplit length_word_rsplit_exp_size' word_size)
+qed
+
+definition Freq :: "ct_data_C \<Rightarrow> 16 word" where
+  "Freq x = freq_C (fc_C x)"
+
+definition Dad :: "ct_data_C \<Rightarrow> 16 word" where
+  "Dad x = dad_C (dl_C x)"
+
+definition Freq_update :: "(16 word \<Rightarrow> 16 word) \<Rightarrow> ct_data_C \<Rightarrow> ct_data_C" where
+  "Freq_update f = fc_C_update (freq_C_update f)"
+
+definition Dad_update :: "(16 word \<Rightarrow> 16 word) \<Rightarrow> ct_data_C \<Rightarrow> ct_data_C" where
+  "Dad_update f = dl_C_update (dad_C_update f)"
+
+abbreviation Code :: "ct_data_C \<Rightarrow> 16 word" where "Code \<equiv> Freq"
+abbreviation Len :: "ct_data_C \<Rightarrow> 16 word" where "Len \<equiv> Dad"
+abbreviation Code_update :: "(16 word \<Rightarrow> 16 word) \<Rightarrow> ct_data_C \<Rightarrow> ct_data_C" where "Code_update \<equiv> Freq_update"
+abbreviation Len_update :: "(16 word \<Rightarrow> 16 word) \<Rightarrow> ct_data_C \<Rightarrow> ct_data_C" where "Len_update \<equiv> Dad_update"
+
+lemma Freq_fold: "freq_C (fc_C x) = Freq x"
+  by (simp add: Freq_def)
+
+lemma Dad_fold: "dad_C (dl_C x) = Dad x"
+  by (simp add: Dad_def)
+
+lemma Freq_update_fold: "fc_C_update (freq_C_update f) = Freq_update f"
+  by (simp add: Freq_update_def)
+
+lemma Dad_update_fold: "dl_C_update (dad_C_update f) = Dad_update f"
+  by (simp add: Dad_update_def)
+
+lemma ct_data_sel [simp]:
+  "Freq (Freq_update f x) = f (Freq x)" "Freq (Dad_update f x) = Freq x"
+  "Dad (Dad_update f x) = f (Dad x)" "Dad (Freq_update f x) = Dad x"
+  by (simp_all add: Freq_def Dad_def Freq_update_def Dad_update_def)
+
+lemma ct_data_upd [simp]:
+  "Freq_update f (Freq_update g x) = Freq_update (f \<circ> g) x"
+  "Dad_update f (Dad_update g x) = Dad_update (f \<circ> g) x"
+  "Freq_update f (Dad_update g x) = Dad_update g (Freq_update f x)"
+  by (simp_all add: Freq_update_def Dad_update_def comp_def)
+
+lemma fc_eta: "ct_data_C'fc_C'union (freq_C u) = u"
+  by (cases u) simp
+
+lemma dl_eta: "ct_data_C'dl_C'union (dad_C u) = u"
+  by (cases u) simp
+
+lemma ct_data_eqI:
+  assumes "Freq x = Freq y" "Dad x = Dad y"
+  shows "x = y"
+proof -
+  have "fc_C x = fc_C y" "dl_C x = dl_C y"
+    using assms fc_eta[of "fc_C x"] fc_eta[of "fc_C y"] dl_eta[of "dl_C x"] dl_eta[of "dl_C y"]
+    unfolding Freq_def Dad_def by metis+
+  then show ?thesis
+    by (cases x, cases y) simp
+qed
+
+lemma ct_data_eq_iff: "x = y \<longleftrightarrow> Freq x = Freq y \<and> Dad x = Dad y"
+  using ct_data_eqI by blast
+
+lemma Freq_update_same [simp]: "Freq_update (\<lambda>_. Freq x) x = x" "Dad_update (\<lambda>_. Dad x) x = x"
+  by (simp_all add: ct_data_eq_iff)
+
+lemma Freq_update_const [simp]: "fc_C_update (\<lambda>a. ct_data_C'fc_C'union v) = Freq_update (\<lambda>_. v)"
+  by (rule ext, rule ct_data_eqI) (simp_all add: Freq_def Dad_def Freq_update_def)
+
+lemma Dad_update_const [simp]: "dl_C_update (\<lambda>a. ct_data_C'dl_C'union v) = Dad_update (\<lambda>_. v)"
+  by (rule ext, rule ct_data_eqI) (simp_all add: Freq_def Dad_def Dad_update_def)
+
+lemma Freq_update_gen: "fc_C_update (\<lambda>b. u) = Freq_update (\<lambda>_. freq_C u)"
+  by (rule ext, rule ct_data_eqI) (simp_all add: Freq_def Dad_def Freq_update_def)
+
+lemma Dad_update_gen: "dl_C_update (\<lambda>b. u) = Dad_update (\<lambda>_. dad_C u)"
+  by (rule ext, rule ct_data_eqI) (simp_all add: Freq_def Dad_def Dad_update_def)
+
+lemma Freq_update_any: "fc_C_update g = Freq_update (\<lambda>v. freq_C (g (ct_data_C'fc_C'union v)))"
+  by (rule ext, rule ct_data_eqI) (simp_all add: Freq_def Dad_def Freq_update_def fc_eta)
+
+lemma Dad_update_any: "dl_C_update g = Dad_update (\<lambda>v. dad_C (g (ct_data_C'dl_C'union v)))"
+  by (rule ext, rule ct_data_eqI) (simp_all add: Freq_def Dad_def Dad_update_def dl_eta)
+
+lemma ct_union_sel:
+  "freq_C (freq_C_update f u) = f (freq_C u)" "dad_C (dad_C_update f v) = f (dad_C v)"
+  "freq_C (ct_data_C'fc_C'union w) = w" "dad_C (ct_data_C'dl_C'union w) = w"
+  by simp_all
+
+declare Freq_fold [simp] Dad_fold [simp] Freq_update_fold [simp] Dad_update_fold [simp]
+
+lemmas ct_norm = code_coerce len_coerce code_map len_map Freq_update_const Dad_update_const
+  Freq_update_gen Dad_update_gen ct_union_sel Freq_fold Dad_fold Freq_update_fold Dad_update_fold
+  Freq_update_any Dad_update_any
+
 section \<open>Canonical Huffman codes: \<open>gen_codes\<close>\<close>
 
 text \<open>
@@ -202,14 +338,14 @@ subsection \<open>Second loop: assign the codes\<close>
 lemma gc_loop2:
   fixes s :: lifted_globals and tree m :: int
   assumes tm: "0 \<le> tree" "0 \<le> m" "tree + m < 991"
-    and ls: "ls = map (\<lambda>k. unat (len_C (trees_'' s.[nat tree + k]))) [0..<Suc (nat m)]"
+    and ls: "ls = map (\<lambda>k. unat (Len (trees_'' s.[nat tree + k]))) [0..<Suc (nat m)]"
     and l15: "\<forall>x \<in> set ls. x \<le> 15" and kr: "kraft_ok ls"
     and nc0: "\<forall>b. 1 \<le> b \<longrightarrow> b \<le> 15 \<longrightarrow> unat (ncz.[b]) = next_code ls b"
   shows "(whileLoop (\<lambda>(n, next_code) s. n \<le> m)
       (\<lambda>(n, next_code). do {
           guard (\<lambda>s. tree + n < 991);
           guard (\<lambda>s. 0 \<le> tree + n);
-          len \<leftarrow> gets (\<lambda>s. uint (len_C (trees_'' s.[unat (word_of_int tree + word_of_int n :: 32 signed word)])));
+          len \<leftarrow> gets (\<lambda>s. uint (Len (trees_'' s.[unat (word_of_int tree + word_of_int n :: 32 signed word)])));
           next_code \<leftarrow> condition (\<lambda>s. len = 0)
             (return next_code)
             (do {
@@ -217,7 +353,7 @@ lemma gc_loop2:
                guard (\<lambda>s. 0 \<le> len);
                r \<leftarrow> gets_the (bi_reverse' (UCAST(16 \<rightarrow> 32) (next_code.[nat len])) len);
                modify (trees_''_update (fupdate (unat (word_of_int tree + word_of_int n :: 32 signed word))
-                 (code_C_update (\<lambda>a. UCAST(32 \<rightarrow> 16) r))));
+                 (Code_update (\<lambda>a. UCAST(32 \<rightarrow> 16) r))));
                guard (\<lambda>s. uint (next_code.[nat len]) < INT_MAX);
                return (fupdate (nat len) (\<lambda>v. v + 1) next_code)
              });
@@ -226,25 +362,25 @@ lemma gc_loop2:
           return (n + 1, next_code)
         }) (0, ncz) :: (int \<times> 16 word[16], lifted_globals) res_monad) \<bullet> s
     \<lbrace>\<lambda>r t. (\<exists>nc. r = Result (m + 1, nc)) \<and> (\<exists>tr. t = trees_''_update (\<lambda>_. tr) s \<and>
-      (\<forall>i < 991. code_C_update (\<lambda>_. 0) (tr.[i]) = code_C_update (\<lambda>_. 0) (trees_'' s.[i])) \<and>
+      (\<forall>i < 991. Code_update (\<lambda>_. 0) (tr.[i]) = Code_update (\<lambda>_. 0) (trees_'' s.[i])) \<and>
       (\<forall>i < 991. (i < nat tree \<or> nat tree + nat m < i) \<longrightarrow> tr.[i] = trees_'' s.[i]) \<and>
-      (\<forall>k \<le> nat m. ls ! k \<noteq> 0 \<longrightarrow> code_ok ls k (code_C (tr.[nat tree + k]))))\<rbrace>"
+      (\<forall>k \<le> nat m. ls ! k \<noteq> 0 \<longrightarrow> code_ok ls k (Code (tr.[nat tree + k]))))\<rbrace>"
 proof -
   have len_ls: "length ls = Suc (nat m)"
     using ls by simp
-  have ls_nth: "k \<le> nat m \<Longrightarrow> ls ! k = unat (len_C (trees_'' s.[nat tree + k]))" for k
+  have ls_nth: "k \<le> nat m \<Longrightarrow> ls ! k = unat (Len (trees_'' s.[nat tree + k]))" for k
     using ls by (simp del: upt_Suc add: nth_map_upt)
   define I where "I = (\<lambda>(n :: int, nc :: 16 word[16]) (t :: lifted_globals). 0 \<le> n \<and> n \<le> m + 1 \<and>
     (\<exists>tr. t = trees_''_update (\<lambda>_. tr) s \<and>
-      (\<forall>i < 991. code_C_update (\<lambda>_. 0) (tr.[i]) = code_C_update (\<lambda>_. 0) (trees_'' s.[i])) \<and>
+      (\<forall>i < 991. Code_update (\<lambda>_. 0) (tr.[i]) = Code_update (\<lambda>_. 0) (trees_'' s.[i])) \<and>
       (\<forall>i < 991. (i < nat tree \<or> nat tree + nat n \<le> i) \<longrightarrow> tr.[i] = trees_'' s.[i]) \<and>
-      (\<forall>k < nat n. ls ! k \<noteq> 0 \<longrightarrow> code_ok ls k (code_C (tr.[nat tree + k]))) \<and>
+      (\<forall>k < nat n. ls ! k \<noteq> 0 \<longrightarrow> code_ok ls k (Code (tr.[nat tree + k]))) \<and>
       (\<forall>b. 1 \<le> b \<longrightarrow> b \<le> 15 \<longrightarrow> unat (nc.[b]) = next_code ls b + cnt ls b (nat n))))"
   have I_intro: "I (n', nc) (trees_''_update (\<lambda>_. tr) s)"
     if "0 \<le> n'" "n' \<le> m + 1"
-      "\<forall>i < 991. code_C_update (\<lambda>_. 0) (tr.[i]) = code_C_update (\<lambda>_. 0) (trees_'' s.[i])"
+      "\<forall>i < 991. Code_update (\<lambda>_. 0) (tr.[i]) = Code_update (\<lambda>_. 0) (trees_'' s.[i])"
       "\<forall>i < 991. (i < nat tree \<or> nat tree + nat n' \<le> i) \<longrightarrow> tr.[i] = trees_'' s.[i]"
-      "\<forall>k < nat n'. ls ! k \<noteq> 0 \<longrightarrow> code_ok ls k (code_C (tr.[nat tree + k]))"
+      "\<forall>k < nat n'. ls ! k \<noteq> 0 \<longrightarrow> code_ok ls k (Code (tr.[nat tree + k]))"
       "\<forall>b. 1 \<le> b \<longrightarrow> b \<le> 15 \<longrightarrow> unat (nc.[b]) = next_code ls b + cnt ls b (nat n')"
     for n' tr nc
     unfolding I_def prod.case
@@ -268,9 +404,9 @@ proof -
       obtain n nc where v: "v = (n, nc)"
         by (cases v)
       obtain tr where q: "0 \<le> n" "n \<le> m + 1" "t = trees_''_update (\<lambda>_. tr) s"
-        and ce: "\<forall>i < 991. code_C_update (\<lambda>_. 0) (tr.[i]) = code_C_update (\<lambda>_. 0) (trees_'' s.[i])"
+        and ce: "\<forall>i < 991. Code_update (\<lambda>_. 0) (tr.[i]) = Code_update (\<lambda>_. 0) (trees_'' s.[i])"
         and out: "\<forall>i < 991. (i < nat tree \<or> nat tree + nat n \<le> i) \<longrightarrow> tr.[i] = trees_'' s.[i]"
-        and cd: "\<forall>k < nat n. ls ! k \<noteq> 0 \<longrightarrow> code_ok ls k (code_C (tr.[nat tree + k]))"
+        and cd: "\<forall>k < nat n. ls ! k \<noteq> 0 \<longrightarrow> code_ok ls k (Code (tr.[nat tree + k]))"
         using p(2) unfolding I_def v by blast
       have n: "n = m + 1"
         using p(1) q(2) v by simp
@@ -278,7 +414,7 @@ proof -
         using n tm by simp
       have out': "\<forall>i < 991. (i < nat tree \<or> nat tree + nat m < i) \<longrightarrow> tr.[i] = trees_'' s.[i]"
         using out unfolding nn by (simp add: Suc_le_eq)
-      have cd': "\<forall>k \<le> nat m. ls ! k \<noteq> 0 \<longrightarrow> code_ok ls k (code_C (tr.[nat tree + k]))"
+      have cd': "\<forall>k \<le> nat m. ls ! k \<noteq> 0 \<longrightarrow> code_ok ls k (Code (tr.[nat tree + k]))"
         using cd unfolding nn by (simp add: less_Suc_eq_le)
       show ?thesis
         unfolding v n using q(3) ce out' cd' by blast
@@ -288,9 +424,9 @@ proof -
       obtain n nc where v: "v = (n, nc)"
         by (cases v)
       obtain tr where i: "0 \<le> n" "n \<le> m + 1" "t = trees_''_update (\<lambda>_. tr) s"
-        and ce: "\<forall>i < 991. code_C_update (\<lambda>_. 0) (tr.[i]) = code_C_update (\<lambda>_. 0) (trees_'' s.[i])"
+        and ce: "\<forall>i < 991. Code_update (\<lambda>_. 0) (tr.[i]) = Code_update (\<lambda>_. 0) (trees_'' s.[i])"
         and out: "\<forall>i < 991. (i < nat tree \<or> nat tree + nat n \<le> i) \<longrightarrow> tr.[i] = trees_'' s.[i]"
-        and cd: "\<forall>k < nat n. ls ! k \<noteq> 0 \<longrightarrow> code_ok ls k (code_C (tr.[nat tree + k]))"
+        and cd: "\<forall>k < nat n. ls ! k \<noteq> 0 \<longrightarrow> code_ok ls k (Code (tr.[nat tree + k]))"
         and nv: "\<forall>b. 1 \<le> b \<longrightarrow> b \<le> 15 \<longrightarrow> unat (nc.[b]) = next_code ls b + cnt ls b (nat n)"
         using p(2) unfolding I_def v by blast
       have nm: "n \<le> m"
@@ -308,9 +444,9 @@ proof -
           unfolding e using i(1) nm tm unat_of_int_small[where 'a = "32 signed" and x = "tree + n"]
           by (simp add: k_def nat_add_distrib)
       qed
-      have lenC: "len_C (tr.[nat tree + k]) = len_C (trees_'' s.[nat tree + k])"
-        using arg_cong[OF ce[rule_format, OF k(3)], of len_C] by simp
-      have lenv: "uint (len_C (trees_'' t.[nat tree + k])) = int (ls ! k)"
+      have lenC: "Len (tr.[nat tree + k]) = Len (trees_'' s.[nat tree + k])"
+        using arg_cong[OF ce[rule_format, OF k(3)], of Len] by simp
+      have lenv: "uint (Len (trees_'' t.[nat tree + k])) = int (ls ! k)"
         unfolding tt lenC ls_nth[OF k(1)] by simp
       have kl: "k < length ls"
         using k len_ls by simp
@@ -323,13 +459,13 @@ proof -
         case True
         have out2: "\<forall>i < 991. (i < nat tree \<or> nat tree + nat (n + 1) \<le> i) \<longrightarrow> tr.[i] = trees_'' s.[i]"
           using out unfolding k(2) k_def[symmetric] by auto
-        have cd2: "\<forall>k' < nat (n + 1). ls ! k' \<noteq> 0 \<longrightarrow> code_ok ls k' (code_C (tr.[nat tree + k']))"
+        have cd2: "\<forall>k' < nat (n + 1). ls ! k' \<noteq> 0 \<longrightarrow> code_ok ls k' (Code (tr.[nat tree + k']))"
           using cd True unfolding k(2) k_def[symmetric] by (auto simp: less_Suc_eq)
         have nv2: "\<forall>b. 1 \<le> b \<longrightarrow> b \<le> 15 \<longrightarrow> unat (nc.[b]) = next_code ls b + cnt ls b (nat (n + 1))"
           using nv True unfolding k(2) k_def[symmetric] by (auto simp: cnt_Suc)
         have I': "I (n + 1, nc) t"
           unfolding i(3) by (rule I_intro) (use i(1) nm ce out2 cd2 nv2 in simp_all)
-        have z: "uint (len_C (trees_'' t.[nat tree + k])) = 0"
+        have z: "uint (Len (trees_'' t.[nat tree + k])) = 0"
           unfolding lenv True by simp
         show ?thesis
           unfolding v prod.case
@@ -371,9 +507,9 @@ proof -
           then show ?thesis
             by simp
         qed
-        define tr' where "tr' = fupdate (nat tree + k) (code_C_update (\<lambda>a. UCAST(32 \<rightarrow> 16) r)) tr"
+        define tr' where "tr' = fupdate (nat tree + k) (Code_update (\<lambda>a. UCAST(32 \<rightarrow> 16) r)) tr"
         define nc' where "nc' = fupdate L (\<lambda>v. v + 1) nc"
-        have tr'_same: "tr'.[nat tree + k] = code_C_update (\<lambda>a. UCAST(32 \<rightarrow> 16) r) (tr.[nat tree + k])"
+        have tr'_same: "tr'.[nat tree + k] = Code_update (\<lambda>a. UCAST(32 \<rightarrow> 16) r) (tr.[nat tree + k])"
           unfolding tr'_def using k(3) by (simp add: arr_fupdate_same)
         have tr'_other: "i < 991 \<Longrightarrow> i \<noteq> nat tree + k \<Longrightarrow> tr'.[i] = tr.[i]" for i
           unfolding tr'_def by (simp add: arr_fupdate_other)
@@ -381,11 +517,11 @@ proof -
           unfolding nc'_def using L by (simp add: arr_fupdate_same)
         have nc'_other: "b < 16 \<Longrightarrow> b \<noteq> L \<Longrightarrow> nc'.[b] = nc.[b]" for b
           unfolding nc'_def by (simp add: arr_fupdate_other)
-        have ce': "\<forall>i < 991. code_C_update (\<lambda>_. 0) (tr'.[i]) = code_C_update (\<lambda>_. 0) (trees_'' s.[i])"
+        have ce': "\<forall>i < 991. Code_update (\<lambda>_. 0) (tr'.[i]) = Code_update (\<lambda>_. 0) (trees_'' s.[i])"
         proof (intro allI impI)
           fix i :: nat
           assume i991: "i < 991"
-          show "code_C_update (\<lambda>_. 0) (tr'.[i]) = code_C_update (\<lambda>_. 0) (trees_'' s.[i])"
+          show "Code_update (\<lambda>_. 0) (tr'.[i]) = Code_update (\<lambda>_. 0) (trees_'' s.[i])"
           proof (cases "i = nat tree + k")
             case True
             then show ?thesis
@@ -398,12 +534,12 @@ proof -
         qed
         have out': "\<forall>i < 991. (i < nat tree \<or> nat tree + nat (n + 1) \<le> i) \<longrightarrow> tr'.[i] = trees_'' s.[i]"
           using out tr'_other unfolding k(2) k_def[symmetric] by auto
-        have cd': "\<forall>k' < nat (n + 1). ls ! k' \<noteq> 0 \<longrightarrow> code_ok ls k' (code_C (tr'.[nat tree + k']))"
+        have cd': "\<forall>k' < nat (n + 1). ls ! k' \<noteq> 0 \<longrightarrow> code_ok ls k' (Code (tr'.[nat tree + k']))"
           unfolding k(2)
         proof (intro allI impI)
           fix k'
           assume a: "k' < Suc k" "ls ! k' \<noteq> 0"
-          show "code_ok ls k' (code_C (tr'.[nat tree + k']))"
+          show "code_ok ls k' (Code (tr'.[nat tree + k']))"
           proof (cases "k' = k")
             case True
             then show ?thesis
@@ -434,18 +570,18 @@ proof -
         qed
         have I0: "I (n + 1, nc') (trees_''_update (\<lambda>_. tr') s)"
           by (rule I_intro) (use i(1) nm ce' out' cd' nv' in simp_all)
-        have st: "trees_''_update (fupdate (nat tree + k) (code_C_update (\<lambda>a. UCAST(32 \<rightarrow> 16) r))) t =
+        have st: "trees_''_update (fupdate (nat tree + k) (Code_update (\<lambda>a. UCAST(32 \<rightarrow> 16) r))) t =
           trees_''_update (\<lambda>_. tr') s"
           unfolding i(3) tr'_def by (simp add: comp_def)
-        have I': "I (n + 1, fupdate L (\<lambda>v. v + 1) nc) (trees_''_update (fupdate (nat tree + k) (code_C_update (\<lambda>a. UCAST(32 \<rightarrow> 16) r))) t)"
+        have I': "I (n + 1, fupdate L (\<lambda>v. v + 1) nc) (trees_''_update (fupdate (nat tree + k) (Code_update (\<lambda>a. UCAST(32 \<rightarrow> 16) r))) t)"
           unfolding st nc'_def[symmetric] by (rule I0)
-        have lv: "uint (len_C (trees_'' t.[nat tree + k])) = int L"
+        have lv: "uint (Len (trees_'' t.[nat tree + k])) = int L"
           unfolding lenv L_def ..
         have nz: "int L \<noteq> 0" "int L < 16" "0 \<le> int L"
           using L by simp_all
-        have lu: "unat (len_C (tr.[nat tree + k])) = L"
+        have lu: "unat (Len (tr.[nat tree + k])) = L"
         proof -
-          have "nat (uint (len_C (tr.[nat tree + k]))) = L"
+          have "nat (uint (Len (tr.[nat tree + k]))) = L"
             using lv tt by simp
           then show ?thesis
             by (simp only: nat_uint_eq)
@@ -475,15 +611,15 @@ text \<open>
 theorem gen_codes'_correct:
   fixes s :: lifted_globals and tree m :: int
   assumes tm: "0 \<le> tree" "0 \<le> m" "tree + m < 991"
-    and ls: "ls = map (\<lambda>k. unat (len_C (trees_'' s.[nat tree + k]))) [0..<Suc (nat m)]"
+    and ls: "ls = map (\<lambda>k. unat (Len (trees_'' s.[nat tree + k]))) [0..<Suc (nat m)]"
     and l15: "\<forall>x \<in> set ls. x \<le> 15" and kr: "kraft_ok ls"
     and bl: "\<forall>b \<le> 15. unat (bl_count_'' s.[b]) = bl_count ls b"
   shows "gen_codes' tree m \<bullet> s
     \<lbrace>\<lambda>r t. r = Result () \<and> (\<exists>tr. t = trees_''_update (\<lambda>_. tr) s \<and>
-      (\<forall>i < 991. code_C_update (\<lambda>_. 0) (tr.[i]) = code_C_update (\<lambda>_. 0) (trees_'' s.[i])) \<and>
+      (\<forall>i < 991. Code_update (\<lambda>_. 0) (tr.[i]) = Code_update (\<lambda>_. 0) (trees_'' s.[i])) \<and>
       (\<forall>i < 991. (i < nat tree \<or> nat tree + nat m < i) \<longrightarrow> tr.[i] = trees_'' s.[i]) \<and>
-      (\<forall>k \<le> nat m. ls ! k \<noteq> 0 \<longrightarrow> code_ok ls k (code_C (tr.[nat tree + k]))))\<rbrace>"
-  unfolding gen_codes'_def
+      (\<forall>k \<le> nat m. ls ! k \<noteq> 0 \<longrightarrow> code_ok ls k (Code (tr.[nat tree + k]))))\<rbrace>"
+  unfolding gen_codes'_def ct_norm
   apply runs_to_vcg
   apply (rule runs_to_weaken[OF gc_loop1[OF bl kr]])
   subgoal premises p for nz r t

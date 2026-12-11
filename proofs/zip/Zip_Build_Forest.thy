@@ -57,7 +57,7 @@ definition hv :: "lifted_globals \<Rightarrow> nat \<Rightarrow> nat" where
   "hv s i = nat (sint (heap_'' s.[i]))"
 
 definition dad :: "int \<Rightarrow> lifted_globals \<Rightarrow> nat \<Rightarrow> nat" where
-  "dad tree s x = unat (dad_C (trees_'' s.[nat tree + x]))"
+  "dad tree s x = unat (Dad (trees_'' s.[nat tree + x]))"
 
 definition wid :: "nat \<Rightarrow> 32 signed word" where
   "wid x = word_of_int (int x)"
@@ -73,14 +73,15 @@ definition forest :: "int \<Rightarrow> nat \<Rightarrow> nat set \<Rightarrow> 
 
 definition mf_erase :: "lifted_globals \<Rightarrow> lifted_globals" where
   "mf_erase y = y\<lparr>heap_'' := undefined, heap_len_'' := 0, heap_max_'' := 0, depth_'' := undefined,
-     trees_'' := ARRAY i. dad_C_update (\<lambda>_. 0) (freq_C_update (\<lambda>_. 0) (trees_'' y.[i]))\<rparr>"
+     trees_'' := ARRAY i. Dad_update (\<lambda>_. 0) (Freq_update (\<lambda>_. 0) (trees_'' y.[i]))\<rparr>"
 
 text \<open>Merging changes the heap, the depths and the frequencies and parents in one tree.\<close>
 
-definition mfr :: "int \<Rightarrow> nat \<Rightarrow> lifted_globals \<Rightarrow> lifted_globals \<Rightarrow> bool" where
-  "mfr tree elems s t \<longleftrightarrow> mf_erase t = mf_erase s \<and>
+definition mfr :: "int \<Rightarrow> nat \<Rightarrow> nat set \<Rightarrow> lifted_globals \<Rightarrow> lifted_globals \<Rightarrow> bool" where
+  "mfr tree elems S s t \<longleftrightarrow> mf_erase t = mf_erase s \<and>
      (\<forall>i < 991. (i < nat tree \<or> nat tree + 2 * elems \<le> i) \<longrightarrow> trees_'' t.[i] = trees_'' s.[i]) \<and>
-     (\<forall>i < elems. freq_C (trees_'' t.[nat tree + i]) = freq_C (trees_'' s.[nat tree + i]))"
+     (\<forall>i < elems. Freq (trees_'' t.[nat tree + i]) = Freq (trees_'' s.[nat tree + i])) \<and>
+     (\<forall>i < elems. i \<notin> S \<longrightarrow> trees_'' t.[nat tree + i] = trees_'' s.[nat tree + i])"
 
 definition merge_blk :: "int \<Rightarrow> int \<Rightarrow> ('a, lifted_globals) res_monad \<Rightarrow> ('a, lifted_globals) res_monad" where
   "merge_blk tree nd Kc = do {
@@ -138,21 +139,21 @@ definition merge_blk :: "int \<Rightarrow> int \<Rightarrow> ('a, lifted_globals
              (\<lambda>s::lifted_globals.
                  - INT_MAX - 1
                  \<le> uint
-                        (freq_C
+                        (Freq
                           (trees_''
                             s.[unat (word_of_int tree + word_of_int n :: 32 signed word)])) +
                        uint
-                        (freq_C
+                        (Freq
                           (trees_''
                             s.[unat (word_of_int tree + word_of_int m :: 32 signed word)])));
             guard
              (\<lambda>s::lifted_globals.
                  uint
-                  (freq_C
+                  (Freq
                     (trees_''
                       s.[unat (word_of_int tree + word_of_int n :: 32 signed word)])) +
                  uint
-                  (freq_C
+                  (Freq
                     (trees_'' s.[unat (word_of_int tree + word_of_int m :: 32 signed word)]))
                  \<le> INT_MAX);
             guard (\<lambda>s::lifted_globals. tree + m < (991::int));
@@ -163,11 +164,11 @@ definition merge_blk :: "int \<Rightarrow> int \<Rightarrow> ('a, lifted_globals
              (trees_''_update
                (\<lambda>a::ct_data_C[991].
                    fupdate (unat (word_of_int tree + word_of_int nd :: 32 signed word))
-                    (freq_C_update
+                    (Freq_update
                       (\<lambda>b::16 word.
-                          freq_C
+                          Freq
                            (a.[unat (word_of_int tree + word_of_int n :: 32 signed word)]) +
-                          freq_C
+                          Freq
                            (a.[unat (word_of_int tree + word_of_int m :: 32 signed word)])))
                     a));
             guard (\<lambda>s::lifted_globals. n < (573::int));
@@ -196,15 +197,15 @@ definition merge_blk :: "int \<Rightarrow> int \<Rightarrow> ('a, lifted_globals
             modify
              (trees_''_update
                (fupdate (unat (word_of_int tree + word_of_int m :: 32 signed word))
-                 (dad_C_update
+                 (Dad_update
                    (\<lambda>a::16 word.
                        SCAST(32 signed \<rightarrow> 16)
                         (word_of_int nd)))));
             modify
              (trees_''_update
                (\<lambda>a::ct_data_C[991]. fupdate (unat (word_of_int tree + word_of_int n :: 32 signed word))
-                 (dad_C_update
-                   (\<lambda>b::16 word. dad_C (a.[unat (word_of_int tree + word_of_int m :: 32 signed word)])))
+                 (Dad_update
+                   (\<lambda>b::16 word. Dad (a.[unat (word_of_int tree + word_of_int m :: 32 signed word)])))
                  a));
             modify
              (heap_''_update
@@ -485,14 +486,14 @@ lemma merge_K:
     and A1: "hperm (nat (sint (heap_len_'' s)) - 1) A1
       (Arrays.update (heap_'' s) 1 (heap_'' s.[nat (sint (heap_len_'' s))]))"
     and K: "\<And>t Ts'. forest tree elems S (Suc nd) Ts' t \<Longrightarrow> sint (heap_len_'' t) = sint (heap_len_'' s) - 1 \<Longrightarrow>
-      mfr tree elems s t \<Longrightarrow> Kc \<bullet> t \<lbrace>Q\<rbrace>"
+      mfr tree elems S s t \<Longrightarrow> Kc \<bullet> t \<lbrace>Q\<rbrace>"
     and len: "sint (heap_len_'' t) = sint (heap_len_'' s) - 1" "sint (heap_max_'' t) = sint (heap_max_'' s) - 2"
     and A2: "hperm (nat (sint (heap_len_'' s)) - 1) (heap_'' t)
       (Arrays.update (Arrays.update (Arrays.update A1 (nat (sint (heap_max_'' s)) - 1) (heap_'' s.[1]))
         (nat (sint (heap_max_'' s)) - 2) (A1.[1])) 1 (wid nd))"
     and D: "\<And>x. x < nd \<Longrightarrow> dad tree t x =
       (if x = nat (sint (heap_'' s.[1])) \<or> x = nat (sint (A1.[1])) then nd else dad tree s x)"
-    and M: "mfr tree elems s t"
+    and M: "mfr tree elems S s t"
   shows "Kc \<bullet> t \<lbrace>Q\<rbrace>"
   using forest_merge[OF F h2 e286 len A1 A2 D] K len(1) M by blast
 
@@ -529,7 +530,7 @@ lemma merge_step:
   assumes F: "forest tree elems S (nat nd) Ts s" and h2: "2 \<le> sint (heap_len_'' s)"
     and nd: "0 \<le> nd" "int elems \<le> nd" and tb: "0 \<le> tree" "tree + 2 * int elems \<le> 992" "elems \<le> 286"
     and K: "\<And>t Ts'. forest tree elems S (Suc (nat nd)) Ts' t \<Longrightarrow> sint (heap_len_'' t) = sint (heap_len_'' s) - 1 \<Longrightarrow>
-      mfr tree elems s t \<Longrightarrow> Kc \<bullet> t \<lbrace>Q\<rbrace>"
+      mfr tree elems S s t \<Longrightarrow> Kc \<bullet> t \<lbrace>Q\<rbrace>"
   shows "merge_blk tree nd Kc \<bullet> s \<lbrace>Q\<rbrace>"
 proof -
   define hl where "hl = nat (sint (heap_len_'' s))"
@@ -555,7 +556,7 @@ proof -
     using ff(1,2) unfolding hl_def hm_def by simp_all
   have tnd: "tree + int n \<le> 990"
     using tb(2) ndb(1) hl2 by linarith
-  have roots: "\<forall>w \<in> set (hlist hl H). \<exists>x. w = wid x \<and> x < n"
+  have roots: "\<forall>w \<in> set (hlist hl H). \<exists>x. w = wid x \<and> x < n \<and> (x < elems \<longrightarrow> x \<in> S)"
   proof
     fix w
     assume "w \<in> set (hlist hl H)"
@@ -565,11 +566,22 @@ proof -
       by auto
     moreover have "rid T \<in> set (concat (map ids Ts))"
       using \<open>T \<in> set Ts\<close> rid_in_ids[of T] by auto
-    ultimately show "\<exists>x. w = wid x \<and> x < n"
-      using af(2) by blast
+    moreover have "set (concat (map ids Ts)) = S \<union> {elems..<n}"
+      using af(3,4) set_ids unfolding n_def by auto
+    ultimately have r: "rid T \<in> S \<union> {elems..<n}" "w = wid (rid T)"
+      by auto
+    have "rid T < n"
+      using r(1) af(5,6) unfolding n_def by auto
+    then show "\<exists>x. w = wid x \<and> x < n \<and> (x < elems \<longrightarrow> x \<in> S)"
+      using r by (intro exI[of _ "rid T"]) auto
   qed
-  have rootok: "\<exists>x. w = wid x \<and> x < 573 \<and> tree + int x < 991" if "w \<in> set (hlist hl H)" for w
-    using roots that ndb tnd by fastforce
+  have rootok: "\<exists>x. w = wid x \<and> x < 573 \<and> tree + int x < 991" if wi: "w \<in> set (hlist hl H)" for w
+  proof -
+    obtain x where "w = wid x" "x < n"
+      using bspec[OF roots wi] by blast
+    then show ?thesis
+      using ndb tnd by fastforce
+  qed
   have setH1: "set (hlist (hl - 1) (Arrays.update H 1 (H.[hl]))) \<subseteq> set (hlist hl H)"
   proof -
     have "mset (hlist (hl - 1) (Arrays.update H 1 (H.[hl]))) \<subseteq># mset (hlist hl H)"
@@ -598,14 +610,18 @@ proof -
     proof -
       have hA1: "hperm (hl - 1) A1 (Arrays.update H 1 (H.[hl]))"
         using pA len1 uhl hl2 unfolding H_def by (simp add: nat_diff_distrib)
-      obtain xn where xn: "H.[1] = wid xn" "xn < n"
-        using roots hd_in_hlist[of hl H] hl2 by fastforce
+      have h1in: "H.[1] \<in> set (hlist hl H)"
+        using hd_in_hlist[of hl H] hl2 by simp
+      obtain xn where xn: "H.[1] = wid xn" "xn < n" and xnS: "xn < elems \<longrightarrow> xn \<in> S"
+        using bspec[OF roots h1in] by blast
       have "A1.[1] \<in> set (hlist (hl - 1) A1)"
         using hd_in_hlist[of "hl - 1" A1] hl2 by simp
       also have "set (hlist (hl - 1) A1) = set (hlist (hl - 1) (Arrays.update H 1 (H.[hl])))"
         using hperm_mset[OF hA1] by (metis set_mset_mset)
-      finally obtain xm where xm: "A1.[1] = wid xm" "xm < n"
-        using roots setH1 by blast
+      finally have a1in: "A1.[1] \<in> set (hlist hl H)"
+        using setH1 by blast
+      obtain xm where xm: "A1.[1] = wid xm" "xm < n" and xmS: "xm < elems \<longrightarrow> xm \<in> S"
+        using bspec[OF roots a1in] by blast
       have sx: "sint (H.[1]) = int xn" "sint (A1.[1]) = int xm"
         using xn xm sint_wid ndb by simp_all
       have hm1: "sint (heap_max_'' s - 1) = int hm - 1"
@@ -709,6 +725,9 @@ proof -
                 subgoal
                   using ix[of xm] ix[of xn] ixn xn xm xb fi xnd unfolding n_def
                   by (auto simp: comp_def fupdate_index wid_nat)
+                subgoal
+                  using ix[of xm] ix[of xn] ixn xn xm xb fi xnd xnS xmS unfolding n_def
+                  by (auto simp: comp_def fupdate_index wid_nat)
                 done
             qed
             done
@@ -750,6 +769,9 @@ proof -
                   by (auto simp: comp_def fupdate_index wid_nat cart_eq)
                 subgoal
                   using ix[of xm] ix[of xn] ixn xn xm xb fi xnd unfolding n_def
+                  by (auto simp: comp_def fupdate_index wid_nat)
+                subgoal
+                  using ix[of xm] ix[of xn] ixn xn xm xb fi xnd xnS xmS unfolding n_def
                   by (auto simp: comp_def fupdate_index wid_nat)
                 done
             qed

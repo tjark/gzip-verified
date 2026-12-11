@@ -23,7 +23,7 @@ definition sbcore :: "nat list \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow>
      hb_h_'' y = of_nat (length pth - 1) \<and> hb_w_'' y = of_nat ((length pth - 1) * L) \<and>
      (m < length ks \<longrightarrow> hb_i_'' y = of_nat (rv (ks ! m) (code_seq.cv ks G m))) \<and>
      (\<forall>h < length pth. hb_x_'' y.[h] = of_nat (rv (h * L) (tq (pth ! h))) \<and> hb_u_'' y.[h] = of_nat (tu (pth ! h))) \<and>
-     hb_p_'' y = of_nat (min m N) \<and> huft_t_'' y = of_nat (tu (pth ! 0)) \<and> tz (pth ! 0) = L \<and>
+     hb_p_'' y = of_nat (min m N) \<and> huft_t y = of_nat (tu (pth ! 0)) \<and> tz (pth ! 0) = L \<and>
      hbt_ok y TBL used"
 
 text \<open>Assumptions on the fixed fields (\<^const>\<open>bsetup\<close> without the values, budget and \<open>few\<close>).\<close>
@@ -36,7 +36,8 @@ definition ssetup :: "nat list \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow>
      (\<forall>j < N. \<not> hb_v_'' s0.[j] < hb_s_'' s0 \<longrightarrow>
         IS_VALID(16 word) s0 (hb_e_'' s0 +\<^sub>p uint (hb_v_'' s0.[j] - hb_s_'' s0)) \<and>
         IS_VALID(16 word) s0 (hb_d_'' s0 +\<^sub>p uint (hb_v_'' s0.[j] - hb_s_'' s0))) \<and>
-     0 < length ks \<and> ks ! 0 \<le> L \<and> L \<le> G \<and> (\<exists>m < length ks. ks ! m = G)"
+     0 < length ks \<and> ks ! 0 \<le> L \<and> L \<le> G \<and> (\<exists>m < length ks. ks ! m = G) \<and>
+     IS_VALID(32 word) s0 (hb_r_'' s0)"
 
 subsection \<open>One new table\<close>
 
@@ -65,7 +66,7 @@ proof -
     and hh: "hb_h_'' s = of_nat (length pth - 1)" and hw: "hb_w_'' s = of_nat ((length pth - 1) * L)"
     and hi: "m < hb.hb_c_sum \<longrightarrow> hb_i_'' s = of_nat (rv (hb.hb_k m) (hb.cv m))"
     and hx: "\<forall>h < length pth. hb_x_'' s.[h] = of_nat (rv (h * L) (tq (pth ! h))) \<and> hb_u_'' s.[h] = of_nat (tu (pth ! h))"
-    and hp: "hb_p_'' s = of_nat (min m N)" and htt: "huft_t_'' s = of_nat (tu (pth ! 0))"
+    and hp: "hb_p_'' s = of_nat (min m N)" and htt: "huft_t s = of_nat (tu (pth ! 0))"
     and tz0: "tz (pth ! 0) = L" and hbt: "hbt_ok s TBL used"
     using sc unfolding sbcore_def by blast+
   define H where "H = length pth - 1"
@@ -136,6 +137,7 @@ proof -
     subgoal using pcl0 by simp
     subgoal by simp
     subgoal using hbt by (simp add: hbt_ok_def)
+    subgoal using su bframe_sel[OF fr] unfolding ssetup_def by simp
     subgoal premises pr for res t
     proof -
       define d' where "d' = Suc H * L"
@@ -158,7 +160,7 @@ proof -
           "unat (hb_z_'' t) = 2 ^ zb" "unat (hb_q_'' t) = used + 2" "unat (huft_used_'' t) = used + 1 + 2 ^ zb"
           "used + 1 + 2 ^ zb \<le> 0x3FFFF"
           "hb_u_'' t = Arrays.update (hb_u_'' s) (nat (int H + 1)) (of_nat (used + 2))"
-          "huft_t_'' t = huft_t_'' s" "hb_x_'' t = Arrays.update (hb_x_'' s) (nat (int H + 1)) (hb_i_'' s)"
+          "huft_t t = huft_t s" "hb_x_'' t = Arrays.update (hb_x_'' s) (nat (int H + 1)) (hb_i_'' s)"
           "\<forall>x. x \<noteq> used + 1 \<and> x \<noteq> tu ?Lt + jp \<and> x \<noteq> unat (hb_t_'' s) \<longrightarrow> pool_of t x = pool_of s x"
           "tab_erase t = tab_erase s" "pool_valid t" "unat (hb_t_'' t) = used + 1"
           using ok(3) unfolding newtab_def jp_def by simp_all
@@ -293,7 +295,7 @@ proof -
                 using n1(7,9) H14 hx lp by (simp add: nth_append idx)
             qed
           qed
-          show "huft_t_'' t = of_nat (tu ((pth @ [Tn]) ! 0))"
+          show "huft_t t = of_nat (tu ((pth @ [Tn]) ! 0))"
             using n1(8) htt pne by (simp add: nth_append)
           show "tz ((pth @ [Tn]) ! 0) = L"
             using tz0 pne by (simp add: nth_append)
@@ -532,7 +534,7 @@ proof -
     and hh: "hb_h_'' s = of_nat (length pth - 1)" and hw: "hb_w_'' s = of_nat ((length pth - 1) * L)"
     and hi: "m < hb.hb_c_sum \<longrightarrow> hb_i_'' s = of_nat (rv (hb.hb_k m) (hb.cv m))"
     and hx: "\<forall>h < length pth. hb_x_'' s.[h] = of_nat (rv (h * L) (tq (pth ! h))) \<and> hb_u_'' s.[h] = of_nat (tu (pth ! h))"
-    and hp: "hb_p_'' s = of_nat (min m N)" and htt: "huft_t_'' s = of_nat (tu (pth ! 0))"
+    and hp: "hb_p_'' s = of_nat (min m N)" and htt: "huft_t s = of_nat (tu (pth ! 0))"
     and tz0: "tz (pth ! 0) = L"
     and fr: "bframe s = bframe s0" and pfs: "pfr s0 s TBL used" and m: "m < hb.hb_c_sum"
     and cov: "hb.hb_k m \<le> td (last pth) + tz (last pth)"
@@ -610,7 +612,7 @@ proof -
           hb_w_'' := hb_w_'' t\<rparr>"
         unfolding p'_def using pr by (elim conjE)
       have tf: "hb_x_'' t = hb_x_'' s" "hb_u_'' t = hb_u_'' s" "huft_used_'' t = huft_used_'' s"
-        "huft_t_'' t = huft_t_'' s" "hb_q_'' t = hb_q_'' s" "hb_z_'' t = hb_z_'' s" "hb_k_'' t = hb_k_'' s"
+        "huft_t t = huft_t s" "hb_q_'' t = hb_q_'' s" "hb_z_'' t = hb_z_'' s" "hb_k_'' t = hb_k_'' s"
         "hb_p_'' t = p'" "bframe t = bframe s" "hb_t_'' t = hb_t_'' s"
         by (subst teq, simp)+
       text \<open>The next code.\<close>
@@ -748,7 +750,7 @@ proof -
           using hx tf lp' pth'_nth h'H by simp
         show "hb_p_'' t = of_nat (min (Suc m) N)"
           using tf pmin by simp
-        show "huft_t_'' t = of_nat (tu (pth' ! 0))"
+        show "huft_t t = of_nat (tu (pth' ! 0))"
           using tf htt pth'_nth[of 0] by simp
         show "tz (pth' ! 0) = L"
           using tz0 pth'_nth[of 0] by simp
@@ -828,7 +830,7 @@ proof -
       "unat (hb_z_'' t) = 2 ^ L" "unat (hb_q_'' t) = used + 2" "unat (huft_used_'' t) = used + 1 + 2 ^ L"
       "used + 1 + 2 ^ L \<le> 0x3FFFF"
       "hb_u_'' t = Arrays.update (hb_u_'' s) 0 (of_nat (used + 2))"
-      "unat (huft_t_'' t) = used + 2" "hb_x_'' t = hb_x_'' s"
+      "unat (huft_t t) = used + 2" "hb_x_'' t = hb_x_'' s"
       "\<forall>x. x \<noteq> used + 1 \<longrightarrow> pool_of t x = pool_of s x"
       "tab_erase t = tab_erase s" "pool_valid t" "unat (hb_t_'' t) = used + 1"
       using nt unfolding newtab_def zbL by simp_all
@@ -873,7 +875,7 @@ proof -
     proof (intro conjI)
       show "hb.region {T0} (used + 1 + 2 ^ L)"
         using ro(4) by simp
-      show "huft_t_'' t = of_nat (tu ([T0] ! 0))"
+      show "huft_t t = of_nat (tu ([T0] ! 0))"
         using word_of_unat[OF n1(8)] by (simp add: T0_def)
       show "0 < hb.hb_c_sum \<longrightarrow> hb_i_'' t = of_nat (rv (hb.hb_k 0) (hb.cv 0))"
         using te hi hb.cv_0[OF M0] by simp
@@ -949,6 +951,7 @@ proof -
         subgoal by simp
         subgoal using ht0 by simp
         subgoal by simp
+        subgoal using su bframe_sel[OF fr] unfolding ssetup_def by simp
         subgoal premises q for r u
         proof -
           from q consider "r = Exn 3" | pc where "\<exists>r'. r = Result r'" "newtab s u (- 1) L zb used pc"
@@ -1300,6 +1303,7 @@ lemma hb_main_safe:
       IS_VALID(16 word) s (hb_e_'' s +\<^sub>p int k) \<and> IS_VALID(16 word) s (hb_d_'' s +\<^sub>p int k)"
     and ht0: "hb_t_'' s = 0"
     and us: "unat (huft_used_'' s) = used" "used \<le> 0x3FFFF" and pv: "pool_valid s"
+    and vr: "IS_VALID(32 word) s (hb_r_'' s)"
   defines "y \<equiv> 2 ^ G - kraft G ls"
   defines "ks \<equiv> hks ls G y" and "N \<equiv> length (syms ls G)"
   shows "hb_main b n (of_nat j0) (of_nat G) \<bullet> s \<lbrace>\<lambda>r t. r = Result 1 \<or> r = Result 3\<rbrace>"
@@ -1408,10 +1412,12 @@ proof -
             using q(2) ug unfolding N_def by auto
           have f2: "hb_g_'' t2 = of_nat G" "hb_l_'' t2 = of_nat L" "hb_k_'' t2 = of_nat j0"
             "huft_used_'' t2 = huft_used_'' s" "ll_'' t2 = ll_'' s" "pool_valid t2 = pool_valid s"
-            "hbe t2 = hbe s"
+            "hbe t2 = hbe s" "hb_r_'' t2 = hb_r_'' s" "IS_VALID(32 word) t2 = IS_VALID(32 word) s"
+            "heap_w32 t2 = heap_w32 s"
             using arg_cong[OF he, of hb_g_''] arg_cong[OF he, of hb_l_''] arg_cong[OF he, of hb_k_'']
               arg_cong[OF he, of huft_used_''] arg_cong[OF he, of ll_''] arg_cong[OF he, of pool_valid]
-              arg_cong[OF he, of hbe] st
+              arg_cong[OF he, of hbe] arg_cong[OF he, of hb_r_''] arg_cong[OF he, of "\<lambda>y. IS_VALID(32 word) y"]
+              arg_cong[OF he, of heap_w32] st
             by (simp_all add: hx_erase_def hbe_def pool_valid_def)
           have pt2: "pool_of t2 = pool_of s"
             using arg_cong[OF he, of pool_of] by (simp add: hx_erase_def pool_of_hbupd)
@@ -1546,6 +1552,7 @@ proof -
               subgoal using hk0 L by simp
               subgoal using L by simp
               subgoal using Gm by blast
+              subgoal using f2 vr by simp
               done
             subgoal using f2 hk0 by simp
             subgoal
@@ -1591,7 +1598,9 @@ lemma hb_rest_total:
   assumes ls: "ls = map (\<lambda>i. aview (ll_'' s) (unat b + i)) [0..<unat n]"
     and n: "1 \<le> unat n" "unat b + unat n \<le> 316" "unat n \<le> 288"
     and l15: "\<forall>x \<in> set ls. x \<le> 15"
-    and m: "huft_m_'' s = of_nat m0" "1 \<le> m0" "m0 \<le> 9"
+    and m: "slv s m = of_nat m0" "1 \<le> m0" "m0 \<le> 9"
+    and vt: "IS_VALID(32 word) s tp" and vm: "IS_VALID(32 word) s (mptr m)" and tm: "tp \<noteq> mptr m"
+    and hr: "hb_r_'' s = tp"
     and sy: "\<forall>k. unat sa + k < unat n \<longrightarrow> IS_VALID(16 word) s (e +\<^sub>p int k) \<and> IS_VALID(16 word) s (d +\<^sub>p int k)"
     and hs: "hb_s_'' s = sa" "hb_d_'' s = d" "hb_e_'' s = e" "hb_t_'' s = 0"
     and us: "unat (huft_used_'' s) = used" "used \<le> 0x3FFFF" and pv: "pool_valid s"
@@ -1602,18 +1611,19 @@ lemma hb_rest_total:
   defines "ks \<equiv> hks ls G y" and "N \<equiv> length (syms ls G)"
   assumes okb: "huft_ok ls \<Longrightarrow> ((kraft G ls = 2 ^ G \<and> N < 2 ^ Suc L) \<or> G \<le> 2 * L) \<and>
       used + 3 \<le> 0x3FFFF \<and> used + tb (length ks) G L \<le> 0x3FFFF"
-  shows "do { hb_count b n; condition (\<lambda>s. hb_c_'' s.[0] = n) hb_zero (do { (j, i) \<leftarrow> hb_lens; hb_main b n j i }) } \<bullet> s \<lbrace>\<lambda>r t.
+  shows "do { hb_count b n; condition (\<lambda>s. hb_c_'' s.[0] = n) (hb_zero tp m) (do { (j, i) \<leftarrow> hb_lens m; hb_main b n j i }) } \<bullet> s \<lbrace>\<lambda>r t.
     (\<not> huft_ok ls \<longrightarrow> r \<noteq> Result 0) \<and> (kraft G ls \<le> 2 ^ G \<and> ((kraft G ls = 2 ^ G \<and> N < 2 ^ Suc L) \<or> G \<le> 2 * L) \<and>
       used + 3 \<le> 0x3FFFF \<and> used + tb (length ks) G L \<le> 0x3FFFF \<longrightarrow>
-    (G = 0 \<and> r = Result 0 \<and> huft_m_'' t = 1 \<and> unat (huft_used_'' t) = used + 3 \<and> unat (huft_t_'' t) = used + 2 \<and>
+    hb_r_'' t = tp \<and> (\<forall>p. p \<noteq> tp \<longrightarrow> p \<noteq> mptr m \<longrightarrow> heap_w32 t p = heap_w32 s p) \<and>
+    ((G = 0 \<and> r = Result 0 \<and> slv t m = 1 \<and> unat (huft_used_'' t) = used + 3 \<and> unat (heap_w32 t tp) = used + 2 \<and>
        (\<forall>j < 2. \<exists>nn tt. pool_of t (used + 2 + j) = Some (99, 1, nn, tt)) \<and> pool_valid t \<and>
        (\<forall>x \<le> used. pool_of t x = pool_of s x) \<and> hbe t = hbe s) \<or>
     (0 < G \<and> (r = Result 0 \<or> r = Result 1) \<and> (r = Result 1 \<longleftrightarrow> y \<noteq> 0 \<and> G \<noteq> 1) \<and> hbe t = hbe s \<and>
-     huft_m_'' t = of_nat L \<and>
+     slv t m = of_nat L \<and>
      (\<exists>s0 TBL pth used'. bsetup ks G L (\<lambda>m. hval (s0\<lparr>hb_p_'' := of_nat (min m N)\<rparr>)) N s0 \<and>
         brel ks G L (\<lambda>m. hval (s0\<lparr>hb_p_'' := of_nat (min m N)\<rparr>)) N s0 t TBL pth (length ks) used' \<and>
         (\<forall>m < N. aview (hb_v_'' s0) m = syms ls G ! m) \<and> hb_s_'' s0 = sa \<and> hb_d_'' s0 = d \<and> hb_e_'' s0 = e \<and>
-        hb_n_'' s0 = of_nat N \<and> pool_of s0 = pool_of s \<and> huft_used_'' s0 = huft_used_'' s)))\<rbrace>"
+        hb_n_'' s0 = of_nat N \<and> pool_of s0 = pool_of s \<and> huft_used_'' s0 = huft_used_'' s))))\<rbrace>"
 proof -
   have hokG: "huft_ok ls \<longleftrightarrow> G \<le> 15 \<and> (kraft G ls = 2 ^ G \<or> (kraft G ls < 2 ^ G \<and> G \<le> 1))"
     unfolding huft_ok_def G_def Let_def ..
@@ -1666,8 +1676,22 @@ proof -
         then show "count_list ls 0 = length ls"
           by (induction ls) auto
       qed
-      have used1: "unat (huft_used_'' t1) = used" and pv1: "pool_valid t1" and m1: "huft_m_'' t1 = of_nat m0"
+      have used1: "unat (huft_used_'' t1) = used" and pv1: "pool_valid t1" and m1: "slv t1 m = of_nat m0"
         using ce_sel[OF ce1] us pv m by simp_all
+      have vt1: "IS_VALID(32 word) t1 tp" and vm1: "IS_VALID(32 word) t1 (mptr m)" and hr1: "hb_r_'' t1 = tp"
+      proof -
+        have "IS_VALID(32 word) (ce t1) = IS_VALID(32 word) (ce s)" "hb_r_'' (ce t1) = hb_r_'' (ce s)"
+          using ce1 by simp_all
+        then show "IS_VALID(32 word) t1 tp" "IS_VALID(32 word) t1 (mptr m)" "hb_r_'' t1 = tp"
+          using vt vm hr by (simp_all add: ce_def)
+      qed
+      have hzr: "hb_r_'' t = tp" if "zframe t = zframe t1" for t
+      proof -
+        have "hb_r_'' (zframe t) = hb_r_'' (zframe t1)"
+          using that by simp
+        then show ?thesis
+          using hr1 by (simp add: zframe_def)
+      qed
       have hbe1: "hbe t1 = hbe s"
       proof -
         have "hbe (ce t1) = hbe (ce s)"
@@ -1699,8 +1723,32 @@ proof -
           have bud3: "used + 3 \<le> 0x3FFFF"
             using okb[OF hok] by blast
           show ?thesis
-            apply (rule runs_to_weaken[OF hb_zero_correct[OF used1 us(2) pv1]])
-            using z cz allz ce_sel(4)[OF ce1] bud3 hok by (auto dest: hz)
+            apply (rule runs_to_weaken[OF hb_zero_correct[OF used1 us(2) pv1 vt1 vm1 tm]])
+            subgoal premises w for r t
+            proof (cases "r = Result 3")
+              case True
+              then show ?thesis
+                using w bud3 by simp
+            next
+              case False
+              then have w': "r = Result 0" "used + 3 \<le> 0x3FFFF" "slv t m = 1" "unat (huft_used_'' t) = used + 3"
+                "unat (heap_w32 t tp) = used + 2" "\<forall>p. p \<noteq> tp \<longrightarrow> p \<noteq> mptr m \<longrightarrow> heap_w32 t p = heap_w32 t1 p"
+                "\<forall>j < 2. \<exists>nn tt. pool_of t (used + 2 + j) = Some (99, 1, nn, tt)"
+                "\<forall>x. x \<le> used \<longrightarrow> pool_of t x = pool_of t1 x" "pool_valid t" "zframe t = zframe t1"
+                using w by blast+
+              have fr: "\<forall>p. p \<noteq> tp \<longrightarrow> p \<noteq> mptr m \<longrightarrow> heap_w32 t p = heap_w32 s p"
+                using w'(6) ce_sel(2)[OF ce1] by simp
+              have po: "\<forall>x \<le> used. pool_of t x = pool_of s x"
+                using w'(8) ce_sel(4)[OF ce1] by simp
+              show ?thesis
+                apply (intro conjI impI)
+                subgoal using hok by simp
+                subgoal by (rule hzr[OF w'(10)])
+                subgoal by (rule fr)
+                apply (rule disjI1)
+                using w'(1-5,7,9) Gz po hz[OF w'(10)] by simp
+            qed
+            done
         qed
         subgoal premises nz
         proof -
@@ -1743,21 +1791,24 @@ proof -
           have Lf: "1 \<le> L" "L \<le> G" "j0 \<le> L" "L \<le> j0 + 8"
             using j0f m(2,3) G0 unfolding L_def by (simp_all add: min_def max_def)
           show ?thesis
-            apply (rule runs_to_weaken[OF hb_lens_correct[OF c ex m1 m(2,3)]])
+            apply (rule runs_to_weaken[OF hb_lens_correct[OF c ex m1 m(2,3) vm1]])
             apply (simp only: gG flip: j0_def L_def)
             subgoal premises q for r t3
             proof -
               have r: "r = Result (of_nat j0, of_nat G)" and f3: "hb_k_'' t3 = of_nat j0" "hb_g_'' t3 = of_nat G"
-                "huft_m_'' t3 = of_nat L" "hb_l_'' t3 = of_nat L" and le3: "lens_erase t3 = lens_erase t1"
+                "slv t3 m = of_nat L" "hb_l_'' t3 = of_nat L" and le3: "lens_erase t3 = lens_erase t1"
+                and hf3: "\<forall>p. p \<noteq> mptr m \<longrightarrow> heap_w32 t3 p = heap_w32 t1 p"
                 using q by simp_all
               have e3a: "ll_'' t3 = ll_'' t1" "hb_c_'' t3 = hb_c_'' t1" "huft_used_'' t3 = huft_used_'' t1"
                 "pool_valid t3 = pool_valid t1"
                 "hb_s_'' t3 = hb_s_'' t1" "hb_d_'' t3 = hb_d_'' t1" "hb_e_'' t3 = hb_e_'' t1" "hb_t_'' t3 = hb_t_'' t1"
                 "IS_VALID(16 word) t3 = IS_VALID(16 word) t1"
+                "hb_r_'' t3 = hb_r_'' t1" "IS_VALID(32 word) t3 = IS_VALID(32 word) t1"
                 using arg_cong[OF le3, of ll_''] arg_cong[OF le3, of hb_c_''] arg_cong[OF le3, of huft_used_'']
                   arg_cong[OF le3, of pool_valid]
                   arg_cong[OF le3, of hb_s_''] arg_cong[OF le3, of hb_d_''] arg_cong[OF le3, of hb_e_'']
                   arg_cong[OF le3, of hb_t_''] arg_cong[OF le3, of "\<lambda>y. IS_VALID(16 word) y"]
+                  arg_cong[OF le3, of hb_r_''] arg_cong[OF le3, of "\<lambda>y. IS_VALID(32 word) y"]
                 by (simp_all add: lens_erase_def pool_valid_def)
               have e3p: "pool_of t3 = pool_of t1"
                 using arg_cong[OF le3, of pool_of] by (simp add: lens_erase_def pool_of_hbupd)
@@ -1769,6 +1820,10 @@ proof -
                   by (simp add: hbe_def lens_erase_def)
               qed
               note e3 = e3a e3p e3h
+              have hr3: "hb_r_'' t3 = tp"
+                using e3a(10) hr1 by simp
+              have vr3: "IS_VALID(32 word) t3 (hb_r_'' t3)"
+                using e3a(11) hr3 vt1 by simp
               have ls3: "ls = map (\<lambda>i. aview (ll_'' t3) (unat b + i)) [0..<unat n]"
                 using ls ce_sel(1)[OF ce1] e3 by simp
               have c3: "\<forall>k < 17. aview (hb_c_'' t3) k = count_list ls k"
@@ -1800,12 +1855,12 @@ proof -
                 have few: "(kraft G ls = 2 ^ G \<and> N < 2 ^ Suc L) \<or> G \<le> 2 * L"
                   and bud: "used + tb (length ks) G L \<le> 0x3FFFF"
                   using okb[OF hok] by blast+
-                note hm = hb_main_correct[OF ls3 n c3 G1 G15 Gge Gin
-                    j0f j0z Lf st3 kr _ sy3 ht3 us3 us(2) pv3]
+                note slv = hb_main_correct[OF ls3 n c3 G1 G15 Gge Gin
+                    j0f j0z Lf st3 kr _ sy3 ht3 us3 us(2) pv3 vr3]
                 show ?thesis
                   unfolding r
                   apply simp
-                  apply (rule runs_to_weaken[OF hm])
+                  apply (rule runs_to_weaken[OF slv])
                   subgoal by assumption
                   subgoal by assumption
                   subgoal using few unfolding N_def .
@@ -1814,7 +1869,7 @@ proof -
                   proof -
                     obtain s0 TBL pth used' where
                       P: "r = Result 0 \<or> r = Result 1" "(r = Result 1) = (y \<noteq> 0 \<and> G \<noteq> 1)" "hbe t = hbe t3"
-                        "huft_m_'' t = huft_m_'' t3"
+                        "hb_r_'' t = hb_r_'' t3" "\<forall>p. p \<noteq> hb_r_'' t3 \<longrightarrow> heap_w32 t p = heap_w32 t3 p"
                       and Q: "bsetup ks G L (\<lambda>m. hval (s0\<lparr>hb_p_'' := of_nat (min m N)\<rparr>)) N s0"
                         "brel ks G L (\<lambda>m. hval (s0\<lparr>hb_p_'' := of_nat (min m N)\<rparr>)) N s0 t TBL pth (length ks) used'"
                         "\<forall>m < N. aview (hb_v_'' s0) m = syms ls G ! m" "hb_s_'' s0 = hb_s_'' t3" "hb_d_'' s0 = hb_d_'' t3"
@@ -1824,11 +1879,25 @@ proof -
                     show ?thesis
                       apply (intro conjI impI)
                       subgoal using hok by simp
+                      subgoal using P(4) hr3 by simp
+                      subgoal using P(5) hr3 hf3 ce_sel(2)[OF ce1] by simp
                       apply (rule disjI2)
                       apply (intro conjI exI[where x = s0] exI[where x = TBL] exI[where x = pth] exI[where x = used'])
-                      by (rule G0 P(1,2) Q(1-3) |
-                          simp (no_asm_use) only: Q(4-9) P(3,4) hbe3 pt3 ut3 f3(3) cs(1-3)[OF ce1] e3a(5-7) |
-                          use P Q hbe3 G0 pt3 ut3 bud f3 cs[OF ce1] e3 in simp)+
+                      apply (rule G0)
+                      apply (rule P(1))
+                      subgoal using P(2) by simp
+                      subgoal using P(3) hbe3 by simp
+                      subgoal using P(5) f3(3) hr3 tm by simp
+                      apply (rule Q(1))
+                      apply (rule Q(2))
+                      apply (rule Q(3))
+                      subgoal using Q(4) cs(1)[OF ce1] e3a(5) by simp
+                      subgoal using Q(5) cs(2)[OF ce1] e3a(6) by simp
+                      subgoal using Q(6) cs(3)[OF ce1] e3a(7) by simp
+                      subgoal using Q(7) by simp
+                      subgoal using Q(8) pt3 by simp
+                      subgoal using Q(9) ut3 by simp
+                      done
                   qed
                   done
               next
@@ -1856,12 +1925,12 @@ proof -
                       using fb by blast+
                     have y0: "y \<noteq> 0"
                       using inc unfolding y_def by simp
-                note hm = hb_main_correct[OF ls3 n c3 G1 G15 Gge Gin
-                    j0f j0z Lf st3 kr _ sy3 ht3 us3 us(2) pv3]
+                note slv = hb_main_correct[OF ls3 n c3 G1 G15 Gge Gin
+                    j0f j0z Lf st3 kr _ sy3 ht3 us3 us(2) pv3 vr3]
                 show ?thesis
                   unfolding r
                   apply simp
-                  apply (rule runs_to_weaken[OF hm])
+                  apply (rule runs_to_weaken[OF slv])
                   subgoal by assumption
                   subgoal by assumption
                   subgoal using few unfolding N_def .
@@ -1870,7 +1939,7 @@ proof -
                   proof -
                     obtain s0 TBL pth used' where
                       P: "r = Result 0 \<or> r = Result 1" "(r = Result 1) = (y \<noteq> 0 \<and> G \<noteq> 1)" "hbe t = hbe t3"
-                        "huft_m_'' t = huft_m_'' t3"
+                        "hb_r_'' t = hb_r_'' t3" "\<forall>p. p \<noteq> hb_r_'' t3 \<longrightarrow> heap_w32 t p = heap_w32 t3 p"
                       and Q: "bsetup ks G L (\<lambda>m. hval (s0\<lparr>hb_p_'' := of_nat (min m N)\<rparr>)) N s0"
                         "brel ks G L (\<lambda>m. hval (s0\<lparr>hb_p_'' := of_nat (min m N)\<rparr>)) N s0 t TBL pth (length ks) used'"
                         "\<forall>m < N. aview (hb_v_'' s0) m = syms ls G ! m" "hb_s_'' s0 = hb_s_'' t3" "hb_d_'' s0 = hb_d_'' t3"
@@ -1880,11 +1949,25 @@ proof -
                     show ?thesis
                       apply (intro conjI impI)
                       subgoal using P(1,2) y0 inc(2) by auto
+                      subgoal using P(4) hr3 by simp
+                      subgoal using P(5) hr3 hf3 ce_sel(2)[OF ce1] by simp
                       apply (rule disjI2)
                       apply (intro conjI exI[where x = s0] exI[where x = TBL] exI[where x = pth] exI[where x = used'])
-                      by (rule G0 P(1,2) Q(1-3) |
-                          simp (no_asm_use) only: Q(4-9) P(3,4) hbe3 pt3 ut3 f3(3) cs(1-3)[OF ce1] e3a(5-7) |
-                          use P Q hbe3 G0 pt3 ut3 bud f3 cs[OF ce1] e3 in simp)+
+                      apply (rule G0)
+                      apply (rule P(1))
+                      subgoal using P(2) by simp
+                      subgoal using P(3) hbe3 by simp
+                      subgoal using P(5) f3(3) hr3 tm by simp
+                      apply (rule Q(1))
+                      apply (rule Q(2))
+                      apply (rule Q(3))
+                      subgoal using Q(4) cs(1)[OF ce1] e3a(5) by simp
+                      subgoal using Q(5) cs(2)[OF ce1] e3a(6) by simp
+                      subgoal using Q(6) cs(3)[OF ce1] e3a(7) by simp
+                      subgoal using Q(7) by simp
+                      subgoal using Q(8) pt3 by simp
+                      subgoal using Q(9) ut3 by simp
+                      done
                   qed
                   done
                   next
@@ -1892,7 +1975,7 @@ proof -
                     show ?thesis
                       unfolding r
                       apply simp
-                      apply (rule runs_to_weaken[OF hb_main_safe[OF ls3 n c3 G1 G15 Gge Gin j0f j0z Lf st3 less_imp_le[OF inc(1)] inc sy3 ht3 us3 us(2) pv3]])
+                      apply (rule runs_to_weaken[OF hb_main_safe[OF ls3 n c3 G1 G15 Gge Gin j0f j0z Lf st3 less_imp_le[OF inc(1)] inc sy3 ht3 us3 us(2) pv3 vr3]])
                       using nok fb by auto
                   qed
                 qed
@@ -1907,12 +1990,16 @@ qed
 
 
 
+lemma slv_eq_of_nat: "slv y m = of_nat k \<Longrightarrow> heap_w32 y (mptr m) = of_nat k"
+  by simp
+
 theorem huft_build_total:
   fixes s :: lifted_globals and ls :: "nat list" and b n sa :: "32 word" and d e :: "16 word ptr"
   assumes ls: "ls = map (\<lambda>i. aview (ll_'' s) (unat b + i)) [0..<unat n]"
     and n: "1 \<le> unat n" "unat b + unat n \<le> 316" "unat n \<le> 288"
     and l15: "\<forall>x \<in> set ls. x \<le> 15"
-    and m: "huft_m_'' s = of_nat m0" "1 \<le> m0" "m0 \<le> 9"
+    and m: "slv s m = of_nat m0" "1 \<le> m0" "m0 \<le> 9"
+    and vt: "IS_VALID(32 word) s tp" and vm: "IS_VALID(32 word) s (mptr m)" and tm: "tp \<noteq> mptr m"
     and sy: "\<forall>k. unat sa + k < unat n \<longrightarrow> IS_VALID(16 word) s (e +\<^sub>p int k) \<and> IS_VALID(16 word) s (d +\<^sub>p int k)"
     and us: "unat (huft_used_'' s) = used" "used \<le> 0x3FFFF" and pv: "pool_valid s"
   defines "G \<equiv> fold max ls 0"
@@ -1922,24 +2009,27 @@ theorem huft_build_total:
   defines "ks \<equiv> hks ls G y" and "N \<equiv> length (syms ls G)"
   assumes okb: "huft_ok ls \<Longrightarrow> ((kraft G ls = 2 ^ G \<and> N < 2 ^ Suc L) \<or> G \<le> 2 * L) \<and>
       used + 3 \<le> 0x3FFFF \<and> used + tb (length ks) G L \<le> 0x3FFFF"
-  shows "huft_build' b n sa d e \<bullet> s \<lbrace>\<lambda>r t.
+  shows "huft_build' b n sa d e tp m \<bullet> s \<lbrace>\<lambda>r t.
     (\<not> huft_ok ls \<longrightarrow> r \<noteq> Result 0) \<and> (kraft G ls \<le> 2 ^ G \<and> ((kraft G ls = 2 ^ G \<and> N < 2 ^ Suc L) \<or> G \<le> 2 * L) \<and>
       used + 3 \<le> 0x3FFFF \<and> used + tb (length ks) G L \<le> 0x3FFFF \<longrightarrow>
-    (G = 0 \<and> r = Result 0 \<and> huft_m_'' t = 1 \<and> unat (huft_used_'' t) = used + 3 \<and> unat (huft_t_'' t) = used + 2 \<and>
+    hb_r_'' t = tp \<and> (\<forall>p. p \<noteq> tp \<longrightarrow> p \<noteq> mptr m \<longrightarrow> heap_w32 t p = heap_w32 s p) \<and>
+    ((G = 0 \<and> r = Result 0 \<and> slv t m = 1 \<and> unat (huft_used_'' t) = used + 3 \<and> unat (heap_w32 t tp) = used + 2 \<and>
        (\<forall>j < 2. \<exists>nn tt. pool_of t (used + 2 + j) = Some (99, 1, nn, tt)) \<and> pool_valid t \<and>
        (\<forall>x \<le> used. pool_of t x = pool_of s x) \<and> hbe t = hbe s) \<or>
     (0 < G \<and> (r = Result 0 \<or> r = Result 1) \<and> (r = Result 1 \<longleftrightarrow> y \<noteq> 0 \<and> G \<noteq> 1) \<and> hbe t = hbe s \<and>
-     huft_m_'' t = of_nat L \<and>
+     slv t m = of_nat L \<and>
      (\<exists>s0 TBL pth used'. bsetup ks G L (\<lambda>m. hval (s0\<lparr>hb_p_'' := of_nat (min m N)\<rparr>)) N s0 \<and>
         brel ks G L (\<lambda>m. hval (s0\<lparr>hb_p_'' := of_nat (min m N)\<rparr>)) N s0 t TBL pth (length ks) used' \<and>
         (\<forall>m < N. aview (hb_v_'' s0) m = syms ls G ! m) \<and> hb_s_'' s0 = sa \<and> hb_d_'' s0 = d \<and> hb_e_'' s0 = e \<and>
-        hb_n_'' s0 = of_nat N \<and> pool_of s0 = pool_of s \<and> huft_used_'' s0 = huft_used_'' s)))\<rbrace>"
+        hb_n_'' s0 = of_nat N \<and> pool_of s0 = pool_of s \<and> huft_used_'' s0 = huft_used_'' s))))\<rbrace>"
 proof -
-  let ?s1 = "s\<lparr>hb_n_'' := n, hb_s_'' := sa, hb_d_'' := d, hb_e_'' := e, hb_t_'' := 0\<rparr>"
+  let ?s1 = "s\<lparr>hb_n_'' := n, hb_s_'' := sa, hb_d_'' := d, hb_e_'' := e, hb_r_'' := tp, hb_t_'' := 0\<rparr>"
   have ls1: "ls = map (\<lambda>i. aview (ll_'' ?s1) (unat b + i)) [0..<unat n]"
     using ls by simp
-  have m1: "huft_m_'' ?s1 = of_nat m0"
+  have m1: "slv ?s1 m = of_nat m0"
     using m by simp
+  have v1: "IS_VALID(32 word) ?s1 tp" "IS_VALID(32 word) ?s1 (mptr m)" "hb_r_'' ?s1 = tp"
+    using vt vm by simp_all
   have sy1: "\<forall>k. unat sa + k < unat n \<longrightarrow> IS_VALID(16 word) ?s1 (e +\<^sub>p int k) \<and> IS_VALID(16 word) ?s1 (d +\<^sub>p int k)"
     using sy by simp
   have us1: "unat (huft_used_'' ?s1) = used"
@@ -1950,7 +2040,7 @@ proof -
     by simp_all
   have e1: "hbe ?s1 = hbe s" "pool_of ?s1 = pool_of s" "huft_used_'' ?s1 = huft_used_'' s"
     by (simp_all add: hbe_def pool_of_hbupd)
-  note rc = hb_rest_total[OF ls1 n l15 m1 m(2,3) sy1 hs1 us1 us(2) pv1]
+  note rc = hb_rest_total[OF ls1 n l15 m1 m(2,3) v1(1,2) tm v1(3) sy1 hs1 us1 us(2) pv1]
   show ?thesis
     unfolding huft_build_split
     apply (rule runs_to_bind)
@@ -1961,12 +2051,16 @@ proof -
     apply (simp only: e1)
     apply (unfold G_def j0_def L_def y_def ks_def N_def)
     apply (elim conjE)
-    apply (intro conjI impI)
+    apply (rule conjI)
      apply simp
+    apply (rule impI)
     apply (thin_tac "\<not> huft_ok ls \<longrightarrow> _")
     apply (erule impE)
      apply simp
-    apply (erule disjE)
+    apply (erule_tac P = "hb_r_'' _ = tp" in conjE)
+    apply (erule_tac Q = "_ \<or> _" in conjE)
+    apply (rule conjI, simp, rule conjI, simp)
+    apply (erule_tac P = "fold max ls 0 = 0 \<and> _" in disjE)
      apply (rule disjI1)
      apply (simp add: algebra_simps)
     apply (rule disjI2)
@@ -1976,7 +2070,7 @@ proof -
         apply assumption
        apply (simp only: neq0_conv One_nat_def)
       apply assumption
-     apply assumption
+     apply (rule slv_eq_of_nat, assumption)
     apply (intro exI conjI)
     apply assumption+
     done
@@ -1987,7 +2081,8 @@ theorem huft_build_tabT:
   assumes ls: "ls = map (\<lambda>i. aview (ll_'' s) (unat b + i)) [0..<unat n]"
     and n: "1 \<le> unat n" "unat b + unat n \<le> 316" "unat n \<le> 288"
     and l15: "\<forall>x \<in> set ls. x \<le> 15"
-    and m: "huft_m_'' s = of_nat m0" "1 \<le> m0" "m0 \<le> 9"
+    and m: "slv s m = of_nat m0" "1 \<le> m0" "m0 \<le> 9"
+    and vt: "IS_VALID(32 word) s tp" and vm: "IS_VALID(32 word) s (mptr m)" and tm: "tp \<noteq> mptr m"
     and sy: "\<forall>k. unat sa + k < unat n \<longrightarrow> IS_VALID(16 word) s (e +\<^sub>p int k) \<and> IS_VALID(16 word) s (d +\<^sub>p int k)"
     and us: "unat (huft_used_'' s) = used" "used \<le> 0x3FFFF" and pv: "pool_valid s"
   defines "G \<equiv> fold max ls 0"
@@ -1996,27 +2091,28 @@ theorem huft_build_tabT:
   defines "y \<equiv> 2 ^ G - kraft G ls"
   assumes okb: "huft_ok ls \<Longrightarrow> ((kraft G ls = 2 ^ G \<and> length (syms ls G) < 2 ^ Suc L) \<or> G \<le> 2 * L) \<and>
       used + 3 \<le> 0x3FFFF \<and> used + tb (length (hks ls G y)) G L \<le> 0x3FFFF"
-  shows "huft_build' b n sa d e \<bullet> s \<lbrace>\<lambda>r t.
+  shows "huft_build' b n sa d e tp m \<bullet> s \<lbrace>\<lambda>r t.
     (\<not> huft_ok ls \<longrightarrow> r \<noteq> Result 0) \<and> (kraft G ls \<le> 2 ^ G \<and> ((kraft G ls = 2 ^ G \<and> length (syms ls G) < 2 ^ Suc L) \<or> G \<le> 2 * L) \<and>
       used + 3 \<le> 0x3FFFF \<and> used + tb (length (hks ls G y)) G L \<le> 0x3FFFF \<longrightarrow>
-    (G = 0 \<and> r = Result 0 \<and> huft_m_'' t = 1 \<and> unat (huft_used_'' t) = used + 3 \<and> unat (huft_t_'' t) = used + 2 \<and>
+    hb_r_'' t = tp \<and> (\<forall>p. p \<noteq> tp \<longrightarrow> p \<noteq> mptr m \<longrightarrow> heap_w32 t p = heap_w32 s p) \<and>
+    ((G = 0 \<and> r = Result 0 \<and> slv t m = 1 \<and> unat (huft_used_'' t) = used + 3 \<and> unat (heap_w32 t tp) = used + 2 \<and>
        (\<forall>j < 2. \<exists>nn tt. pool_of t (used + 2 + j) = Some (99, 1, nn, tt)) \<and> pool_valid t \<and>
        (\<forall>x \<le> used. pool_of t x = pool_of s x) \<and> hbe t = hbe s) \<or>
     (0 < G \<and> (r = Result 0 \<or> r = Result 1) \<and> (r = Result 1 \<longleftrightarrow> y \<noteq> 0 \<and> G \<noteq> 1) \<and> hbe t = hbe s \<and>
-     huft_m_'' t = of_nat L \<and>
-     (\<exists>V. tab_ok ls G L V (pool_of t) (unat (huft_t_'' t)) (unat (huft_used_'' t)) \<and>
+     slv t m = of_nat L \<and>
+     (\<exists>V. tab_ok ls G L V (pool_of t) (unat (heap_w32 t tp)) (unat (huft_used_'' t)) \<and>
         (\<forall>v < length ls. ls ! v \<noteq> 0 \<longrightarrow> V (idx ls v) = symv (heap_w16 s) sa d e v) \<and>
         (\<forall>m < length (hks ls G y). length (syms ls G) \<le> m \<longrightarrow> V m = (99, 0))) \<and>
      used \<le> unat (huft_used_'' t) \<and> unat (huft_used_'' t) \<le> used + tb (length (hks ls G y)) G L \<and>
      unat (huft_used_'' t) \<le> 0x3FFFF \<and> pool_valid t \<and>
-     (\<forall>x \<le> used. pool_of t x = pool_of s x)))\<rbrace>"
+     (\<forall>x \<le> used. pool_of t x = pool_of s x))))\<rbrace>"
 proof -
   have lsG: "\<forall>x \<in> set ls. x \<le> G"
     unfolding G_def using fold_max_ge by blast
   have N288: "length (syms ls G) \<le> 288"
     using length_syms_le[of ls G] ls n by simp
   show ?thesis
-    apply (rule runs_to_weaken[OF huft_build_total[OF ls n l15 m sy us pv]])
+    apply (rule runs_to_weaken[OF huft_build_total[OF ls n l15 m vt vm tm sy us pv]])
     subgoal using okb unfolding G_def j0_def L_def y_def by blast
     subgoal premises p0 for r t
     proof -
@@ -2028,13 +2124,25 @@ proof -
       next
         assume gt: "kraft G ls \<le> 2 ^ G \<and> ((kraft G ls = 2 ^ G \<and> length (syms ls G) < 2 ^ Suc L) \<or> G \<le> 2 * L) \<and>
       used + 3 \<le> 0x3FFFF \<and> used + tb (length (hks ls G y)) G L \<le> 0x3FFFF"
-        note p = pp[THEN conjunct2, rule_format, OF gt]
-      show "G = 0 \<and> r = Result 0 \<and> huft_m_'' t = 1 \<and> unat (huft_used_'' t) = used + 3 \<and> unat (huft_t_'' t) = used + 2 \<and>
+        show "hb_r_'' t = tp"
+          using pp[THEN conjunct2, rule_format, OF gt] by blast
+      next
+        assume gt: "kraft G ls \<le> 2 ^ G \<and> ((kraft G ls = 2 ^ G \<and> length (syms ls G) < 2 ^ Suc L) \<or> G \<le> 2 * L) \<and>
+      used + 3 \<le> 0x3FFFF \<and> used + tb (length (hks ls G y)) G L \<le> 0x3FFFF"
+        show "\<forall>p. p \<noteq> tp \<longrightarrow> p \<noteq> mptr m \<longrightarrow> heap_w32 t p = heap_w32 s p"
+          using pp[THEN conjunct2, rule_format, OF gt] by blast
+      next
+        assume gt: "kraft G ls \<le> 2 ^ G \<and> ((kraft G ls = 2 ^ G \<and> length (syms ls G) < 2 ^ Suc L) \<or> G \<le> 2 * L) \<and>
+      used + 3 \<le> 0x3FFFF \<and> used + tb (length (hks ls G y)) G L \<le> 0x3FFFF"
+        note p = pp[THEN conjunct2, rule_format, OF gt, THEN conjunct2, THEN conjunct2]
+        have hrt: "hb_r_'' t = tp"
+          using pp[THEN conjunct2, rule_format, OF gt] by blast
+      show "G = 0 \<and> r = Result 0 \<and> slv t m = 1 \<and> unat (huft_used_'' t) = used + 3 \<and> unat (heap_w32 t tp) = used + 2 \<and>
        (\<forall>j < 2. \<exists>nn tt. pool_of t (used + 2 + j) = Some (99, 1, nn, tt)) \<and> pool_valid t \<and>
        (\<forall>x \<le> used. pool_of t x = pool_of s x) \<and> hbe t = hbe s \<or>
     0 < G \<and> (r = Result 0 \<or> r = Result 1) \<and> (r = Result 1 \<longleftrightarrow> y \<noteq> 0 \<and> G \<noteq> 1) \<and> hbe t = hbe s \<and>
-     huft_m_'' t = of_nat L \<and>
-     (\<exists>V. tab_ok ls G L V (pool_of t) (unat (huft_t_'' t)) (unat (huft_used_'' t)) \<and>
+     slv t m = of_nat L \<and>
+     (\<exists>V. tab_ok ls G L V (pool_of t) (unat (heap_w32 t tp)) (unat (huft_used_'' t)) \<and>
         (\<forall>v < length ls. ls ! v \<noteq> 0 \<longrightarrow> V (idx ls v) = symv (heap_w16 s) sa d e v) \<and>
         (\<forall>m < length (hks ls G y). length (syms ls G) \<le> m \<longrightarrow> V m = (99, 0))) \<and>
      used \<le> unat (huft_used_'' t) \<and> unat (huft_used_'' t) \<le> used + tb (length (hks ls G y)) G L \<and>
@@ -2047,7 +2155,7 @@ proof -
     next
       case False
       then obtain s0 TBL pth used' where G0: "0 < G" and rr: "(r = Result 0 \<or> r = Result 1)" "(r = Result 1 \<longleftrightarrow> y \<noteq> 0 \<and> G \<noteq> 1)"
-        and hb: "hbe t = hbe s" and hm: "huft_m_'' t = of_nat L"
+        and hb: "hbe t = hbe s" and slv: "slv t m = of_nat L"
         and su: "bsetup (hks ls G y) G L (\<lambda>m. hval (s0\<lparr>hb_p_'' := of_nat (min m (length (syms ls G)))\<rparr>)) (length (syms ls G)) s0"
         and br: "brel (hks ls G y) G L (\<lambda>m. hval (s0\<lparr>hb_p_'' := of_nat (min m (length (syms ls G)))\<rparr>)) (length (syms ls G)) s0 t TBL pth (length (hks ls G y)) used'"
         and f0: "\<forall>m < length (syms ls G). aview (hb_v_'' s0) m = syms ls G ! m" "hb_s_'' s0 = sa"
@@ -2063,8 +2171,10 @@ proof -
         apply (erule meta_impE, assumption)+
         apply assumption
         done
-      have tab: "tab_ok ls G L (\<lambda>m. hval (s0\<lparr>hb_p_'' := of_nat (min m (length (syms ls G)))\<rparr>)) (pool_of t) (unat (huft_t_'' t)) used'"
+      have tab0: "tab_ok ls G L (\<lambda>m. hval (s0\<lparr>hb_p_'' := of_nat (min m (length (syms ls G)))\<rparr>)) (pool_of t) (unat (huft_t t)) used'"
         by (rule brel_tab_ok[OF br su _ lsG]) (simp add: y_def)
+      have tab: "tab_ok ls G L (\<lambda>m. hval (s0\<lparr>hb_p_'' := of_nat (min m (length (syms ls G)))\<rparr>)) (pool_of t) (unat (heap_w32 t tp)) used'"
+        using tab0 hrt by simp
       have ut: "unat (huft_used_'' t) = used'" "used' \<le> 0x3FFFF" "pool_valid t"
         and pf: "pfr s0 t TBL used'"
         using br unfolding brel_def bcore_def by blast+
@@ -2096,7 +2206,7 @@ proof -
       have dum: "hval (s0\<lparr>hb_p_'' := of_nat (min m (length (syms ls G)))\<rparr>) = (99, 0)"
         if "length (syms ls G) \<le> m" for m
         using that f0(5) by (simp add: hval_def min_def)
-      have exV: "\<exists>V. tab_ok ls G L V (pool_of t) (unat (huft_t_'' t)) (unat (huft_used_'' t)) \<and>
+      have exV: "\<exists>V. tab_ok ls G L V (pool_of t) (unat (heap_w32 t tp)) (unat (huft_used_'' t)) \<and>
           (\<forall>v < length ls. ls ! v \<noteq> 0 \<longrightarrow> V (idx ls v) = symv (heap_w16 s) sa d e v) \<and>
           (\<forall>m < length (hks ls G y). length (syms ls G) \<le> m \<longrightarrow> V m = (99, 0))"
         using tab[folded ut(1)] val dum by blast
@@ -2105,7 +2215,7 @@ proof -
       have ub: "unat (huft_used_'' t) \<le> used + tb (length (hks ls G y)) G L"
         using brel_budget[OF br su] ut(1) ps0(2) us(1) unfolding y_def by simp
       show ?thesis
-        using G0 rr hb hm exV uu' ut(3) pfx ub by blast
+        using G0 rr hb slv exV uu' ut(3) pfx ub by blast
     qed
       qed
     qed

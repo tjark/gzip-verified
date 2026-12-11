@@ -12,35 +12,35 @@ begin
 
 lemma doe_sel:
   assumes "doe t = doe y"
-  shows "dst_cap_'' t = dst_cap_'' y" "pool_valid t = pool_valid y" "inflate_e_'' t = inflate_e_'' y"
+  shows "dst_cap_'' t = dst_cap_'' y" "pool_valid t = pool_valid y" "heap_w32 t = heap_w32 y"
     "huft_used_'' t = huft_used_'' y" "dst_'' t = dst_'' y"
 proof -
   have "dst_cap_'' (doe t) = dst_cap_'' (doe y)" "huft_pool_'' (doe t) = huft_pool_'' (doe y)"
     "\<And>p. IS_VALID(huft_C) (doe t) p = IS_VALID(huft_C) (doe y) p"
-    "inflate_e_'' (doe t) = inflate_e_'' (doe y)" "huft_used_'' (doe t) = huft_used_'' (doe y)"
+    "heap_w32 (doe t) = heap_w32 (doe y)" "huft_used_'' (doe t) = huft_used_'' (doe y)"
     "dst_'' (doe t) = dst_'' (doe y)"
     using assms by simp_all
   then have h: "dst_cap_'' t = dst_cap_'' y" "huft_pool_'' t = huft_pool_'' y"
-    "\<And>p. IS_VALID(huft_C) t p = IS_VALID(huft_C) y p" "inflate_e_'' t = inflate_e_'' y"
+    "\<And>p. IS_VALID(huft_C) t p = IS_VALID(huft_C) y p" "heap_w32 t = heap_w32 y"
     "huft_used_'' t = huft_used_'' y" "dst_'' t = dst_'' y"
     by (simp_all add: doe_def dec_erase_def out_erase_def)
-  then show "dst_cap_'' t = dst_cap_'' y" "inflate_e_'' t = inflate_e_'' y" "huft_used_'' t = huft_used_'' y"
+  then show "dst_cap_'' t = dst_cap_'' y" "heap_w32 t = heap_w32 y" "huft_used_'' t = huft_used_'' y"
     "dst_'' t = dst_'' y"
     by simp_all
   show "pool_valid t = pool_valid y"
     using h by (simp add: pool_valid_def)
 qed
 
-lemma dec_state_e: "dec_state cs obs i os (inflate_e_''_update f y) = dec_state cs obs i os y"
+lemma dec_state_e: "dec_state cs obs i os (heap_w32_update f y) = dec_state cs obs i os y"
   by (simp add: dec_state_def dec_ok_def la_def out_ok_def out_raw_def out_hist_def mem_ok_def valid_buf_def
       src_ok_def bytes_at_def inb_ok_def inb_hist_def eof_ok_def)
 
 lemma doe_e_eq:
-  assumes "doe t = (doe s)\<lparr>inflate_e_'' := e\<rparr>"
-  shows "inflate_e_'' t = e"
-  using arg_cong[OF assms, of inflate_e_''] by (simp add: doe_def dec_erase_def out_erase_def)
+  assumes "doe t = heap_w32_update (\<lambda>h. h(p := v)) (doe s)"
+  shows "heap_w32 t p = v"
+  using arg_cong[OF assms, of "\<lambda>y. heap_w32 y p"] by (simp add: doe_def dec_erase_def out_erase_def)
 
-lemma doe_e: "doe (inflate_e_''_update f y) = inflate_e_''_update f (doe y)"
+lemma doe_e: "doe (heap_w32_update f y) = heap_w32_update f (doe y)"
   by (simp add: doe_def dec_erase_def out_erase_def)
 
 lemma NBU1_eq:
@@ -76,12 +76,13 @@ definition blk_dispatch :: "32 word \<Rightarrow> (int, lifted_globals) res_mona
            (return 2)))"
 
 lemma inflate_block_eq:
-  "inflate_block' = do {
+  "inflate_block' ep = do {
      b \<leftarrow> gets bb_'';
      k \<leftarrow> gets bk_'';
      w \<leftarrow> gets outcnt_'';
      (b, k) \<leftarrow> NBU 1 w (b, k);
-     modify (inflate_e_''_update (\<lambda>old. UCAST(addr_bitsize \<rightarrow> 32 signed) b && 1));
+     guard (\<lambda>s. IS_VALID(32 word) s (mptr ep));
+     modify (heap_w32_update (\<lambda>h. h(mptr ep := UCAST(32 signed \<rightarrow> 32) (UCAST(addr_bitsize \<rightarrow> 32 signed) b && 1))));
      (b, k) \<leftarrow> NBU 2 w (shiftr b 1, k - 1);
      t \<leftarrow> return (u32_of_ulg b && 3);
      modify (bb_''_update (\<lambda>old. shiftr b 2));
@@ -92,16 +93,13 @@ lemma inflate_block_eq:
   apply (simp only: NBU1_eq NBU_def[symmetric])
   done
 
-lemma ble_e [simp]: "ble (inflate_e_''_update f y) = (ble y)\<lparr>inflate_e_'' := f (inflate_e_'' y)\<rparr>"
+lemma ble_e: "ble (heap_w32_update f y) = ble y"
   by (simp add: ble_def hbe_def doe_def dec_erase_def out_erase_def)
 
 subsection \<open>\<open>inflate_block\<close>\<close>
 
 subsection \<open>\<open>inflate_block\<close>\<close>
 
-lemma dec_statel_e [simp]: "dec_statel cs obs i os b k w (inflate_e_''_update f y) = dec_statel cs obs i os b k w y"
-  by (simp add: dec_statel_def dec_okl_def dec_oklr_def la_def out_ok_def out_raw_def out_hist_def mem_ok_def valid_buf_def
-      src_ok_def bytes_at_def inb_ok_def inb_hist_def eof_ok_def)
 
 lemma ctabs_ok_doe:
   assumes "doe t = doe y"
@@ -121,7 +119,7 @@ text \<open>
 \<close>
 
 definition gfr :: "lifted_globals \<Rightarrow> lifted_globals \<Rightarrow> bool" where
-  "gfr s t \<longleftrightarrow> (ble t)\<lparr>inflate_e_'' := 0\<rparr> = (ble s)\<lparr>inflate_e_'' := 0\<rparr>"
+  "gfr s t \<longleftrightarrow> ble t = ble s"
 
 lemma gfr_refl [simp]: "gfr s s"
   by (simp add: gfr_def)
@@ -130,22 +128,22 @@ lemma gfr_trans: "gfr s t \<Longrightarrow> gfr t u \<Longrightarrow> gfr s u"
   by (simp add: gfr_def)
 
 lemma gfr_doe:
-  assumes "doe t = doe u" "doe u = (doe s)\<lparr>inflate_e_'' := e\<rparr>"
+  assumes "doe t = doe u" "doe u = heap_w32_update f (doe s)"
   shows "gfr s t"
 proof -
   have "ble t = ble u"
     using assms(1) by (simp add: ble_def)
-  moreover have "ble u = (ble s)\<lparr>inflate_e_'' := e\<rparr>"
+  moreover have "ble u = ble s"
     using assms(2) by (simp add: ble_def hbe_def)
   ultimately show ?thesis
     by (simp add: gfr_def)
 qed
 
 lemma gfr_ble:
-  assumes "ble t = ble u" "doe u = (doe s)\<lparr>inflate_e_'' := e\<rparr>"
+  assumes "ble t = ble u" "doe u = heap_w32_update f (doe s)"
   shows "gfr s t"
 proof -
-  have "ble u = (ble s)\<lparr>inflate_e_'' := e\<rparr>"
+  have "ble u = ble s"
     using assms(2) by (simp add: ble_def hbe_def)
   then show ?thesis
     using assms(1) by (simp add: gfr_def)
@@ -158,7 +156,7 @@ lemma gfr_sel:
     "heap_typing t = heap_typing s" "heap_w16 t = heap_w16 s" "IS_VALID(8 word) t = IS_VALID(8 word) s"
     "IS_VALID(16 word) t = IS_VALID(16 word) s" "IS_VALID(huft_C) t = IS_VALID(huft_C) s"
 proof -
-  have e: "(ble t)\<lparr>inflate_e_'' := 0\<rparr> = (ble s)\<lparr>inflate_e_'' := 0\<rparr>"
+  have e: "ble t = ble s"
     using assms by (simp add: gfr_def)
   show "hdr_'' t = hdr_'' s"
     using arg_cong[OF e, of hdr_''] by (simp add: ble_def hbe_def doe_def dec_erase_def out_erase_def)
@@ -201,7 +199,7 @@ lemma gfr_upd [simp]:
   "gfr s (fresh_''_update f8 t) = gfr s t" "gfr s (huft_used_''_update f9 t) = gfr s t"
   "gfr s (heap_w8_update f10 t) = gfr s t" "gfr s (crc_''_update f11 t) = gfr s t"
   "gfr s (gz_dst_len_''_update f12 t) = gfr s t" "gfr s (bytes_out_''_update f13 t) = gfr s t"
-  "gfr s (inflate_e_''_update f14 t) = gfr s t"
+  "gfr s (heap_w32_update f14 t) = gfr s t"
   by (simp_all add: gfr_def ble_def hbe_def doe_def dec_erase_def out_erase_def)
 
 lemma gfr_updl [simp]:
@@ -211,7 +209,7 @@ lemma gfr_updl [simp]:
   "gfr (fresh_''_update f8 t) s = gfr t s" "gfr (huft_used_''_update f9 t) s = gfr t s"
   "gfr (heap_w8_update f10 t) s = gfr t s" "gfr (crc_''_update f11 t) s = gfr t s"
   "gfr (gz_dst_len_''_update f12 t) s = gfr t s" "gfr (bytes_out_''_update f13 t) s = gfr t s"
-  "gfr (inflate_e_''_update f14 t) s = gfr t s"
+  "gfr (heap_w32_update f14 t) s = gfr t s"
   by (simp_all add: gfr_def ble_def hbe_def doe_def dec_erase_def out_erase_def)
 
 lemma gfr_sym: "gfr s t \<Longrightarrow> gfr t s"
@@ -244,9 +242,9 @@ theorem inflate_block'_correct:
        else if ty = 2 then inflate_dynamic (bytes_bits cs) i2 else None) = Some (ts, i3)"
     and lz: "lz_decode ts os = Some os2" and room: "length obs + length os2 \<le> out_lim"
     and us: "unat (huft_used_'' s) = used" "used \<le> 4000" and pv: "pool_valid s" and ct: "ctabs_ok s"
-    and eb: "i3 + 24 \<le> 8 * length cs"
-  shows "inflate_block' \<bullet> s \<lbrace>\<lambda>r t. (r = Result 0 \<and> dec_state cs obs i3 os2 t \<and>
-    ((inflate_e_'' t = 0) \<longleftrightarrow> fin = 0) \<and> dst_cap_'' t = dst_cap_'' s \<and> pool_valid t \<and> dst_'' t = dst_'' s \<and>
+    and eb: "i3 + 24 \<le> 8 * length cs" and ve: "IS_VALID(32 word) s (mptr ep)"
+  shows "inflate_block' ep \<bullet> s \<lbrace>\<lambda>r t. (r = Result 0 \<and> dec_state cs obs i3 os2 t \<and>
+    ((heap_w32 t (mptr ep) = 0) \<longleftrightarrow> fin = 0) \<and> dst_cap_'' t = dst_cap_'' s \<and> pool_valid t \<and> dst_'' t = dst_'' s \<and>
     ctabs_ok t \<and> gfr s t)\<rbrace>"
 proof -
   define w where "w = outcnt_'' s"
@@ -288,21 +286,24 @@ proof -
         ultimately show ?thesis
           by (metis unat_eq_zero)
       qed
-      define u1' where "u1' = inflate_e_''_update (\<lambda>old. e) u1"
+      define u1' where "u1' = heap_w32_update (\<lambda>h. h(mptr ep := UCAST(32 signed \<rightarrow> 32) e)) u1"
+      have hu1: "heap_typing u1 = heap_typing s"
+        using arg_cong[OF e1, of heap_typing] by (simp add: dec_erase_def oerase_def)
       have st1': "dec_statel cs obs i1 os (b1 >> 1) (k1 - 1) w u1'" and o1': "outcnt_'' u1' = w \<or> src_eof_'' u1' \<noteq> 0 \<and> outcnt_'' u1' = 0"
         using st1 o1 by (simp_all add: u1'_def)
       show ?thesis
         unfolding r
         apply (simp only: Result_eq_Result res_exc_triv simp_thms prod.case case_exception_or_result_Result)
         apply runs_to_vcg
-        apply (fold e_def u1'_def)
-        apply (rule runs_to_weaken[OF NBU_field[OF st1' o1' W2 M3 g2']])
+        subgoal using ve hu1 by simp
+        apply (fold e_def)
+        apply (rule runs_to_weaken[OF NBU_field[OF st1' o1' W2 M3 g2', unfolded u1'_def]])
         subgoal premises p2 for r2 u2
         proof -
           obtain b2 k2 where r2: "r2 = Result (b2, k2)" and mv2: "u32_of_ulg b2 AND 3 = (of_nat ty :: 32 word)" and ty4: "ty < 4"
             and st2: "dec_statel cs obs i2 os (b2 >> 2) (k2 - 2) w u2" and o2: "outcnt_'' u2 = w \<or> src_eof_'' u2 \<noteq> 0 \<and> outcnt_'' u2 = 0"
             and e2: "dec_erase (oerase u2) = dec_erase (oerase u1')"
-            using p2 by auto
+            using p2 unfolding u1'_def by auto
           define u where "u = bk_''_update (\<lambda>old. k2 - 2) (bb_''_update (\<lambda>old. b2 >> 2) u2)"
           have e20: "src_eof_'' u2 = 0"
           proof -
@@ -317,25 +318,29 @@ proof -
             by (simp add: o2'[symmetric])
           have stu: "dec_state cs obs i2 os u"
             using statel_writeback[OF st2] unfolding u_def by (subst (asm) e7) simp
-          have du0: "doe u = (doe s)\<lparr>inflate_e_'' := e\<rparr>"
+          have du0: "doe u = heap_w32_update (\<lambda>h. h(mptr ep := UCAST(32 signed \<rightarrow> 32) e)) (doe s)"
           proof -
             have "doe u = doe u2"
               by (simp add: u_def doe_def dec_erase_def out_erase_def)
             also have "\<dots> = doe u1'"
               by (rule doe_oerase[OF e2])
-            also have "\<dots> = inflate_e_''_update (\<lambda>_. e) (doe u1)"
+            also have "\<dots> = heap_w32_update (\<lambda>h. h(mptr ep := UCAST(32 signed \<rightarrow> 32) e)) (doe u1)"
               unfolding u1'_def by (rule doe_e)
-            also have "\<dots> = inflate_e_''_update (\<lambda>_. e) (doe s)"
+            also have "\<dots> = heap_w32_update (\<lambda>h. h(mptr ep := UCAST(32 signed \<rightarrow> 32) e)) (doe s)"
               using doe_oerase[OF e1] by simp
             finally show ?thesis
               by simp
           qed
-          have ue: "inflate_e_'' u = e"
+          have ue: "heap_w32 u (mptr ep) = UCAST(32 signed \<rightarrow> 32) e"
             by (rule doe_e_eq[OF du0])
-          have du: "doe u = inflate_e_''_update (\<lambda>_. inflate_e_'' u) (doe s)"
-            using du0 ue by simp
-          have eu: "(inflate_e_'' u = 0) \<longleftrightarrow> fin = 0"
-            using ue ee by simp
+          have du: "doe u = heap_w32_update (\<lambda>_. heap_w32 u) (doe s)"
+            using arg_cong[OF du0, of "\<lambda>y. heap_w32_update (\<lambda>_. heap_w32 u) y"] by (simp add: doe_def dec_erase_def out_erase_def)
+          have eu: "(heap_w32 u (mptr ep) = 0) \<longleftrightarrow> fin = 0"
+            using ue ee by (simp add: ucast_eq_0)
+          have hu: "heap_typing u = heap_typing s"
+            using arg_cong[OF du0, of heap_typing] by (simp add: doe_def dec_erase_def out_erase_def)
+          have veu: "IS_VALID(32 word) u (mptr ep)"
+            using ve hu by simp
           have ctu: "ctabs_ok u"
           proof -
             have "heap_w16 (doe u) = heap_w16 (doe s)" "IS_VALID(16 word) (doe u) = IS_VALID(16 word) (doe s)"
@@ -382,7 +387,7 @@ proof -
                   "(of_nat ty :: 32 word) = 1 \<longleftrightarrow> ty = 1"
                   by (auto simp: word_unat_eq_iff)
               qed
-              have fin_e: "(inflate_e_'' t = 0) \<longleftrightarrow> fin = 0" if "inflate_e_'' t = inflate_e_'' u" for t
+              have fin_e: "(heap_w32 t (mptr ep) = 0) \<longleftrightarrow> fin = 0" if "heap_w32 t (mptr ep) = heap_w32 u (mptr ep)" for t
                 using that eu by simp
               consider "ty = 0" | "ty = 1" | "ty = 2" | "ty = 3"
                 using ty4 by arith
@@ -422,8 +427,8 @@ proof -
                   subgoal premises w for ra t
                   proof -
                     have w1: "ra = Result 0" "dec_state cs obs i3 os2 t" "dst_cap_'' t = dst_cap_'' u" "pool_valid t"
-                      "ble t = ble u"
-                      using w by simp_all
+                      "ble t = ble u" "heap_w32 t (mptr ep) = heap_w32 u (mptr ep)"
+                      using w veu by simp_all
                     show ?thesis
                       using w1 ble_sel(3,4)[OF w1(5)] fin_e[of t] fr ctabs_ok_ble[OF w1(5)] ctu gfr_ble[OF w1(5) du0] by simp
                   qed
@@ -439,8 +444,8 @@ proof -
                   subgoal premises w for ra t
                   proof -
                     have w1: "ra = Result 0" "dec_state cs obs i3 os2 t" "dst_cap_'' t = dst_cap_'' u" "pool_valid t"
-                      "ble t = ble u"
-                      using w by simp_all
+                      "ble t = ble u" "heap_w32 t (mptr ep) = heap_w32 u (mptr ep)"
+                      using w veu by simp_all
                     show ?thesis
                       using w1 ble_sel(3,4)[OF w1(5)] fin_e[of t] fr ctabs_ok_ble[OF w1(5)] ctu gfr_ble[OF w1(5) du0] by simp
                   qed

@@ -13,8 +13,8 @@ text \<open>The tree at offset \<open>tree\<close> holds the canonical code with
 
 definition tree_ok :: "nat list \<Rightarrow> int \<Rightarrow> lifted_globals \<Rightarrow> bool" where
   "tree_ok ls tree s \<longleftrightarrow> 0 \<le> tree \<and> nat tree + length ls \<le> 991 \<and>
-     (\<forall>n < length ls. ls ! n \<noteq> 0 \<longrightarrow> ls ! n \<le> 15 \<and> unat (len_C (trees_'' s.[nat tree + n])) = ls ! n \<and>
-        code_ok ls n (code_C (trees_'' s.[nat tree + n])))"
+     (\<forall>n < length ls. ls ! n \<noteq> 0 \<longrightarrow> ls ! n \<le> 15 \<and> unat (Len (trees_'' s.[nat tree + n])) = ls ! n \<and>
+        code_ok ls n (Code (trees_'' s.[nat tree + n])))"
 
 text \<open>
   The tokens of the current block: bit \<open>k\<close> of \<open>flag_buf\<close> tells whether token \<open>k\<close> is a match;
@@ -129,23 +129,23 @@ lemma lit_step:
   shows "(do {
       x \<leftarrow> guard (\<lambda>_. ltree + lc < 991);
       guard (\<lambda>_. 0 \<le> ltree + lc);
-      value \<leftarrow> gets (\<lambda>s. uint (code_C (trees_'' s.[unat (word_of_int ltree + word_of_int lc :: 32 signed word)])));
-      length \<leftarrow> gets (\<lambda>s. uint (len_C (trees_'' s.[unat (word_of_int ltree + word_of_int lc :: 32 signed word)])));
+      value \<leftarrow> gets (\<lambda>s. uint (Code (trees_'' s.[unat (word_of_int ltree + word_of_int lc :: 32 signed word)])));
+      length \<leftarrow> gets (\<lambda>s. uint (Len (trees_'' s.[unat (word_of_int ltree + word_of_int lc :: 32 signed word)])));
       ret \<leftarrow> send_bits' value length;
       return rv
     }) \<bullet> s \<lbrace>\<lambda>r t. r = Result rv \<and> bw_ok (B @ code_bits lt (nat lc)) t \<and> bframe s t \<and> omem_ok t\<rbrace>"
 proof -
   have t: "0 \<le> ltree" "nat ltree + length lt \<le> 991"
-      "lt ! nat lc \<le> 15" "unat (len_C (trees_'' s.[nat ltree + nat lc])) = lt ! nat lc"
-      "code_ok lt (nat lc) (code_C (trees_'' s.[nat ltree + nat lc]))"
+      "lt ! nat lc \<le> 15" "unat (Len (trees_'' s.[nat ltree + nat lc])) = lt ! nat lc"
+      "code_ok lt (nat lc) (Code (trees_'' s.[nat ltree + nat lc]))"
   proof -
     have a: "0 \<le> ltree" "nat ltree + length lt \<le> 991"
-        "\<forall>n < length lt. lt ! n \<noteq> 0 \<longrightarrow> lt ! n \<le> 15 \<and> unat (len_C (trees_'' s.[nat ltree + n])) = lt ! n \<and>
-          code_ok lt n (code_C (trees_'' s.[nat ltree + n]))"
+        "\<forall>n < length lt. lt ! n \<noteq> 0 \<longrightarrow> lt ! n \<le> 15 \<and> unat (Len (trees_'' s.[nat ltree + n])) = lt ! n \<and>
+          code_ok lt n (Code (trees_'' s.[nat ltree + n]))"
       using tr unfolding tree_ok_def by blast+
     show "0 \<le> ltree" "nat ltree + length lt \<le> 991"
-      "lt ! nat lc \<le> 15" "unat (len_C (trees_'' s.[nat ltree + nat lc])) = lt ! nat lc"
-      "code_ok lt (nat lc) (code_C (trees_'' s.[nat ltree + nat lc]))"
+      "lt ! nat lc \<le> 15" "unat (Len (trees_'' s.[nat ltree + nat lc])) = lt ! nat lc"
+      "code_ok lt (nat lc) (Code (trees_'' s.[nat ltree + nat lc]))"
       using a(1,2) a(3)[rule_format, OF lcb(2,3)] by simp_all
   qed
   have g: "ltree + lc < 991" "0 \<le> ltree + lc"
@@ -175,14 +175,14 @@ subsection \<open>One match\<close>
 lemma tree_ok_sym:
   assumes "tree_ok ls tree s" "n < length ls" "ls ! n \<noteq> 0"
   shows "0 \<le> tree" "nat tree + length ls \<le> 991" "1 \<le> ls ! n" "ls ! n \<le> 15"
-    "unat (len_C (trees_'' s.[nat tree + n])) = ls ! n" "code_ok ls n (code_C (trees_'' s.[nat tree + n]))"
+    "unat (Len (trees_'' s.[nat tree + n])) = ls ! n" "code_ok ls n (Code (trees_'' s.[nat tree + n]))"
 proof -
   have a: "0 \<le> tree" "nat tree + length ls \<le> 991"
-      "\<forall>n < length ls. ls ! n \<noteq> 0 \<longrightarrow> ls ! n \<le> 15 \<and> unat (len_C (trees_'' s.[nat tree + n])) = ls ! n \<and>
-        code_ok ls n (code_C (trees_'' s.[nat tree + n]))"
+      "\<forall>n < length ls. ls ! n \<noteq> 0 \<longrightarrow> ls ! n \<le> 15 \<and> unat (Len (trees_'' s.[nat tree + n])) = ls ! n \<and>
+        code_ok ls n (Code (trees_'' s.[nat tree + n]))"
     using assms(1) unfolding tree_ok_def by blast+
   show "0 \<le> tree" "nat tree + length ls \<le> 991" "1 \<le> ls ! n" "ls ! n \<le> 15"
-    "unat (len_C (trees_'' s.[nat tree + n])) = ls ! n" "code_ok ls n (code_C (trees_'' s.[nat tree + n]))"
+    "unat (Len (trees_'' s.[nat tree + n])) = ls ! n" "code_ok ls n (Code (trees_'' s.[nat tree + n]))"
     using a(1,2) a(3)[rule_format, OF assms(2,3)] assms(3) by simp_all
 qed
 
@@ -483,8 +483,8 @@ lemma match_step:
       guard (\<lambda>s. 0 \<le> lc);
       code \<leftarrow> gets (\<lambda>s. UCAST(8 \<rightarrow> 32) (length_code_'' s.[nat lc]));
       guard (\<lambda>s. word_of_int ltree + (0x101 + code) < 0x3DF);
-      value \<leftarrow> gets (\<lambda>s. uint (code_C (trees_'' s.[unat (word_of_int ltree + (0x101 + code))])));
-      length \<leftarrow> gets (\<lambda>s. uint (len_C (trees_'' s.[unat (word_of_int ltree + (0x101 + code))])));
+      value \<leftarrow> gets (\<lambda>s. uint (Code (trees_'' s.[unat (word_of_int ltree + (0x101 + code))])));
+      length \<leftarrow> gets (\<lambda>s. uint (Len (trees_'' s.[unat (word_of_int ltree + (0x101 + code))])));
       ret \<leftarrow> send_bits' value length;
       guard (\<lambda>s. code < 0x1D);
       guard (\<lambda>s. \<forall>a\<in>set (array_addrs ELP 29). IS_VALID(32 word) s (PTR_COERCE(32 signed word \<rightarrow> 32 word) a));
@@ -506,8 +506,8 @@ lemma match_step:
            });
       code \<leftarrow> return (word_of_int ret :: 32 word);
       guard (\<lambda>_. word_of_int dtree + code < 0x3DF);
-      value \<leftarrow> gets (\<lambda>s. uint (code_C (trees_'' s.[unat (word_of_int dtree + code)])));
-      length \<leftarrow> gets (\<lambda>s. uint (len_C (trees_'' s.[unat (word_of_int dtree + code)])));
+      value \<leftarrow> gets (\<lambda>s. uint (Code (trees_'' s.[unat (word_of_int dtree + code)])));
+      length \<leftarrow> gets (\<lambda>s. uint (Len (trees_'' s.[unat (word_of_int dtree + code)])));
       ret \<leftarrow> send_bits' value length;
       guard (\<lambda>_. code < 0x1E);
       guard (\<lambda>s. \<forall>a\<in>set (array_addrs EDP 30). IS_VALID(32 word) s (PTR_COERCE(32 signed word \<rightarrow> 32 word) a));
@@ -784,8 +784,8 @@ definition lit_blk :: "int \<Rightarrow> int \<Rightarrow> 32 word \<Rightarrow>
   "lit_blk ltree lc rv = do {
       x \<leftarrow> guard (\<lambda>_. ltree + lc < 991);
       guard (\<lambda>_. 0 \<le> ltree + lc);
-      value \<leftarrow> gets (\<lambda>s. uint (code_C (trees_'' s.[unat (word_of_int ltree + word_of_int lc :: 32 signed word)])));
-      length \<leftarrow> gets (\<lambda>s. uint (len_C (trees_'' s.[unat (word_of_int ltree + word_of_int lc :: 32 signed word)])));
+      value \<leftarrow> gets (\<lambda>s. uint (Code (trees_'' s.[unat (word_of_int ltree + word_of_int lc :: 32 signed word)])));
+      length \<leftarrow> gets (\<lambda>s. uint (Len (trees_'' s.[unat (word_of_int ltree + word_of_int lc :: 32 signed word)])));
       ret \<leftarrow> send_bits' value length;
       return rv
     }"
@@ -797,8 +797,8 @@ definition match_blk :: "int \<Rightarrow> int \<Rightarrow> int \<Rightarrow> (
       guard (\<lambda>s. 0 \<le> lc);
       code \<leftarrow> gets (\<lambda>s. UCAST(8 \<rightarrow> 32) (length_code_'' s.[nat lc]));
       guard (\<lambda>s. word_of_int ltree + (0x101 + code) < 0x3DF);
-      value \<leftarrow> gets (\<lambda>s. uint (code_C (trees_'' s.[unat (word_of_int ltree + (0x101 + code))])));
-      length \<leftarrow> gets (\<lambda>s. uint (len_C (trees_'' s.[unat (word_of_int ltree + (0x101 + code))])));
+      value \<leftarrow> gets (\<lambda>s. uint (Code (trees_'' s.[unat (word_of_int ltree + (0x101 + code))])));
+      length \<leftarrow> gets (\<lambda>s. uint (Len (trees_'' s.[unat (word_of_int ltree + (0x101 + code))])));
       ret \<leftarrow> send_bits' value length;
       guard (\<lambda>s. code < 0x1D);
       guard (\<lambda>s. \<forall>a\<in>set (array_addrs ELP 29). IS_VALID(32 word) s (PTR_COERCE(32 signed word \<rightarrow> 32 word) a));
@@ -820,8 +820,8 @@ definition match_blk :: "int \<Rightarrow> int \<Rightarrow> int \<Rightarrow> (
            });
       code \<leftarrow> return (word_of_int ret :: 32 word);
       guard (\<lambda>_. word_of_int dtree + code < 0x3DF);
-      value \<leftarrow> gets (\<lambda>s. uint (code_C (trees_'' s.[unat (word_of_int dtree + code)])));
-      length \<leftarrow> gets (\<lambda>s. uint (len_C (trees_'' s.[unat (word_of_int dtree + code)])));
+      value \<leftarrow> gets (\<lambda>s. uint (Code (trees_'' s.[unat (word_of_int dtree + code)])));
+      length \<leftarrow> gets (\<lambda>s. uint (Len (trees_'' s.[unat (word_of_int dtree + code)])));
       ret \<leftarrow> send_bits' value length;
       guard (\<lambda>_. code < 0x1E);
       guard (\<lambda>s. \<forall>a\<in>set (array_addrs EDP 30). IS_VALID(32 word) s (PTR_COERCE(32 signed word \<rightarrow> 32 word) a));
@@ -882,8 +882,8 @@ lemma cb_loop:
             (do {
             x \<leftarrow> guard (\<lambda>_. ltree + lc < 991);
             guard (\<lambda>_. 0 \<le> ltree + lc);
-            value \<leftarrow> gets (\<lambda>s. uint (code_C (trees_'' s.[unat (word_of_int ltree + word_of_int lc :: 32 signed word)])));
-            length \<leftarrow> gets (\<lambda>s. uint (len_C (trees_'' s.[unat (word_of_int ltree + word_of_int lc :: 32 signed word)])));
+            value \<leftarrow> gets (\<lambda>s. uint (Code (trees_'' s.[unat (word_of_int ltree + word_of_int lc :: 32 signed word)])));
+            length \<leftarrow> gets (\<lambda>s. uint (Len (trees_'' s.[unat (word_of_int ltree + word_of_int lc :: 32 signed word)])));
             ret \<leftarrow> send_bits' value length;
             return dx
           })
@@ -892,8 +892,8 @@ lemma cb_loop:
             guard (\<lambda>s. 0 \<le> lc);
             code \<leftarrow> gets (\<lambda>s. UCAST(8 \<rightarrow> 32) (length_code_'' s.[nat lc]));
             guard (\<lambda>s. word_of_int ltree + (0x101 + code) < 0x3DF);
-            value \<leftarrow> gets (\<lambda>s. uint (code_C (trees_'' s.[unat (word_of_int ltree + (0x101 + code))])));
-            length \<leftarrow> gets (\<lambda>s. uint (len_C (trees_'' s.[unat (word_of_int ltree + (0x101 + code))])));
+            value \<leftarrow> gets (\<lambda>s. uint (Code (trees_'' s.[unat (word_of_int ltree + (0x101 + code))])));
+            length \<leftarrow> gets (\<lambda>s. uint (Len (trees_'' s.[unat (word_of_int ltree + (0x101 + code))])));
             ret \<leftarrow> send_bits' value length;
             guard (\<lambda>s. code < 0x1D);
             guard (\<lambda>s. \<forall>a\<in>set (array_addrs ELP 29). IS_VALID(32 word) s (PTR_COERCE(32 signed word \<rightarrow> 32 word) a));
@@ -915,8 +915,8 @@ lemma cb_loop:
                  });
             code \<leftarrow> return (word_of_int ret :: 32 word);
             guard (\<lambda>_. word_of_int dtree + code < 0x3DF);
-            value \<leftarrow> gets (\<lambda>s. uint (code_C (trees_'' s.[unat (word_of_int dtree + code)])));
-            length \<leftarrow> gets (\<lambda>s. uint (len_C (trees_'' s.[unat (word_of_int dtree + code)])));
+            value \<leftarrow> gets (\<lambda>s. uint (Code (trees_'' s.[unat (word_of_int dtree + code)])));
+            length \<leftarrow> gets (\<lambda>s. uint (Len (trees_'' s.[unat (word_of_int dtree + code)])));
             ret \<leftarrow> send_bits' value length;
             guard (\<lambda>_. code < 0x1E);
             guard (\<lambda>s. \<forall>a\<in>set (array_addrs EDP 30). IS_VALID(32 word) s (PTR_COERCE(32 signed word \<rightarrow> 32 word) a));
@@ -1153,8 +1153,8 @@ definition end_blk :: "int \<Rightarrow> (unit, lifted_globals) res_monad" where
   "end_blk ltree = do {
      x \<leftarrow> guard (\<lambda>_. ltree < 735);
      guard (\<lambda>_. 0 \<le> ltree + 256);
-     value \<leftarrow> gets (\<lambda>s. uint (code_C (trees_'' s.[unat (word_of_int ltree + 0x100 :: 32 signed word)])));
-     gets (\<lambda>s. uint (len_C (trees_'' s.[unat (word_of_int ltree + 0x100 :: 32 signed word)]))) >>= send_bits' value
+     value \<leftarrow> gets (\<lambda>s. uint (Code (trees_'' s.[unat (word_of_int ltree + 0x100 :: 32 signed word)])));
+     gets (\<lambda>s. uint (Len (trees_'' s.[unat (word_of_int ltree + 0x100 :: 32 signed word)]))) >>= send_bits' value
    }"
 
 lemma end_step:
@@ -1207,7 +1207,7 @@ proof -
   have tk0: "tok s 0 = (if fbit s 0 then Copy (unat b + 3) (unat (heap_w16 s (d_buf_'' s)) + 1) else Lit b)"
     unfolding tok_def b_def by (simp add: mc_def)
   show ?thesis
-    unfolding compress_block'_def
+    unfolding compress_block'_def ct_norm
     unfolding flag_get_def[symmetric] lit_blk_def[symmetric] match_blk_def[symmetric] end_blk_def[symmetric]
     apply runs_to_vcg
     subgoal premises p

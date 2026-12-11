@@ -100,8 +100,7 @@ void set_rsync (int r)
   rsync = r;
 }
 
-/* (T10) magic[0..9], lenbuf[0..1] = hdr[10..11] of get_method and c =
-   hdr[12] of discard_input_bytes */
+/* (T10) magic[0..9], lenbuf[0..1] = hdr[10..11] of get_method */
 uch *hdr;
 
 /* (T3, T13) get_byte() of gzip.h as a function */
@@ -164,9 +163,8 @@ discard_input_bytes (size_t nbytes, unsigned int flags)
   while (nbytes != 0)
     {
       uch c = get_byte ();
-      hdr[12] = c;             /* (T10) */
       if (flags & HEADER_CRC)
-        updcrc (hdr + 12, 1);  /* (T10) &c in gzip */
+        updcrc (&c, 1);
       if (nbytes != (size_t) -1)
         nbytes--;
       else if (! c)

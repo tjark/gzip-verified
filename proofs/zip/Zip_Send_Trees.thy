@@ -11,23 +11,23 @@ method_setup timed = \<open>
 lemma uint16_lt: "uint (w :: 16 word) < 2147483647"
   using uint_lt2p[of w] by simp
 
-lemma freq_C_update_id [simp]: "freq_C_update (\<lambda>a. a) x = x"
-  by (cases x) simp
+lemma freq_C_update_id [simp]: "Freq_update (\<lambda>a. a) x = x"
+  by (simp add: ct_data_eq_iff)
 
 context zip_pre
 begin
 
 definition sc_emit :: "int \<Rightarrow> int \<Rightarrow> int \<Rightarrow> int \<Rightarrow> (unit, lifted_globals) res_monad" where
-  "sc_emit ccount min_count nextlen prevlen = condition (\<lambda>s::lifted_globals. ccount < min_count) (do { guard (\<lambda>s::lifted_globals. nextlen < (39::int)); guard (\<lambda>s::lifted_globals. 0 \<le> (952::int) + nextlen); guard (\<lambda>s::lifted_globals. - INT_MAX - 1 \<le> uint (freq_C (trees_'' s.[unat ((0x3B8::32 signed word) + word_of_int nextlen)])) + ccount); guard (\<lambda>s::lifted_globals. uint (freq_C (trees_'' s.[unat ((0x3B8::32 signed word) + word_of_int nextlen)])) + ccount \<le> INT_MAX); modify (trees_''_update (fupdate (unat ((0x3B8::32 signed word) + word_of_int nextlen)) (freq_C_update (\<lambda>a::16 word. a + SCAST(32 signed \<rightarrow> 16) (word_of_int ccount))))) }) (condition (\<lambda>s::lifted_globals. nextlen \<noteq> 0) (do { unless (nextlen = prevlen) (do { guard (\<lambda>s::lifted_globals. nextlen < (39::int)); guard (\<lambda>s::lifted_globals. 0 \<le> (952::int) + nextlen); guard (\<lambda>s::lifted_globals. uint (freq_C (trees_'' s.[unat ((0x3B8::32 signed word) + word_of_int nextlen)])) < INT_MAX); modify (trees_''_update (fupdate (unat ((0x3B8::32 signed word) + word_of_int nextlen)) (freq_C_update (\<lambda>a::16 word. a + 1)))) }); guard (\<lambda>s::lifted_globals. uint (freq_C (trees_'' s.[968::nat])) < INT_MAX); modify (trees_''_update (fupdate (968::nat) (freq_C_update (\<lambda>a::16 word. a + 1)))) }) (condition (\<lambda>s::lifted_globals. ccount \<le> (10::int)) (do { guard (\<lambda>s::lifted_globals. uint (freq_C (trees_'' s.[969::nat])) < INT_MAX); modify (trees_''_update (fupdate (969::nat) (freq_C_update (\<lambda>a::16 word. a + 1)))) }) (do { guard (\<lambda>s::lifted_globals. uint (freq_C (trees_'' s.[970::nat])) < INT_MAX); modify (trees_''_update (fupdate (970::nat) (freq_C_update (\<lambda>a::16 word. a + 1)))) })))"
+  "sc_emit ccount min_count nextlen prevlen = condition (\<lambda>s::lifted_globals. ccount < min_count) (do { guard (\<lambda>s::lifted_globals. nextlen < (39::int)); guard (\<lambda>s::lifted_globals. 0 \<le> (952::int) + nextlen); guard (\<lambda>s::lifted_globals. - INT_MAX - 1 \<le> uint (Freq (trees_'' s.[unat ((0x3B8::32 signed word) + word_of_int nextlen)])) + ccount); guard (\<lambda>s::lifted_globals. uint (Freq (trees_'' s.[unat ((0x3B8::32 signed word) + word_of_int nextlen)])) + ccount \<le> INT_MAX); modify (trees_''_update (fupdate (unat ((0x3B8::32 signed word) + word_of_int nextlen)) (Freq_update (\<lambda>a::16 word. a + SCAST(32 signed \<rightarrow> 16) (word_of_int ccount))))) }) (condition (\<lambda>s::lifted_globals. nextlen \<noteq> 0) (do { unless (nextlen = prevlen) (do { guard (\<lambda>s::lifted_globals. nextlen < (39::int)); guard (\<lambda>s::lifted_globals. 0 \<le> (952::int) + nextlen); guard (\<lambda>s::lifted_globals. uint (Freq (trees_'' s.[unat ((0x3B8::32 signed word) + word_of_int nextlen)])) < INT_MAX); modify (trees_''_update (fupdate (unat ((0x3B8::32 signed word) + word_of_int nextlen)) (Freq_update (\<lambda>a::16 word. a + 1)))) }); guard (\<lambda>s::lifted_globals. uint (Freq (trees_'' s.[968::nat])) < INT_MAX); modify (trees_''_update (fupdate (968::nat) (Freq_update (\<lambda>a::16 word. a + 1)))) }) (condition (\<lambda>s::lifted_globals. ccount \<le> (10::int)) (do { guard (\<lambda>s::lifted_globals. uint (Freq (trees_'' s.[969::nat])) < INT_MAX); modify (trees_''_update (fupdate (969::nat) (Freq_update (\<lambda>a::16 word. a + 1)))) }) (do { guard (\<lambda>s::lifted_globals. uint (Freq (trees_'' s.[970::nat])) < INT_MAX); modify (trees_''_update (fupdate (970::nat) (Freq_update (\<lambda>a::16 word. a + 1)))) })))"
 
 definition st_emit :: "int \<Rightarrow> int \<Rightarrow> int \<Rightarrow> int \<Rightarrow> (unit, lifted_globals) res_monad" where
-  "st_emit ccount min_count nextlen prevlen = condition (\<lambda>s::lifted_globals. ccount < min_count) (do { guard (\<lambda>s::lifted_globals. nextlen < (39::int)); guard (\<lambda>s::lifted_globals. 0 \<le> (952::int) + nextlen); vl::int \<leftarrow> gets (\<lambda>s::lifted_globals. uint (code_C (trees_'' s.[unat ((0x3B8::32 signed word) + word_of_int nextlen)]))); ln::int \<leftarrow> gets (\<lambda>s::lifted_globals. uint (len_C (trees_'' s.[unat ((0x3B8::32 signed word) + word_of_int nextlen)]))); ret::unit \<leftarrow> send_bits' vl ln; guard (\<lambda>s::lifted_globals. - INT_MAX - 1 < ccount); guard (\<lambda>s::lifted_globals. ccount \<le> INT_MAX + 1); ccount::int \<leftarrow> whileLoop (\<lambda>(ccount::int) s::lifted_globals. ccount \<noteq> 0) (\<lambda>ccount::int. do { vl::int \<leftarrow> gets (\<lambda>s::lifted_globals. uint (code_C (trees_'' s.[unat ((0x3B8::32 signed word) + word_of_int nextlen)]))); ln::int \<leftarrow> gets (\<lambda>s::lifted_globals. uint (len_C (trees_'' s.[unat ((0x3B8::32 signed word) + word_of_int nextlen)]))); ret::unit \<leftarrow> send_bits' vl ln; guard (\<lambda>s::lifted_globals. - INT_MAX - 1 < ccount); guard (\<lambda>_. ccount \<le> INT_MAX + 1); return (ccount - 1) }) (ccount - 1); skip }) (condition (\<lambda>s::lifted_globals. nextlen \<noteq> 0) (do { ccount::int \<leftarrow> condition (\<lambda>s::lifted_globals. nextlen \<noteq> prevlen) (do { guard (\<lambda>s::lifted_globals. nextlen < (39::int)); guard (\<lambda>s::lifted_globals. 0 \<le> (952::int) + nextlen); vl::int \<leftarrow> gets (\<lambda>s::lifted_globals. uint (code_C (trees_'' s.[unat ((0x3B8::32 signed word) + word_of_int nextlen)]))); ln::int \<leftarrow> gets (\<lambda>s::lifted_globals. uint (len_C (trees_'' s.[unat ((0x3B8::32 signed word) + word_of_int nextlen)]))); ret::unit \<leftarrow> send_bits' vl ln; guard (\<lambda>s::lifted_globals. - INT_MAX - 1 < ccount); guard (\<lambda>_. ccount \<le> INT_MAX + 1); return (ccount - 1) }) (return ccount); vl::int \<leftarrow> gets (\<lambda>s::lifted_globals. uint (code_C (trees_'' s.[968::nat]))); ln::int \<leftarrow> gets (\<lambda>s::lifted_globals. uint (len_C (trees_'' s.[968::nat]))); ret::unit \<leftarrow> send_bits' vl ln; x::unit \<leftarrow> guard (\<lambda>_. 0 \<le> (2147483645::int) + ccount); guard (\<lambda>_. ccount \<le> (2147483650::int)); send_bits' (ccount - (3::int)) (2::int) }) (condition (\<lambda>s::lifted_globals. ccount \<le> (10::int)) (do { vl::int \<leftarrow> gets (\<lambda>s::lifted_globals. uint (code_C (trees_'' s.[969::nat]))); ln::int \<leftarrow> gets (\<lambda>s::lifted_globals. uint (len_C (trees_'' s.[969::nat]))); ret::unit \<leftarrow> send_bits' vl ln; guard (\<lambda>_. 0 \<le> (2147483645::int) + ccount); send_bits' (ccount - (3::int)) (3::int) }) (do { vl::int \<leftarrow> gets (\<lambda>s::lifted_globals. uint (code_C (trees_'' s.[970::nat]))); ln::int \<leftarrow> gets (\<lambda>s::lifted_globals. uint (len_C (trees_'' s.[970::nat]))); ret::unit \<leftarrow> send_bits' vl ln; guard (\<lambda>_. ccount \<le> (2147483658::int)); send_bits' (ccount - (11::int)) (7::int) })))"
+  "st_emit ccount min_count nextlen prevlen = condition (\<lambda>s::lifted_globals. ccount < min_count) (do { guard (\<lambda>s::lifted_globals. nextlen < (39::int)); guard (\<lambda>s::lifted_globals. 0 \<le> (952::int) + nextlen); vl::int \<leftarrow> gets (\<lambda>s::lifted_globals. uint (Code (trees_'' s.[unat ((0x3B8::32 signed word) + word_of_int nextlen)]))); ln::int \<leftarrow> gets (\<lambda>s::lifted_globals. uint (Len (trees_'' s.[unat ((0x3B8::32 signed word) + word_of_int nextlen)]))); ret::unit \<leftarrow> send_bits' vl ln; guard (\<lambda>s::lifted_globals. - INT_MAX - 1 < ccount); guard (\<lambda>s::lifted_globals. ccount \<le> INT_MAX + 1); ccount::int \<leftarrow> whileLoop (\<lambda>(ccount::int) s::lifted_globals. ccount \<noteq> 0) (\<lambda>ccount::int. do { vl::int \<leftarrow> gets (\<lambda>s::lifted_globals. uint (Code (trees_'' s.[unat ((0x3B8::32 signed word) + word_of_int nextlen)]))); ln::int \<leftarrow> gets (\<lambda>s::lifted_globals. uint (Len (trees_'' s.[unat ((0x3B8::32 signed word) + word_of_int nextlen)]))); ret::unit \<leftarrow> send_bits' vl ln; guard (\<lambda>s::lifted_globals. - INT_MAX - 1 < ccount); guard (\<lambda>_. ccount \<le> INT_MAX + 1); return (ccount - 1) }) (ccount - 1); skip }) (condition (\<lambda>s::lifted_globals. nextlen \<noteq> 0) (do { ccount::int \<leftarrow> condition (\<lambda>s::lifted_globals. nextlen \<noteq> prevlen) (do { guard (\<lambda>s::lifted_globals. nextlen < (39::int)); guard (\<lambda>s::lifted_globals. 0 \<le> (952::int) + nextlen); vl::int \<leftarrow> gets (\<lambda>s::lifted_globals. uint (Code (trees_'' s.[unat ((0x3B8::32 signed word) + word_of_int nextlen)]))); ln::int \<leftarrow> gets (\<lambda>s::lifted_globals. uint (Len (trees_'' s.[unat ((0x3B8::32 signed word) + word_of_int nextlen)]))); ret::unit \<leftarrow> send_bits' vl ln; guard (\<lambda>s::lifted_globals. - INT_MAX - 1 < ccount); guard (\<lambda>_. ccount \<le> INT_MAX + 1); return (ccount - 1) }) (return ccount); vl::int \<leftarrow> gets (\<lambda>s::lifted_globals. uint (Code (trees_'' s.[968::nat]))); ln::int \<leftarrow> gets (\<lambda>s::lifted_globals. uint (Len (trees_'' s.[968::nat]))); ret::unit \<leftarrow> send_bits' vl ln; x::unit \<leftarrow> guard (\<lambda>_. 0 \<le> (2147483645::int) + ccount); guard (\<lambda>_. ccount \<le> (2147483650::int)); send_bits' (ccount - (3::int)) (2::int) }) (condition (\<lambda>s::lifted_globals. ccount \<le> (10::int)) (do { vl::int \<leftarrow> gets (\<lambda>s::lifted_globals. uint (Code (trees_'' s.[969::nat]))); ln::int \<leftarrow> gets (\<lambda>s::lifted_globals. uint (Len (trees_'' s.[969::nat]))); ret::unit \<leftarrow> send_bits' vl ln; guard (\<lambda>_. 0 \<le> (2147483645::int) + ccount); send_bits' (ccount - (3::int)) (3::int) }) (do { vl::int \<leftarrow> gets (\<lambda>s::lifted_globals. uint (Code (trees_'' s.[970::nat]))); ln::int \<leftarrow> gets (\<lambda>s::lifted_globals. uint (Len (trees_'' s.[970::nat]))); ret::unit \<leftarrow> send_bits' vl ln; guard (\<lambda>_. ccount \<le> (2147483658::int)); send_bits' (ccount - (11::int)) (7::int) })))"
 
 lemma trees_upd_eta: "trees_''_update F s = s\<lparr>trees_'' := F (trees_'' s)\<rparr>"
   by (timed 20 \<open>simp\<close>)
 
 definition bl_inc :: "ct_data_C[991] \<Rightarrow> item \<Rightarrow> ct_data_C[991]" where
-  "bl_inc T it = fupdate (952 + fst it) (freq_C_update (\<lambda>a. a + 1)) T"
+  "bl_inc T it = fupdate (952 + fst it) (Freq_update (\<lambda>a. a + 1)) T"
 
 lemma fupdate_twice:
   fixes T :: "'a['n::finite]"
@@ -37,7 +37,7 @@ lemma fupdate_twice:
 
 lemma bl_inc_rep:
   assumes "x < 39"
-  shows "foldl bl_inc T (replicate k (x, r)) = fupdate (952 + x) (freq_C_update (\<lambda>a. a + of_nat k)) T"
+  shows "foldl bl_inc T (replicate k (x, r)) = fupdate (952 + x) (Freq_update (\<lambda>a. a + of_nat k)) T"
 proof (induction k arbitrary: T)
   case 0
   have "fupdate (952 + x) (\<lambda>a. a) T = T"
@@ -48,12 +48,12 @@ next
   case (Suc k)
   have "foldl bl_inc T (replicate (Suc k) (x, r)) = foldl bl_inc (bl_inc T (x, r)) (replicate k (x, r))"
     by simp
-  also have "\<dots> = fupdate (952 + x) (freq_C_update (\<lambda>a. a + of_nat k)) (bl_inc T (x, r))"
+  also have "\<dots> = fupdate (952 + x) (Freq_update (\<lambda>a. a + of_nat k)) (bl_inc T (x, r))"
     by (rule Suc.IH)
-  also have "\<dots> = fupdate (952 + x) (freq_C_update (\<lambda>a. a + of_nat (Suc k))) T"
+  also have "\<dots> = fupdate (952 + x) (Freq_update (\<lambda>a. a + of_nat (Suc k))) T"
   proof -
-    have c: "freq_C_update (\<lambda>a. a + of_nat k) \<circ> freq_C_update (\<lambda>a. a + 1) =
-        freq_C_update (\<lambda>a :: 16 word. a + of_nat (Suc k))"
+    have c: "Freq_update (\<lambda>a. a + of_nat k) \<circ> Freq_update (\<lambda>a. a + 1) =
+        Freq_update (\<lambda>a :: 16 word. a + of_nat (Suc k))"
       by (simp add: fun_eq_iff comp_def add.assoc)
     show ?thesis
       unfolding bl_inc_def using assms by (simp add: fupdate_twice c)
@@ -85,22 +85,22 @@ proof -
   qed
   have u16: "uint (w :: 16 word) < 65536" "0 \<le> uint w" for w
     using uint_lt2p[of w] by simp_all
-  have e16: "foldl bl_inc T [(16, r)] = fupdate 968 (freq_C_update (\<lambda>a. a + 1)) T" for T r
+  have e16: "foldl bl_inc T [(16, r)] = fupdate 968 (Freq_update (\<lambda>a. a + 1)) T" for T r
     by (simp add: bl_inc_def)
   have E1: "foldl bl_inc T (rle_emit c mn cur prev) =
-      fupdate (952 + nat cur) (freq_C_update (\<lambda>a. a + SCAST(32 signed \<rightarrow> 16) (word_of_int c))) T" if "c < mn" for T
+      fupdate (952 + nat cur) (Freq_update (\<lambda>a. a + SCAST(32 signed \<rightarrow> 16) (word_of_int c))) T" if "c < mn" for T
     unfolding sc using bl_inc_rep[of "nat cur" T "nat c" 0] that cur by (simp add: rle_emit_def)
   have E2: "foldl bl_inc T (rle_emit c mn cur prev) =
-      (fupdate 968 (freq_C_update (\<lambda>a. a + 1)) \<circ> fupdate (952 + nat cur) (freq_C_update (\<lambda>a. a + 1))) T"
+      (fupdate 968 (Freq_update (\<lambda>a. a + 1)) \<circ> fupdate (952 + nat cur) (Freq_update (\<lambda>a. a + 1))) T"
     if "\<not> c < mn" "cur \<noteq> 0" "cur \<noteq> prev" for T
     using that by (simp add: rle_emit_def bl_inc_def)
-  have E3: "foldl bl_inc T (rle_emit c mn cur prev) = fupdate 968 (freq_C_update (\<lambda>a. a + 1)) T"
+  have E3: "foldl bl_inc T (rle_emit c mn cur prev) = fupdate 968 (Freq_update (\<lambda>a. a + 1)) T"
     if "\<not> c < mn" "cur \<noteq> 0" "cur = prev" for T
     using that by (simp add: rle_emit_def bl_inc_def)
-  have E4: "foldl bl_inc T (rle_emit c mn cur prev) = fupdate 969 (freq_C_update (\<lambda>a. a + 1)) T"
+  have E4: "foldl bl_inc T (rle_emit c mn cur prev) = fupdate 969 (Freq_update (\<lambda>a. a + 1)) T"
     if "\<not> c < mn" "cur = 0" "c \<le> 10" for T
     using that by (simp add: rle_emit_def bl_inc_def)
-  have E5: "foldl bl_inc T (rle_emit c mn cur prev) = fupdate 970 (freq_C_update (\<lambda>a. a + 1)) T"
+  have E5: "foldl bl_inc T (rle_emit c mn cur prev) = fupdate 970 (Freq_update (\<lambda>a. a + 1)) T"
     if "\<not> c < mn" "cur = 0" "\<not> c \<le> 10" for T
     using that by (simp add: rle_emit_def bl_inc_def)
   show ?thesis
@@ -109,8 +109,8 @@ proof -
     unfolding ix
     subgoal using cur by simp
     subgoal using cur by simp
-    subgoal using c uint_ge_0[of "freq_C (trees_'' s.[952 + nat cur])"] unfolding INT_MAX_def by linarith
-    subgoal using c uint_lt2p[of "freq_C (trees_'' s.[952 + nat cur])"] by (simp add: INT_MAX_def)
+    subgoal using c uint_ge_0[of "Freq (trees_'' s.[952 + nat cur])"] unfolding INT_MAX_def by linarith
+    subgoal using c uint_lt2p[of "Freq (trees_'' s.[952 + nat cur])"] by (simp add: INT_MAX_def)
     subgoal premises g by (subst trees_upd_eta) (simp only: E1[OF g])
     subgoal using cur by simp
     subgoal using cur by simp
@@ -126,13 +126,13 @@ proof -
     done
 qed
 
-lemma len_foldl_bl_inc: "i < 991 \<Longrightarrow> len_C ((foldl bl_inc T its).[i]) = len_C (T.[i])"
+lemma len_foldl_bl_inc: "i < 991 \<Longrightarrow> Len ((foldl bl_inc T its).[i]) = Len (T.[i])"
 proof (induction its arbitrary: T)
   case Nil
   then show ?case by simp
 next
   case (Cons it its)
-  have "len_C ((bl_inc T it).[i]) = len_C (T.[i])"
+  have "Len ((bl_inc T it).[i]) = Len (T.[i])"
     unfolding bl_inc_def using Cons.prems by (cases "i = 952 + fst it") (simp_all add: fupdate_def)
   then show ?case
     using Cons by simp
@@ -149,8 +149,8 @@ lemma rle_it_Suc_eq:
 lemma scan_loop:
   fixes t0 :: lifted_globals and tr mxc :: int and ls :: "nat list"
   assumes tb: "0 \<le> tr" "0 \<le> mxc" "nat tr + nat mxc + 1 < 952"
-    and ls: "ls = map (\<lambda>k. unat (len_C (trees_'' t0.[nat tr + k]))) [0..<Suc (nat mxc)]"
-    and g: "unat (len_C (trees_'' t0.[nat tr + nat mxc + 1])) = 65535"
+    and ls: "ls = map (\<lambda>k. unat (Len (trees_'' t0.[nat tr + k]))) [0..<Suc (nat mxc)]"
+    and g: "unat (Len (trees_'' t0.[nat tr + nat mxc + 1])) = 65535"
     and sm: "\<forall>x \<in> set ls. x < 16"
     and i0: "rle_it (ls @ [65535]) 0 = ((0, mx0, mn0, nl0, - 1), [])"
   shows "whileLoop (\<lambda>(cc, max_count, min_count, n, nextlen, prevlen) s. n \<le> mxc)
@@ -158,7 +158,7 @@ lemma scan_loop:
          guard (\<lambda>s. 0 \<le> tr + n + 1);
          guard (\<lambda>s. 0 \<le> 2147483649 + cc);
          guard (\<lambda>s. cc < INT_MAX);
-         nextlena \<leftarrow> gets (\<lambda>s. uint (len_C (trees_'' s.[unat (word_of_int tr + word_of_int n + 1 :: 32 signed word)])));
+         nextlena \<leftarrow> gets (\<lambda>s. uint (Len (trees_'' s.[unat (word_of_int tr + word_of_int n + 1 :: 32 signed word)])));
          cc \<leftarrow> return (cc + 1);
          (cc, max_count, min_count, prevlen) \<leftarrow> condition (\<lambda>s. cc < max_count \<and> nextlen = nextlena)
             (return (cc, max_count, min_count, prevlen))
@@ -171,11 +171,11 @@ proof -
   define g where "g = ls @ [65535]"
   have lg: "length ls = Suc (nat mxc)"
     unfolding ls by (timed 20 \<open>simp\<close>)
-  have gn: "int (g ! k) = uint (len_C (trees_'' t0.[nat tr + k]))" if "k \<le> Suc (nat mxc)" for k
+  have gn: "int (g ! k) = uint (Len (trees_'' t0.[nat tr + k]))" if "k \<le> Suc (nat mxc)" for k
   proof -
-    have u: "uint (len_C (trees_'' t0.[nat tr + k])) = int (unat (len_C (trees_'' t0.[nat tr + k])))"
+    have u: "uint (Len (trees_'' t0.[nat tr + k])) = int (unat (Len (trees_'' t0.[nat tr + k])))"
       by (rule uint_nat)
-    have "g ! k = unat (len_C (trees_'' t0.[nat tr + k]))"
+    have "g ! k = unat (Len (trees_'' t0.[nat tr + k]))"
     proof (cases "k = Suc (nat mxc)")
       case True
       then show ?thesis
@@ -250,11 +250,11 @@ proof -
         then show ?thesis
           using uw_small[of "tr + n + 1"] tb q by (timed 20 \<open>simp add: nat_add_distrib\<close>)
       qed
-      have rd: "uint (len_C (trees_'' t.[nat tr + Suc (nat n)])) = int (g ! Suc (nat n))"
+      have rd: "uint (Len (trees_'' t.[nat tr + Suc (nat n)])) = int (g ! Suc (nat n))"
       proof -
         have "nat tr + Suc (nat n) < 991"
           using tb q by (timed 20 \<open>linarith\<close>)
-        then have "len_C (trees_'' t.[nat tr + Suc (nat n)]) = len_C (trees_'' t0.[nat tr + Suc (nat n)])"
+        then have "Len (trees_'' t.[nat tr + Suc (nat n)]) = Len (trees_'' t0.[nat tr + Suc (nat n)])"
           unfolding q(4) by (timed 20 \<open>simp add: len_foldl_bl_inc\<close>)
         then show ?thesis
           using gn[of "Suc (nat n)"] q by (timed 20 \<open>simp\<close>)
@@ -353,10 +353,10 @@ qed
 theorem scan_tree'_correct:
   fixes s :: lifted_globals and tr mxc :: int
   assumes tb: "0 \<le> tr" "0 \<le> mxc" "nat tr + nat mxc + 1 < 952"
-    and sm: "\<forall>k \<le> nat mxc. unat (len_C (trees_'' s.[nat tr + k])) < 16"
-  defines "ls \<equiv> map (\<lambda>k. unat (len_C (trees_'' s.[nat tr + k]))) [0..<Suc (nat mxc)]"
+    and sm: "\<forall>k \<le> nat mxc. unat (Len (trees_'' s.[nat tr + k])) < 16"
+  defines "ls \<equiv> map (\<lambda>k. unat (Len (trees_'' s.[nat tr + k]))) [0..<Suc (nat mxc)]"
   shows "scan_tree' tr mxc \<bullet> s \<lbrace>\<lambda>r t. r = Result () \<and>
-    t = trees_''_update (\<lambda>_. foldl bl_inc (fupdate (nat tr + nat mxc + 1) (len_C_update (\<lambda>_. 0xFFFF)) (trees_'' s)) (rle ls)) s\<rbrace>"
+    t = trees_''_update (\<lambda>_. foldl bl_inc (fupdate (nat tr + nat mxc + 1) (Len_update (\<lambda>_. 0xFFFF)) (trees_'' s)) (rle ls)) s\<rbrace>"
 proof -
   have ix: "unat (word_of_int tr + word_of_int mxc + 1 :: 32 signed word) = nat tr + nat mxc + 1"
   proof -
@@ -365,27 +365,27 @@ proof -
     then show ?thesis
       using uw_small[of "tr + mxc + 1"] tb by (simp add: nat_add_distrib)
   qed
-  define T0 where "T0 = fupdate (nat tr + nat mxc + 1) (len_C_update (\<lambda>_. 0xFFFF)) (trees_'' s)"
+  define T0 where "T0 = fupdate (nat tr + nat mxc + 1) (Len_update (\<lambda>_. 0xFFFF)) (trees_'' s)"
   define t0 where "t0 = trees_''_update (\<lambda>_. T0) s"
-  have lt0: "len_C (T0.[nat tr + k]) = len_C (trees_'' s.[nat tr + k])" if "k \<le> nat mxc" for k
+  have lt0: "Len (T0.[nat tr + k]) = Len (trees_'' s.[nat tr + k])" if "k \<le> nat mxc" for k
     unfolding T0_def using that tb by (simp add: fupdate_index)
-  have ls0: "ls = map (\<lambda>k. unat (len_C (trees_'' t0.[nat tr + k]))) [0..<Suc (nat mxc)]"
+  have ls0: "ls = map (\<lambda>k. unat (Len (trees_'' t0.[nat tr + k]))) [0..<Suc (nat mxc)]"
     unfolding ls_def t0_def using lt0 by (simp del: upt_Suc)
-  have g0: "unat (len_C (trees_'' t0.[nat tr + nat mxc + 1])) = 65535"
+  have g0: "unat (Len (trees_'' t0.[nat tr + nat mxc + 1])) = 65535"
     unfolding t0_def T0_def using tb by (simp add: fupdate_index)
   have sm': "\<forall>x \<in> set ls. x < 16"
     unfolding ls_def using sm by (auto simp del: upt_Suc)
-  have l0: "ls ! 0 = unat (len_C (trees_'' s.[nat tr]))"
+  have l0: "ls ! 0 = unat (Len (trees_'' s.[nat tr]))"
     unfolding ls_def by (simp del: upt_Suc)
-  have u0: "uint (len_C (trees_'' s.[nat tr])) = int (unat (len_C (trees_'' s.[nat tr])))"
+  have u0: "uint (Len (trees_'' s.[nat tr])) = int (unat (Len (trees_'' s.[nat tr])))"
     by (rule uint_nat)
-  have st0: "trees_''_update (fupdate (unat (word_of_int tr + word_of_int mxc + 1 :: 32 signed word)) (len_C_update (\<lambda>a. 0xFFFF))) s = t0"
+  have st0: "trees_''_update (fupdate (unat (word_of_int tr + word_of_int mxc + 1 :: 32 signed word)) (Len_update (\<lambda>a. 0xFFFF))) s = t0"
     unfolding ix t0_def T0_def by (subst trees_upd_eta) simp
-  have i0: "rle_it (ls @ [65535]) 0 = ((0, fst (rle_lim (- 1) (uint (len_C (trees_'' s.[nat tr])))),
-      snd (rle_lim (- 1) (uint (len_C (trees_'' s.[nat tr])))), uint (len_C (trees_'' s.[nat tr])), - 1), [])"
+  have i0: "rle_it (ls @ [65535]) 0 = ((0, fst (rle_lim (- 1) (uint (Len (trees_'' s.[nat tr])))),
+      snd (rle_lim (- 1) (uint (Len (trees_'' s.[nat tr])))), uint (Len (trees_'' s.[nat tr])), - 1), [])"
     using l0 u0 by (simp add: nth_append ls_def del: upt_Suc)
   show ?thesis
-    unfolding scan_tree'_def sc_emit_def[symmetric]
+    unfolding scan_tree'_def ct_norm sc_emit_def[symmetric]
     apply runs_to_vcg
     subgoal using tb by simp
     subgoal using tb by simp
@@ -393,14 +393,14 @@ proof -
     subgoal using tb by simp
     unfolding st0
     subgoal premises h
-      apply (rule runs_to_weaken[OF scan_loop[OF tb ls0 g0 sm', of 138 3 "uint (len_C (trees_'' s.[nat tr]))"]])
+      apply (rule runs_to_weaken[OF scan_loop[OF tb ls0 g0 sm', of 138 3 "uint (Len (trees_'' s.[nat tr]))"]])
       subgoal using i0 h by (simp add: rle_lim_def)
       subgoal by (clarsimp, runs_to_vcg, simp add: t0_def T0_def)
       done
     subgoal using tb by simp
     subgoal using tb by simp
     subgoal premises h
-      apply (rule runs_to_weaken[OF scan_loop[OF tb ls0 g0 sm', of 7 4 "uint (len_C (trees_'' s.[nat tr]))"]])
+      apply (rule runs_to_weaken[OF scan_loop[OF tb ls0 g0 sm', of 7 4 "uint (Len (trees_'' s.[nat tr]))"]])
       subgoal using i0 h by (simp add: rle_lim_def)
       subgoal by (clarsimp, runs_to_vcg, simp add: t0_def T0_def)
       done
@@ -411,7 +411,7 @@ lemma send_bl_sym:
   fixes s :: lifted_globals
   assumes bw: "bw_ok B s" and m: "omem_ok s" and tr: "tree_ok bt 952 s" and lb: "length bt = 19"
     and x: "x < 19" "bt ! x \<noteq> 0"
-  shows "send_bits' (uint (code_C (trees_'' s.[952 + x]))) (uint (len_C (trees_'' s.[952 + x]))) \<bullet> s
+  shows "send_bits' (uint (Code (trees_'' s.[952 + x]))) (uint (Len (trees_'' s.[952 + x]))) \<bullet> s
     \<lbrace>\<lambda>r t. r = Result () \<and> bw_ok (B @ code_bits bt x) t \<and> bframe s t \<and> omem_ok t\<rbrace>"
 proof -
   note T = tree_ok_sym[OF tr, of x, unfolded lb, OF x]
@@ -425,8 +425,8 @@ lemma send_rep_loop:
     and x: "0 \<le> cur" "cur < 16" "bt ! nat cur \<noteq> 0" and k: "0 \<le> k" "k < 200"
   shows "whileLoop (\<lambda>ccount s. ccount \<noteq> 0)
       (\<lambda>ccount. do {
-         vl \<leftarrow> gets (\<lambda>s. uint (code_C (trees_'' s.[unat (0x3B8 + word_of_int cur :: 32 signed word)])));
-         ln \<leftarrow> gets (\<lambda>s. uint (len_C (trees_'' s.[unat (0x3B8 + word_of_int cur :: 32 signed word)])));
+         vl \<leftarrow> gets (\<lambda>s. uint (Code (trees_'' s.[unat (0x3B8 + word_of_int cur :: 32 signed word)])));
+         ln \<leftarrow> gets (\<lambda>s. uint (Len (trees_'' s.[unat (0x3B8 + word_of_int cur :: 32 signed word)])));
          ret \<leftarrow> send_bits' vl ln;
          guard (\<lambda>s. - INT_MAX - 1 < ccount);
          guard (\<lambda>_. ccount \<le> INT_MAX + 1);
@@ -514,7 +514,7 @@ proof -
     using cur by simp
   have x16: "nat cur < 16"
     using cur by simp
-  have SB: "send_bits' (uint (code_C (trees_'' w.[952 + x]))) (uint (len_C (trees_'' w.[952 + x]))) \<bullet> w
+  have SB: "send_bits' (uint (Code (trees_'' w.[952 + x]))) (uint (Len (trees_'' w.[952 + x]))) \<bullet> w
       \<lbrace>\<lambda>r t. r = Result () \<and> bw_ok (B' @ code_bits bt x) t \<and> bframe w t \<and> omem_ok t\<rbrace>"
     if "bw_ok B' w" "omem_ok w" "bframe s w" "x < 19" "bt ! x \<noteq> 0" for B' w x
     by (rule send_bl_sym[OF that(1,2) _ lb that(4,5)]) (use tr tree_ok_bframe[OF that(3)] in simp)
@@ -720,8 +720,8 @@ qed
 lemma send_loop:
   fixes t0 :: lifted_globals and tr mxc :: int and ls :: "nat list"
   assumes tb: "0 \<le> tr" "0 \<le> mxc" "nat tr + nat mxc + 1 < 952"
-    and ls: "ls = map (\<lambda>k. unat (len_C (trees_'' t0.[nat tr + k]))) [0..<Suc (nat mxc)]"
-    and g: "unat (len_C (trees_'' t0.[nat tr + nat mxc + 1])) = 65535"
+    and ls: "ls = map (\<lambda>k. unat (Len (trees_'' t0.[nat tr + k]))) [0..<Suc (nat mxc)]"
+    and g: "unat (Len (trees_'' t0.[nat tr + nat mxc + 1])) = 65535"
     and sm: "\<forall>x \<in> set ls. x < 16"
     and i0: "rle_it (ls @ [65535]) 0 = ((0, mx0, mn0, nl0, - 1), [])"
     and bw: "bw_ok B0 t0" and m: "omem_ok t0" and trb: "tree_ok bt 952 t0" and lb: "length bt = 19"
@@ -732,7 +732,7 @@ lemma send_loop:
          guard (\<lambda>s. 0 \<le> tr + n + 1);
          guard (\<lambda>s. 0 \<le> 2147483649 + cc);
          guard (\<lambda>s. cc < INT_MAX);
-         nextlena \<leftarrow> gets (\<lambda>s. uint (len_C (trees_'' s.[unat (word_of_int tr + word_of_int n + 1 :: 32 signed word)])));
+         nextlena \<leftarrow> gets (\<lambda>s. uint (Len (trees_'' s.[unat (word_of_int tr + word_of_int n + 1 :: 32 signed word)])));
          cc \<leftarrow> return (cc + 1);
          (cc, max_count, min_count, prevlen) \<leftarrow> condition (\<lambda>s. cc < max_count \<and> nextlen = nextlena)
             (return (cc, max_count, min_count, prevlen))
@@ -745,11 +745,11 @@ proof -
   define g where "g = ls @ [65535]"
   have lg: "length ls = Suc (nat mxc)"
     unfolding ls by simp
-  have gn: "int (g ! k) = uint (len_C (trees_'' t0.[nat tr + k]))" if "k \<le> Suc (nat mxc)" for k
+  have gn: "int (g ! k) = uint (Len (trees_'' t0.[nat tr + k]))" if "k \<le> Suc (nat mxc)" for k
   proof -
-    have u: "uint (len_C (trees_'' t0.[nat tr + k])) = int (unat (len_C (trees_'' t0.[nat tr + k])))"
+    have u: "uint (Len (trees_'' t0.[nat tr + k])) = int (unat (Len (trees_'' t0.[nat tr + k])))"
       by (rule uint_nat)
-    have "g ! k = unat (len_C (trees_'' t0.[nat tr + k]))"
+    have "g ! k = unat (Len (trees_'' t0.[nat tr + k]))"
     proof (cases "k = Suc (nat mxc)")
       case True
       then show ?thesis
@@ -825,7 +825,7 @@ proof -
         then show ?thesis
           using uw_small[of "tr + n + 1"] tb q by (simp add: nat_add_distrib)
       qed
-      have rd: "uint (len_C (trees_'' t.[nat tr + Suc (nat n)])) = int (g ! Suc (nat n))"
+      have rd: "uint (Len (trees_'' t.[nat tr + Suc (nat n)])) = int (g ! Suc (nat n))"
         using gn[of "Suc (nat n)"] q bframe_sel(1)[OF q0(3)] by simp
       have n1: "nat (n + 1) = Suc (nat n)"
         using q by simp
@@ -935,31 +935,31 @@ qed
 theorem send_tree'_correct:
   fixes s :: lifted_globals and tr mxc :: int
   assumes tb: "0 \<le> tr" "0 \<le> mxc" "nat tr + nat mxc + 1 < 952"
-    and sm: "\<forall>k \<le> nat mxc. unat (len_C (trees_'' s.[nat tr + k])) < 16"
-    and g: "unat (len_C (trees_'' s.[nat tr + nat mxc + 1])) = 65535"
+    and sm: "\<forall>k \<le> nat mxc. unat (Len (trees_'' s.[nat tr + k])) < 16"
+    and g: "unat (Len (trees_'' s.[nat tr + nat mxc + 1])) = 65535"
     and bw: "bw_ok B s" and m: "omem_ok s" and trb: "tree_ok bt 952 s" and lb: "length bt = 19"
-  defines "ls \<equiv> map (\<lambda>k. unat (len_C (trees_'' s.[nat tr + k]))) [0..<Suc (nat mxc)]"
+  defines "ls \<equiv> map (\<lambda>k. unat (Len (trees_'' s.[nat tr + k]))) [0..<Suc (nat mxc)]"
   assumes vi: "\<forall>it \<in> set (rle ls). bt ! fst it \<noteq> 0"
   shows "send_tree' tr mxc \<bullet> s \<lbrace>\<lambda>r t. r = Result () \<and> bw_ok (B @ concat (map (item_bits bt) (rle ls))) t \<and>
     bframe s t \<and> omem_ok t\<rbrace>"
 proof -
   have sm': "\<forall>x \<in> set ls. x < 16"
     unfolding ls_def using sm by (auto simp del: upt_Suc)
-  have l0: "ls ! 0 = unat (len_C (trees_'' s.[nat tr]))"
+  have l0: "ls ! 0 = unat (Len (trees_'' s.[nat tr]))"
     unfolding ls_def by (simp del: upt_Suc)
-  have u0: "uint (len_C (trees_'' s.[nat tr])) = int (unat (len_C (trees_'' s.[nat tr])))"
+  have u0: "uint (Len (trees_'' s.[nat tr])) = int (unat (Len (trees_'' s.[nat tr])))"
     by (rule uint_nat)
-  have i0: "rle_it (ls @ [65535]) 0 = ((0, fst (rle_lim (- 1) (uint (len_C (trees_'' s.[nat tr])))),
-      snd (rle_lim (- 1) (uint (len_C (trees_'' s.[nat tr])))), uint (len_C (trees_'' s.[nat tr])), - 1), [])"
+  have i0: "rle_it (ls @ [65535]) 0 = ((0, fst (rle_lim (- 1) (uint (Len (trees_'' s.[nat tr])))),
+      snd (rle_lim (- 1) (uint (Len (trees_'' s.[nat tr])))), uint (Len (trees_'' s.[nat tr])), - 1), [])"
     using l0 u0 by (simp add: nth_append ls_def del: upt_Suc)
   note L = send_loop[OF tb ls_def[THEN meta_eq_to_obj_eq] g sm' _ bw m trb lb vi]
   show ?thesis
-    unfolding send_tree'_def st_emit_def[symmetric]
+    unfolding send_tree'_def ct_norm st_emit_def[symmetric]
     apply runs_to_vcg
     subgoal using tb by simp
     subgoal using tb by simp
     subgoal premises h
-      apply (rule runs_to_weaken[OF L[of 138 3 "uint (len_C (trees_'' s.[nat tr]))"]])
+      apply (rule runs_to_weaken[OF L[of 138 3 "uint (Len (trees_'' s.[nat tr]))"]])
       subgoal using i0 h by (simp add: rle_lim_def)
       subgoal premises r for res tt
       proof -
@@ -974,7 +974,7 @@ proof -
       qed
       done
     subgoal premises h
-      apply (rule runs_to_weaken[OF L[of 7 4 "uint (len_C (trees_'' s.[nat tr]))"]])
+      apply (rule runs_to_weaken[OF L[of 7 4 "uint (Len (trees_'' s.[nat tr]))"]])
       subgoal using i0 h by (simp add: rle_lim_def)
       subgoal premises r for res tt
       proof -
@@ -993,11 +993,11 @@ qed
 
 section \<open>The result of \<open>build_tree\<close> in one predicate\<close>
 
-lemma ct_eq_len: "len_C_update (\<lambda>_. 0) x = len_C_update (\<lambda>_. 0) y \<Longrightarrow> len_C x = len_C y \<Longrightarrow> x = y"
-  by (cases x, cases y) simp
+lemma ct_eq_len: "Len_update (\<lambda>_. 0) x = Len_update (\<lambda>_. 0) y \<Longrightarrow> Len x = Len y \<Longrightarrow> x = y"
+  by (simp add: ct_data_eq_iff)
 
-lemma ct_eq_code: "code_C_update (\<lambda>_. 0) x = code_C_update (\<lambda>_. 0) y \<Longrightarrow> len_C x = len_C y"
-  by (cases x, cases y) simp
+lemma ct_eq_code: "Code_update (\<lambda>_. 0) x = Code_update (\<lambda>_. 0) y \<Longrightarrow> Len x = Len y"
+  by (simp add: ct_data_eq_iff)
 
 lemma bt_erase_g [simp]: "bt_erase (g_erase y) = bt_erase y"
   by (simp add: bt_erase_def g_erase_def)
@@ -1005,13 +1005,13 @@ lemma bt_erase_g [simp]: "bt_erase (g_erase y) = bt_erase y"
 definition bt_res :: "lifted_globals \<Rightarrow> int \<Rightarrow> int \<Rightarrow> lifted_globals \<Rightarrow> bool" where
   "bt_res s d mxc t \<longleftrightarrow> (let D = descs_'' s.[nat d]; tr = sint (dyn_tree_C D); E = sint (elems_C D);
      mx = nat (sint (max_length_C D));
-     ls = map (\<lambda>k. unat (len_C (trees_'' t.[nat tr + k]))) [0..<Suc (nat mxc)] in
+     ls = map (\<lambda>k. unat (Len (trees_'' t.[nat tr + k]))) [0..<Suc (nat mxc)] in
      0 \<le> mxc \<and> mxc < E \<and>
      bt_erase t = bt_erase (descs_''_update (fupdate (nat d) (max_code_C_update (\<lambda>_. word_of_int mxc))) s) \<and>
      (\<forall>i < 991. (i < nat tr \<or> nat tr + 2 * nat E \<le> i) \<longrightarrow> trees_'' t.[i] = trees_'' s.[i]) \<and>
-     (\<forall>k < nat E. nat mxc < k \<longrightarrow> len_C (trees_'' t.[nat tr + k]) = 0) \<and>
+     (\<forall>k < nat E. nat mxc < k \<longrightarrow> Len (trees_'' t.[nat tr + k]) = 0) \<and>
      kraft mx ls = 2 ^ mx \<and> (\<forall>x \<in> set ls. x \<le> mx) \<and> mx \<le> 15 \<and>
-     (\<forall>k < nat E. freq_C (trees_'' s.[nat tr + k]) \<noteq> 0 \<longrightarrow> k \<le> nat mxc \<and> ls ! k \<noteq> 0) \<and>
+     (\<forall>k < nat E. Freq (trees_'' s.[nat tr + k]) \<noteq> 0 \<longrightarrow> k \<le> nat mxc \<and> ls ! k \<noteq> 0) \<and>
      tree_ok ls tr t)"
 
 theorem build_tree'_res:
@@ -1030,26 +1030,26 @@ proof (rule runs_to_weaken[OF build_tree'_full[OF ok et so]])
   define E where "E = sint (elems_C D)"
   define mx where "mx = nat (sint (max_length_C D))"
   note df = desc_facts[OF ok, folded D_def, folded tr_def E_def]
-  define ls where "ls = map (\<lambda>k. unat (len_C (trees_'' t.[nat tr + k]))) [0..<Suc (nat mxc)]"
+  define ls where "ls = map (\<lambda>k. unat (Len (trees_'' t.[nat tr + k]))) [0..<Suc (nat mxc)]"
   note P = gbl_codes_pre[OF ok B G tr_def[unfolded D_def] mx_def[unfolded D_def] ls_def]
   obtain trs where C1: "t' = trees_''_update (\<lambda>_. trs) t"
-      "\<forall>i < 991. code_C_update (\<lambda>_. 0) (trs.[i]) = code_C_update (\<lambda>_. 0) (trees_'' t.[i])"
+      "\<forall>i < 991. Code_update (\<lambda>_. 0) (trs.[i]) = Code_update (\<lambda>_. 0) (trees_'' t.[i])"
       "\<forall>i < 991. (i < nat tr \<or> nat tr + nat mxc < i) \<longrightarrow> trs.[i] = trees_'' t.[i]"
-      "\<forall>k \<le> nat mxc. ls ! k \<noteq> 0 \<longrightarrow> code_ok ls k (code_C (trs.[nat tr + k]))"
+      "\<forall>k \<le> nat mxc. ls ! k \<noteq> 0 \<longrightarrow> code_ok ls k (Code (trs.[nat tr + k]))"
     using C unfolding codes_post_def Let_def tr_def[unfolded D_def, symmetric] ls_def[symmetric] by (timed 20 \<open>blast\<close>)
-  have lent: "len_C (trees_'' t'.[i]) = len_C (trees_'' t.[i])" if "i < 991" for i
+  have lent: "Len (trees_'' t'.[i]) = Len (trees_'' t.[i])" if "i < 991" for i
     using ct_eq_code[OF C1(2)[rule_format, OF that]] unfolding C1(1) by (timed 20 \<open>simp\<close>)
   have B0: "0 \<le> mxc" "mxc < E" "bt_erase u = bt_erase (descs_''_update (fupdate (nat d) (max_code_C_update (\<lambda>_. word_of_int mxc))) s)"
       "\<forall>i < 991. (i < nat tr \<or> nat tr + 2 * nat E \<le> i) \<longrightarrow> trees_'' u.[i] = trees_'' s.[i]"
     using B unfolding bt_post_def Let_def D_def[symmetric] tr_def[symmetric] E_def[symmetric] by (timed 20 \<open>simp_all\<close>)
   obtain S nd T where A: "aforest (nat E) S nd [T] (map (hv u) [Suc (nat (sint (heap_max_'' u)))..<573]) (dad tr u)"
-      "nat mxc \<in> S" "\<forall>x \<in> S. x \<le> nat mxc" "\<forall>k < nat E. freq_C (trees_'' s.[nat tr + k]) \<noteq> 0 \<longrightarrow> k \<in> S"
-      "\<forall>k < nat E. k \<notin> S \<longrightarrow> len_C (trees_'' u.[nat tr + k]) = 0" "gb_post tr mx S T u t"
+      "nat mxc \<in> S" "\<forall>x \<in> S. x \<le> nat mxc" "\<forall>k < nat E. Freq (trees_'' s.[nat tr + k]) \<noteq> 0 \<longrightarrow> k \<in> S"
+      "\<forall>k < nat E. k \<notin> S \<longrightarrow> Len (trees_'' u.[nat tr + k]) = 0" "gb_post tr mx S T u t"
     using G unfolding gbl_post_def Let_def D_def[symmetric] tr_def[symmetric] E_def[symmetric] mx_def[symmetric] by (timed 20 \<open>blast\<close>)
   note af = aforest_facts[OF A(1)]
   have Gg: "g_erase t = g_erase u"
     using A(6) unfolding gb_post_def by (elim conjE) assumption
-  have Gfr: "\<forall>i < 991. i \<notin> (\<lambda>x. nat tr + x) ` set (ids T) \<longrightarrow> len_C (trees_'' t.[i]) = len_C (trees_'' u.[i])"
+  have Gfr: "\<forall>i < 991. i \<notin> (\<lambda>x. nat tr + x) ` set (ids T) \<longrightarrow> Len (trees_'' t.[i]) = Len (trees_'' u.[i])"
     using A(6) unfolding gb_post_def by (elim conjE) assumption
   have cS: "card S \<le> nat E"
   proof -
@@ -1088,9 +1088,9 @@ proof (rule runs_to_weaken[OF build_tree'_full[OF ok et so]])
       using i idsb ndb by (timed 20 \<open>force\<close>)
     have b: "trees_'' t.[i] = trees_'' u.[i]"
     proof (rule ct_eq_len)
-      show "len_C_update (\<lambda>_. 0) (trees_'' t.[i]) = len_C_update (\<lambda>_. 0) (trees_'' u.[i])"
+      show "Len_update (\<lambda>_. 0) (trees_'' t.[i]) = Len_update (\<lambda>_. 0) (trees_'' u.[i])"
         by (rule g_erase_trees[OF Gg i(1)])
-      show "len_C (trees_'' t.[i]) = len_C (trees_'' u.[i])"
+      show "Len (trees_'' t.[i]) = Len (trees_'' u.[i])"
         using Gfr i(1) ni by (timed 20 \<open>simp\<close>)
     qed
     show "trees_'' t'.[i] = trees_'' s.[i]"
@@ -1102,9 +1102,9 @@ proof (rule runs_to_weaken[OF build_tree'_full[OF ok et so]])
     using B0(1,2) by (timed 20 \<open>simp\<close>)
   have trb: "nat tr + nat mxc < 991"
     using P(1,2,3) by (timed 20 \<open>simp add: nat_add_distrib[symmetric]\<close>)
-  have ls': "map (\<lambda>k. unat (len_C (trees_'' t'.[nat tr + k]))) [0..<Suc (nat mxc)] = ls"
+  have ls': "map (\<lambda>k. unat (Len (trees_'' t'.[nat tr + k]))) [0..<Suc (nat mxc)] = ls"
     unfolding ls_def using lent trb by (timed 20 \<open>simp del: upt_Suc\<close>)
-  have z: "\<forall>k < nat E. nat mxc < k \<longrightarrow> len_C (trees_'' t'.[nat tr + k]) = 0"
+  have z: "\<forall>k < nat E. nat mxc < k \<longrightarrow> Len (trees_'' t'.[nat tr + k]) = 0"
   proof (intro allI impI)
     fix k
     assume k: "k < nat E" "nat mxc < k"
@@ -1116,10 +1116,10 @@ proof (rule runs_to_weaken[OF build_tree'_full[OF ok et so]])
       by (timed 20 \<open>auto\<close>)
     have kb: "nat tr + k < 991"
       using k df(1,2) by (timed 20 \<open>linarith\<close>)
-    show "len_C (trees_'' t'.[nat tr + k]) = 0"
+    show "Len (trees_'' t'.[nat tr + k]) = 0"
       using lent[OF kb] Gfr kb ni A(5) k(1) kS by (timed 20 \<open>simp\<close>)
   qed
-  have fq: "\<forall>k < nat E. freq_C (trees_'' s.[nat tr + k]) \<noteq> 0 \<longrightarrow> k \<le> nat mxc \<and> ls ! k \<noteq> 0"
+  have fq: "\<forall>k < nat E. Freq (trees_'' s.[nat tr + k]) \<noteq> 0 \<longrightarrow> k \<le> nat mxc \<and> ls ! k \<noteq> 0"
     using A(3,4) P(9) by (timed 20 \<open>blast\<close>)
   have tok: "tree_ok ls tr t'"
     unfolding tree_ok_def
@@ -1136,9 +1136,9 @@ proof (rule runs_to_weaken[OF build_tree'_full[OF ok et so]])
       using nm trb by (timed 20 \<open>simp\<close>)
     show "ls ! n \<le> 15"
       using P(4,5) n(1) nth_mem by (timed 20 \<open>fastforce\<close>)
-    show "unat (len_C (trees_'' t'.[nat tr + n])) = ls ! n"
+    show "unat (Len (trees_'' t'.[nat tr + n])) = ls ! n"
       unfolding ls_def using lent[OF nb] nm by (timed 20 \<open>simp del: upt_Suc\<close>)
-    show "code_ok ls n (code_C (trees_'' t'.[nat tr + n]))"
+    show "code_ok ls n (Code (trees_'' t'.[nat tr + n]))"
       unfolding C1(1) using C1(4) nm n(2) by (timed 20 \<open>simp\<close>)
   qed
   have "bt_res s d mxc t'"
@@ -1155,18 +1155,18 @@ lemma bl_order_nth: "k < 19 \<Longrightarrow> unat (bl_order.[k]) = Deflate_Spec
   using arg_cong[OF bl_order_list, of "\<lambda>xs. xs ! k"] by simp
 
 lemma freq_foldl:
-  assumes "\<forall>it \<in> set its. fst it < 39" "x < 39" "unat (freq_C (T.[952 + x])) + length its < 65536"
-  shows "unat (freq_C ((foldl bl_inc T its).[952 + x])) = unat (freq_C (T.[952 + x])) + length (filter (\<lambda>it. fst it = x) its)"
+  assumes "\<forall>it \<in> set its. fst it < 39" "x < 39" "unat (Freq (T.[952 + x])) + length its < 65536"
+  shows "unat (Freq ((foldl bl_inc T its).[952 + x])) = unat (Freq (T.[952 + x])) + length (filter (\<lambda>it. fst it = x) its)"
   using assms
 proof (induction its arbitrary: T)
   case Nil
   then show ?case by simp
 next
   case (Cons it its)
-  have f: "unat (freq_C ((bl_inc T it).[952 + x])) = unat (freq_C (T.[952 + x])) + (if fst it = x then 1 else 0)"
+  have f: "unat (Freq ((bl_inc T it).[952 + x])) = unat (Freq (T.[952 + x])) + (if fst it = x then 1 else 0)"
   proof (cases "fst it = x")
     case True
-    have "unat (freq_C (T.[952 + x]) + 1) = unat (freq_C (T.[952 + x])) + unat (1 :: 16 word)"
+    have "unat (Freq (T.[952 + x]) + 1) = unat (Freq (T.[952 + x])) + unat (1 :: 16 word)"
       by (rule unat_add_lem[THEN iffD1]) (use Cons.prems(3) in simp)
     then show ?thesis
       unfolding bl_inc_def using True Cons.prems(2) by (simp add: fupdate_index)
@@ -1175,18 +1175,18 @@ next
     then show ?thesis
       unfolding bl_inc_def using Cons.prems(1,2) by (simp add: fupdate_index)
   qed
-  have "unat (freq_C ((bl_inc T it).[952 + x])) + length its < 65536"
+  have "unat (Freq ((bl_inc T it).[952 + x])) + length its < 65536"
     using f Cons.prems(3) by simp
   then show ?case
     using Cons.IH[of "bl_inc T it"] Cons.prems f by simp
 qed
 
 definition bl_max :: "(int, lifted_globals) res_monad" where
-  "bl_max = finally (whileLoop (\<lambda>(max_blindex::int) s::lifted_globals. (3::int) \<le> max_blindex) (\<lambda>max_blindex::int. do { liftE (do { guard (\<lambda>_. uint (bl_order.[nat max_blindex]) < (39::int)); guard (\<lambda>_. max_blindex < (19::int)) }); condition (\<lambda>s::lifted_globals. uint (len_C (trees_'' s.[unat ((0x3B8::32 signed word) + UCAST(8 \<rightarrow> 32 signed) (bl_order.[nat max_blindex]))])) \<noteq> 0) (throw max_blindex) skip; return (max_blindex - 1) }) (18::int))"
+  "bl_max = finally (whileLoop (\<lambda>(max_blindex::int) s::lifted_globals. (3::int) \<le> max_blindex) (\<lambda>max_blindex::int. do { liftE (do { guard (\<lambda>_. uint (bl_order.[nat max_blindex]) < (39::int)); guard (\<lambda>_. max_blindex < (19::int)) }); condition (\<lambda>s::lifted_globals. uint (Len (trees_'' s.[unat ((0x3B8::32 signed word) + UCAST(8 \<rightarrow> 32 signed) (bl_order.[nat max_blindex]))])) \<noteq> 0) (throw max_blindex) skip; return (max_blindex - 1) }) (18::int))"
 
 lemma bl_max_correct:
   fixes s :: lifted_globals
-  defines "bt \<equiv> map (\<lambda>k. unat (len_C (trees_'' s.[952 + k]))) [0..<19]"
+  defines "bt \<equiv> map (\<lambda>k. unat (Len (trees_'' s.[952 + k]))) [0..<19]"
   assumes ex: "\<exists>k. 3 \<le> k \<and> k < 19 \<and> bt ! (Deflate_Spec.border ! k) \<noteq> 0"
   shows "bl_max \<bullet> s \<lbrace>\<lambda>r t. \<exists>mbi. r = Result mbi \<and> t = s \<and> 3 \<le> mbi \<and> mbi \<le> 18 \<and>
     bt ! (Deflate_Spec.border ! nat mbi) \<noteq> 0 \<and> (\<forall>k. nat mbi < k \<and> k < 19 \<longrightarrow> bt ! (Deflate_Spec.border ! k) = 0)\<rbrace>"
@@ -1203,9 +1203,9 @@ proof -
     then show ?thesis
       using uw_small[of "952 + int (Deflate_Spec.border ! k)"] bo[OF that] by (timed 20 \<open>simp add: nat_add_distrib\<close>)
   qed
-  have bk: "uint (len_C (trees_'' s.[952 + Deflate_Spec.border ! k])) = int (bt ! (Deflate_Spec.border ! k))" if "k < 19" for k
+  have bk: "uint (Len (trees_'' s.[952 + Deflate_Spec.border ! k])) = int (bt ! (Deflate_Spec.border ! k))" if "k < 19" for k
   proof -
-    have "uint (len_C (trees_'' s.[952 + Deflate_Spec.border ! k])) = int (unat (len_C (trees_'' s.[952 + Deflate_Spec.border ! k])))"
+    have "uint (Len (trees_'' s.[952 + Deflate_Spec.border ! k])) = int (unat (Len (trees_'' s.[952 + Deflate_Spec.border ! k])))"
       by (timed 20 \<open>rule uint_nat\<close>)
     then show ?thesis
       unfolding bt_def using bo[OF that] by (timed 20 \<open>simp\<close>)
@@ -1296,15 +1296,15 @@ qed
 
 definition bbt_post :: "lifted_globals \<Rightarrow> int \<Rightarrow> int \<Rightarrow> lifted_globals \<Rightarrow> bool" where
   "bbt_post s mbi mcB t \<longleftrightarrow> (let mcL = sint (max_code_C (descs_'' s.[0])); mcD = sint (max_code_C (descs_'' s.[1]));
-     lt = map (\<lambda>k. unat (len_C (trees_'' s.[k]))) [0..<Suc (nat mcL)];
-     dt = map (\<lambda>k. unat (len_C (trees_'' s.[573 + k]))) [0..<Suc (nat mcD)];
-     bt = map (\<lambda>k. unat (len_C (trees_'' t.[952 + k]))) [0..<19] in
+     lt = map (\<lambda>k. unat (Len (trees_'' s.[k]))) [0..<Suc (nat mcL)];
+     dt = map (\<lambda>k. unat (Len (trees_'' s.[573 + k]))) [0..<Suc (nat mcD)];
+     bt = map (\<lambda>k. unat (Len (trees_'' t.[952 + k]))) [0..<19] in
      3 \<le> mbi \<and> mbi \<le> 18 \<and> bt ! (Deflate_Spec.border ! nat mbi) \<noteq> 0 \<and>
      (\<forall>k. nat mbi < k \<and> k < 19 \<longrightarrow> bt ! (Deflate_Spec.border ! k) = 0) \<and>
      (\<forall>x \<in> set bt. x \<le> 7) \<and> kraft 7 bt = 2 ^ 7 \<and> tree_ok bt 952 t \<and>
      (\<forall>it \<in> set (rle lt @ rle dt). bt ! fst it \<noteq> 0) \<and>
      (\<forall>i < 952. trees_'' t.[i] = (if i = nat mcL + 1 \<or> i = 573 + nat mcD + 1
-        then len_C_update (\<lambda>_. 0xFFFF) (trees_'' s.[i]) else trees_'' s.[i])) \<and>
+        then Len_update (\<lambda>_. 0xFFFF) (trees_'' s.[i]) else trees_'' s.[i])) \<and>
      bt_erase t = bt_erase (descs_''_update (fupdate 2 (max_code_C_update (\<lambda>_. word_of_int mcB))) s))"
 
 lemma foldl_bl_inc_low: "i < 952 \<Longrightarrow> (foldl bl_inc T its).[i] = T.[i]"
@@ -1334,48 +1334,48 @@ theorem build_bl_tree'_correct:
   assumes ok: "descs_ok s" and et: "etabs_ok s"
     and mL: "0 \<le> sint (max_code_C (descs_'' s.[0]))" "sint (max_code_C (descs_'' s.[0])) < 286"
     and mD: "0 \<le> sint (max_code_C (descs_'' s.[1]))" "sint (max_code_C (descs_'' s.[1])) < 30"
-    and lL: "\<forall>k \<le> nat (sint (max_code_C (descs_'' s.[0]))). unat (len_C (trees_'' s.[k])) < 16"
-    and lD: "\<forall>k \<le> nat (sint (max_code_C (descs_'' s.[1]))). unat (len_C (trees_'' s.[573 + k])) < 16"
-    and nzL: "\<exists>k \<le> nat (sint (max_code_C (descs_'' s.[0]))). unat (len_C (trees_'' s.[k])) \<noteq> 0"
-    and bz: "\<forall>k < 19. freq_C (trees_'' s.[952 + k]) = 0" and so: "static_ok s"
+    and lL: "\<forall>k \<le> nat (sint (max_code_C (descs_'' s.[0]))). unat (Len (trees_'' s.[k])) < 16"
+    and lD: "\<forall>k \<le> nat (sint (max_code_C (descs_'' s.[1]))). unat (Len (trees_'' s.[573 + k])) < 16"
+    and nzL: "\<exists>k \<le> nat (sint (max_code_C (descs_'' s.[0]))). unat (Len (trees_'' s.[k])) \<noteq> 0"
+    and bz: "\<forall>k < 19. Freq (trees_'' s.[952 + k]) = 0" and so: "static_ok s"
   shows "build_bl_tree' \<bullet> s \<lbrace>\<lambda>r t. \<exists>mbi mcB. r = Result mbi \<and> bbt_post s mbi mcB t \<and> bbt_bnd s t\<rbrace>"
 proof -
   define mcL where "mcL = sint (max_code_C (descs_'' s.[0]))"
   define mcD where "mcD = sint (max_code_C (descs_'' s.[1]))"
-  define lt where "lt = map (\<lambda>k. unat (len_C (trees_'' s.[k]))) [0..<Suc (nat mcL)]"
-  define dt where "dt = map (\<lambda>k. unat (len_C (trees_'' s.[573 + k]))) [0..<Suc (nat mcD)]"
+  define lt where "lt = map (\<lambda>k. unat (Len (trees_'' s.[k]))) [0..<Suc (nat mcL)]"
+  define dt where "dt = map (\<lambda>k. unat (Len (trees_'' s.[573 + k]))) [0..<Suc (nat mcD)]"
   have smL: "\<forall>x \<in> set lt. x < 16" and smD: "\<forall>x \<in> set dt. x < 16"
     unfolding lt_def dt_def mcL_def[symmetric] mcD_def[symmetric] using lL lD
     unfolding mcL_def[symmetric] mcD_def[symmetric] by (auto simp del: upt_Suc)
-  define T1 where "T1 = foldl bl_inc (fupdate (nat mcL + 1) (len_C_update (\<lambda>_. 0xFFFF)) (trees_'' s)) (rle lt)"
+  define T1 where "T1 = foldl bl_inc (fupdate (nat mcL + 1) (Len_update (\<lambda>_. 0xFFFF)) (trees_'' s)) (rle lt)"
   define s1 where "s1 = trees_''_update (\<lambda>_. T1) s"
   have SC1: "scan_tree' 0 mcL \<bullet> s \<lbrace>\<lambda>r t. r = Result () \<and> t = s1\<rbrace>"
   proof -
-    have e: "map (\<lambda>k. unat (len_C (trees_'' s.[nat 0 + k]))) [0..<Suc (nat mcL)] = lt"
+    have e: "map (\<lambda>k. unat (Len (trees_'' s.[nat 0 + k]))) [0..<Suc (nat mcL)] = lt"
       unfolding lt_def by simp
     show ?thesis
       using scan_tree'_correct[of 0 mcL s] mL lL unfolding mcL_def[symmetric] e s1_def T1_def by simp
   qed
-  have lenT1: "len_C (T1.[i]) = len_C (trees_'' s.[i])" if "i < 991" "i \<noteq> nat mcL + 1" for i
+  have lenT1: "Len (T1.[i]) = Len (trees_'' s.[i])" if "i < 991" "i \<noteq> nat mcL + 1" for i
   proof -
     have "nat mcL + 1 < 991"
       using mL[folded mcL_def] by simp
     then show ?thesis
       unfolding T1_def using that len_foldl_bl_inc[OF that(1)] by (simp add: fupdate_index)
   qed
-  have dt1: "map (\<lambda>k. unat (len_C (trees_'' s1.[nat 573 + k]))) [0..<Suc (nat mcD)] = dt"
+  have dt1: "map (\<lambda>k. unat (Len (trees_'' s1.[nat 573 + k]))) [0..<Suc (nat mcD)] = dt"
     unfolding dt_def s1_def using lenT1 mL mD unfolding mcL_def[symmetric] mcD_def[symmetric] by (simp del: upt_Suc)
-  define T2 where "T2 = foldl bl_inc (fupdate (573 + nat mcD + 1) (len_C_update (\<lambda>_. 0xFFFF)) T1) (rle dt)"
+  define T2 where "T2 = foldl bl_inc (fupdate (573 + nat mcD + 1) (Len_update (\<lambda>_. 0xFFFF)) T1) (rle dt)"
   define s2 where "s2 = trees_''_update (\<lambda>_. T2) s"
   have SC2: "scan_tree' 573 mcD \<bullet> s1 \<lbrace>\<lambda>r t. r = Result () \<and> t = s2\<rbrace>"
   proof -
-    have l: "\<forall>k \<le> nat mcD. unat (len_C (trees_'' s1.[nat 573 + k])) < 16"
+    have l: "\<forall>k \<le> nat mcD. unat (Len (trees_'' s1.[nat 573 + k])) < 16"
     proof (intro allI impI)
       fix k
       assume k: "k \<le> nat mcD"
       have "573 + k < 991" "573 + k \<noteq> nat mcL + 1"
         using k mL mD unfolding mcL_def[symmetric] mcD_def[symmetric] by simp_all
-      then show "unat (len_C (trees_'' s1.[nat 573 + k])) < 16"
+      then show "unat (Len (trees_'' s1.[nat 573 + k])) < 16"
         unfolding s1_def using lenT1 lD k unfolding mcD_def[symmetric] by simp
     qed
     have tb: "0 \<le> (573 :: int)" "0 \<le> mcD" "nat 573 + nat mcD + 1 < 952"
@@ -1394,9 +1394,9 @@ proof -
   proof -
     have e: "trees_'' s2.[i] = trees_'' s.[i]" if "634 \<le> i" "i < 952" for i
     proof -
-      have a: "T2.[i] = (fupdate (573 + nat mcD + 1) (len_C_update (\<lambda>_. 0xFFFF)) T1).[i]"
+      have a: "T2.[i] = (fupdate (573 + nat mcD + 1) (Len_update (\<lambda>_. 0xFFFF)) T1).[i]"
         unfolding T2_def using foldl_bl_inc_low[OF that(2)] .
-      have b: "T1.[i] = (fupdate (nat mcL + 1) (len_C_update (\<lambda>_. 0xFFFF)) (trees_'' s)).[i]"
+      have b: "T1.[i] = (fupdate (nat mcL + 1) (Len_update (\<lambda>_. 0xFFFF)) (trees_'' s)).[i]"
         unfolding T1_def using foldl_bl_inc_low[OF that(2)] .
       have c: "573 + nat mcD + 1 < 634" "nat mcL + 1 < 634"
         using mL mD unfolding mcL_def[symmetric] mcD_def[symmetric] by simp_all
@@ -1407,7 +1407,7 @@ proof -
       using so e unfolding static_ok_def by simp
   qed
   show ?thesis
-    unfolding build_bl_tree'_def bl_max_def[symmetric]
+    unfolding build_bl_tree'_def ct_norm bl_max_def[symmetric]
     apply runs_to_vcg
     apply (rule runs_to_weaken[OF SC1[unfolded mcL_def]])
     apply clarsimp
@@ -1434,18 +1434,18 @@ proof -
       have dd: "sint (dyn_tree_C (descs_'' s2.[nat 2])) = 952" "sint (elems_C (descs_'' s2.[nat 2])) = 19"
           "nat (sint (max_length_C (descs_'' s2.[nat 2]))) = 7"
         using ok2(1) unfolding descs_ok_def by simp_all
-      define lsB where "lsB = map (\<lambda>k. unat (len_C (trees_'' t3.[nat 952 + k]))) [0..<Suc (nat mcB)]"
+      define lsB where "lsB = map (\<lambda>k. unat (Len (trees_'' t3.[nat 952 + k]))) [0..<Suc (nat mcB)]"
       have B: "0 \<le> mcB" "mcB < 19"
           "bt_erase t3 = bt_erase (descs_''_update (fupdate (nat 2) (max_code_C_update (\<lambda>_. word_of_int mcB))) s2)"
           "\<forall>i < 991. (i < nat 952 \<or> nat 952 + 2 * nat 19 \<le> i) \<longrightarrow> trees_'' t3.[i] = trees_'' s2.[i]"
-          "\<forall>k < nat 19. nat mcB < k \<longrightarrow> len_C (trees_'' t3.[nat 952 + k]) = 0"
+          "\<forall>k < nat 19. nat mcB < k \<longrightarrow> Len (trees_'' t3.[nat 952 + k]) = 0"
           "kraft 7 lsB = 2 ^ 7" "\<forall>x \<in> set lsB. x \<le> 7"
-          "\<forall>k < nat 19. freq_C (trees_'' s2.[nat 952 + k]) \<noteq> 0 \<longrightarrow> k \<le> nat mcB \<and> lsB ! k \<noteq> 0"
+          "\<forall>k < nat 19. Freq (trees_'' s2.[nat 952 + k]) \<noteq> 0 \<longrightarrow> k \<le> nat mcB \<and> lsB ! k \<noteq> 0"
           "tree_ok lsB 952 t3"
         using BR unfolding bt_res_def Let_def dd lsB_def[symmetric] by blast+
       have lsBl: "length lsB = Suc (nat mcB)"
         unfolding lsB_def by simp
-      define bt where "bt = map (\<lambda>k. unat (len_C (trees_'' t3.[952 + k]))) [0..<19]"
+      define bt where "bt = map (\<lambda>k. unat (Len (trees_'' t3.[952 + k]))) [0..<19]"
       have btn: "bt ! k = (if k \<le> nat mcB then lsB ! k else 0)" if "k < 19" for k
       proof (cases "k \<le> nat mcB")
         case True
@@ -1475,8 +1475,8 @@ proof -
         unfolding tree_ok_def
       proof (intro conjI allI impI)
         have T: "0 \<le> (952 :: int)" "nat 952 + length lsB \<le> 991"
-            "\<forall>n < length lsB. lsB ! n \<noteq> 0 \<longrightarrow> lsB ! n \<le> 15 \<and> unat (len_C (trees_'' t3.[nat 952 + n])) = lsB ! n \<and>
-              code_ok lsB n (code_C (trees_'' t3.[nat 952 + n]))"
+            "\<forall>n < length lsB. lsB ! n \<noteq> 0 \<longrightarrow> lsB ! n \<le> 15 \<and> unat (Len (trees_'' t3.[nat 952 + n])) = lsB ! n \<and>
+              code_ok lsB n (Code (trees_'' t3.[nat 952 + n]))"
           using B(9) unfolding tree_ok_def by blast+
         show "0 \<le> (952 :: int)" "nat 952 + length bt \<le> 991"
           unfolding bt_def by simp_all
@@ -1488,8 +1488,8 @@ proof -
           using btn[OF n19] n(2) by (auto split: if_splits)
         have nl: "n < length lsB"
           using nm lsBl by simp
-        show "bt ! n \<le> 15" "unat (len_C (trees_'' t3.[nat 952 + n])) = bt ! n"
-            "code_ok bt n (code_C (trees_'' t3.[nat 952 + n]))"
+        show "bt ! n \<le> 15" "unat (Len (trees_'' t3.[nat 952 + n])) = bt ! n"
+            "code_ok bt n (Code (trees_'' t3.[nat 952 + n]))"
           using T(3)[rule_format, OF nl] nm n(2) code_ok_pad[OF nl] unfolding btp by simp_all
       qed
       have iok: "\<forall>it \<in> set (rle lt @ rle dt). fst it < 19"
@@ -1499,7 +1499,7 @@ proof -
         unfolding lt_def dt_def by simp_all
       have gL: "nat mcL + 1 < 952" and gD: "573 + nat mcD + 1 < 952"
         using mL[folded mcL_def] mD[folded mcD_def] by simp_all
-      have fq: "freq_C (trees_'' s2.[952 + fst it]) \<noteq> 0" if "it \<in> set (rle lt @ rle dt)" for it
+      have fq: "Freq (trees_'' s2.[952 + fst it]) \<noteq> 0" if "it \<in> set (rle lt @ rle dt)" for it
       proof -
         define x where "x = fst it"
         have x: "x < 19"
@@ -1522,16 +1522,16 @@ proof -
           then show "fst it < 39"
             by simp
         qed
-        have f0: "unat (freq_C ((fupdate (nat mcL + 1) (len_C_update (\<lambda>_. 0xFFFF)) (trees_'' s)).[952 + x])) = 0"
+        have f0: "unat (Freq ((fupdate (nat mcL + 1) (Len_update (\<lambda>_. 0xFFFF)) (trees_'' s)).[952 + x])) = 0"
           using bz x gL by (simp add: fupdate_index)
-        have f1: "unat (freq_C (T1.[952 + x])) = length (filter (\<lambda>it. fst it = x) (rle lt))"
+        have f1: "unat (Freq (T1.[952 + x])) = length (filter (\<lambda>it. fst it = x) (rle lt))"
           unfolding T1_def using freq_foldl[OF il, of x] f0 lL x by simp
-        have f1': "unat (freq_C ((fupdate (573 + nat mcD + 1) (len_C_update (\<lambda>_. 0xFFFF)) T1).[952 + x])) =
+        have f1': "unat (Freq ((fupdate (573 + nat mcD + 1) (Len_update (\<lambda>_. 0xFFFF)) T1).[952 + x])) =
             length (filter (\<lambda>it. fst it = x) (rle lt))"
           using f1 x gD by (simp add: fupdate_index)
         have lf: "length (filter (\<lambda>it. fst it = x) (rle lt)) \<le> 286"
           using length_filter_le[of _ "rle lt"] lL by (meson order.trans)
-        have f2: "unat (freq_C (T2.[952 + x])) = length (filter (\<lambda>it. fst it = x) (rle lt)) + length (filter (\<lambda>it. fst it = x) (rle dt))"
+        have f2: "unat (Freq (T2.[952 + x])) = length (filter (\<lambda>it. fst it = x) (rle lt)) + length (filter (\<lambda>it. fst it = x) (rle dt))"
           unfolding T2_def using freq_foldl[OF id, of x] f1' lf lD x by simp
         have "0 < length (filter (\<lambda>it. fst it = x) (rle lt)) + length (filter (\<lambda>it. fst it = x) (rle dt))"
           using that unfolding x_def by (auto simp: filter_empty_conv length_greater_0_conv[symmetric] simp del: length_greater_0_conv)
@@ -1574,20 +1574,20 @@ proof -
       have ex: "\<exists>k. 3 \<le> k \<and> k < 19 \<and> bt ! (Deflate_Spec.border ! k) \<noteq> 0"
         using k3 kx bx by blast
       have trf: "\<forall>i < 952. trees_'' t3.[i] = (if i = nat mcL + 1 \<or> i = 573 + nat mcD + 1
-          then len_C_update (\<lambda>_. 0xFFFF) (trees_'' s.[i]) else trees_'' s.[i])"
+          then Len_update (\<lambda>_. 0xFFFF) (trees_'' s.[i]) else trees_'' s.[i])"
       proof (intro allI impI)
         fix i :: nat
         assume i: "i < 952"
         have a: "trees_'' t3.[i] = T2.[i]"
           using B(4) i unfolding s2_def by simp
-        have b: "T2.[i] = (fupdate (573 + nat mcD + 1) (len_C_update (\<lambda>_. 0xFFFF)) T1).[i]"
+        have b: "T2.[i] = (fupdate (573 + nat mcD + 1) (Len_update (\<lambda>_. 0xFFFF)) T1).[i]"
           unfolding T2_def using foldl_bl_inc_low[OF i] .
-        have c: "T1.[i] = (fupdate (nat mcL + 1) (len_C_update (\<lambda>_. 0xFFFF)) (trees_'' s)).[i]"
+        have c: "T1.[i] = (fupdate (nat mcL + 1) (Len_update (\<lambda>_. 0xFFFF)) (trees_'' s)).[i]"
           unfolding T1_def using foldl_bl_inc_low[OF i] .
         have ne: "nat mcL + 1 \<noteq> 573 + nat mcD + 1"
           using mL[folded mcL_def] by simp
         show "trees_'' t3.[i] = (if i = nat mcL + 1 \<or> i = 573 + nat mcD + 1
-          then len_C_update (\<lambda>_. 0xFFFF) (trees_'' s.[i]) else trees_'' s.[i])"
+          then Len_update (\<lambda>_. 0xFFFF) (trees_'' s.[i]) else trees_'' s.[i])"
           unfolding a b using c i gL gD ne by (auto simp: fupdate_index)
       qed
       have bte: "bt_erase t3 = bt_erase (descs_''_update (fupdate 2 (max_code_C_update (\<lambda>_. word_of_int mcB))) s)"
@@ -1596,12 +1596,12 @@ proof -
         if Q: "3 \<le> mbi" "mbi \<le> 18" "bt ! (Deflate_Spec.border ! nat mbi) \<noteq> 0"
           "\<forall>k. nat mbi < k \<and> k < 19 \<longrightarrow> bt ! (Deflate_Spec.border ! k) = 0" for mbi f
       proof -
-        have b4: "map (\<lambda>k. unat (len_C (trees_'' (opt_len_''_update f t3).[952 + k]))) [0..<19] = bt"
+        have b4: "map (\<lambda>k. unat (Len (trees_'' (opt_len_''_update f t3).[952 + k]))) [0..<19] = bt"
           unfolding bt_def by simp
         have to4: "tree_ok bt 952 (opt_len_''_update f t3)"
           using tob unfolding tree_ok_def by simp
         have tr4: "\<forall>i < 952. trees_'' (opt_len_''_update f t3).[i] = (if i = nat mcL + 1 \<or> i = 573 + nat mcD + 1
-            then len_C_update (\<lambda>_. 0xFFFF) (trees_'' s.[i]) else trees_'' s.[i])"
+            then Len_update (\<lambda>_. 0xFFFF) (trees_'' s.[i]) else trees_'' s.[i])"
           using trf by simp
         have be4: "bt_erase (opt_len_''_update f t3) = bt_erase (descs_''_update (fupdate 2 (max_code_C_update (\<lambda>_. word_of_int mcB))) s)"
           using bte by (simp add: bt_erase_def)
@@ -1635,12 +1635,12 @@ qed
 
 theorem send_all_trees'_correct:
   fixes s :: lifted_globals and lc dc blc :: int
-  defines "lt \<equiv> map (\<lambda>k. unat (len_C (trees_'' s.[k]))) [0..<nat lc]"
-    and "dt \<equiv> map (\<lambda>k. unat (len_C (trees_'' s.[573 + k]))) [0..<nat dc]"
-    and "bt \<equiv> map (\<lambda>k. unat (len_C (trees_'' s.[952 + k]))) [0..<19]"
+  defines "lt \<equiv> map (\<lambda>k. unat (Len (trees_'' s.[k]))) [0..<nat lc]"
+    and "dt \<equiv> map (\<lambda>k. unat (Len (trees_'' s.[573 + k]))) [0..<nat dc]"
+    and "bt \<equiv> map (\<lambda>k. unat (Len (trees_'' s.[952 + k]))) [0..<19]"
   assumes lc: "257 \<le> lc" "lc \<le> 286" and dc: "1 \<le> dc" "dc \<le> 30" and blc: "4 \<le> blc" "blc \<le> 19"
     and lL: "\<forall>x \<in> set lt. x < 16" and lD: "\<forall>x \<in> set dt. x < 16"
-    and gL: "unat (len_C (trees_'' s.[nat lc])) = 65535" and gD: "unat (len_C (trees_'' s.[573 + nat dc])) = 65535"
+    and gL: "unat (Len (trees_'' s.[nat lc])) = 65535" and gD: "unat (Len (trees_'' s.[573 + nat dc])) = 65535"
     and b8: "\<forall>x \<in> set bt. x < 8" and trb: "tree_ok bt 952 s"
     and vi: "\<forall>it \<in> set (rle lt @ rle dt). bt ! fst it \<noteq> 0"
     and bw: "bw_ok B s" and m: "omem_ok s"
@@ -1651,7 +1651,7 @@ proof -
     unfolding bt_def by simp
   have bo: "Deflate_Spec.border ! k < 19" if "k < 19" for k
     using border_set border_facts(1) nth_mem[of k Deflate_Spec.border] that by auto
-  have rk: "uint (len_C (trees_'' w.[unat ((0x3B8 :: 32 signed word) + UCAST(8 \<rightarrow> 32 signed) (bl_order.[k]))])) =
+  have rk: "uint (Len (trees_'' w.[unat ((0x3B8 :: 32 signed word) + UCAST(8 \<rightarrow> 32 signed) (bl_order.[k]))])) =
       int (bt ! (Deflate_Spec.border ! k))" if "k < 19" "trees_'' w = trees_'' s" for k w
   proof -
     have u: "UCAST(8 \<rightarrow> 32 signed) (bl_order.[k]) = of_nat (unat (bl_order.[k]))"
@@ -1660,7 +1660,7 @@ proof -
       unfolding u bl_order_nth[OF that(1)] by simp
     then have ix: "unat ((0x3B8 :: 32 signed word) + UCAST(8 \<rightarrow> 32 signed) (bl_order.[k])) = 952 + Deflate_Spec.border ! k"
       using uw_small[of "952 + int (Deflate_Spec.border ! k)"] bo[OF that(1)] by (simp add: nat_add_distrib)
-    have "uint (len_C (trees_'' s.[952 + Deflate_Spec.border ! k])) = int (unat (len_C (trees_'' s.[952 + Deflate_Spec.border ! k])))"
+    have "uint (Len (trees_'' s.[952 + Deflate_Spec.border ! k])) = int (unat (Len (trees_'' s.[952 + Deflate_Spec.border ! k])))"
       by (rule uint_nat)
     then show ?thesis
       unfolding ix that(2) bt_def using bo[OF that(1)] by simp
@@ -1673,7 +1673,7 @@ proof -
       using bl_order_nth[OF that] bo[OF that] by simp
   qed
   show ?thesis
-    unfolding send_all_trees'_def
+    unfolding send_all_trees'_def ct_norm
     apply runs_to_vcg
       using lc apply simp
      using lc apply simp
@@ -1753,7 +1753,7 @@ proof -
                     using bframe_sel(1)[OF q'(3)] .
                   have trw: "tree_ok bt 952 w"
                     using trb tree_ok_bframe[OF q'(3)] by simp
-                  have lw: "map (\<lambda>k. unat (len_C (trees_'' w.[nat 0 + k]))) [0..<Suc (nat (lc - 1))] = lt"
+                  have lw: "map (\<lambda>k. unat (Len (trees_'' w.[nat 0 + k]))) [0..<Suc (nat (lc - 1))] = lt"
                   proof -
                     have "Suc (nat (lc - 1)) = nat lc"
                       using lc by simp
@@ -1762,9 +1762,9 @@ proof -
                   qed
                   have tbL: "0 \<le> (0 :: int)" "0 \<le> lc - 1" "nat 0 + nat (lc - 1) + 1 < 952"
                     using lc by simp_all
-                  have smL: "\<forall>k \<le> nat (lc - 1). unat (len_C (trees_'' w.[nat 0 + k])) < 16"
+                  have smL: "\<forall>k \<le> nat (lc - 1). unat (Len (trees_'' w.[nat 0 + k])) < 16"
                     using lL unfolding lt_def tw using lc by (auto simp del: upt_Suc)
-                  have gL': "unat (len_C (trees_'' w.[nat 0 + nat (lc - 1) + 1])) = 65535"
+                  have gL': "unat (Len (trees_'' w.[nat 0 + nat (lc - 1) + 1])) = 65535"
                   proof -
                     have "nat 0 + nat (lc - 1) + 1 = nat lc"
                       using lc by simp
@@ -1787,7 +1787,7 @@ proof -
                         using bframe_sel(1)[OF z'(3)] tw by simp
                       have tr6: "tree_ok bt 952 t6"
                         using trw tree_ok_bframe[OF z'(3)] by simp
-                      have ld: "map (\<lambda>k. unat (len_C (trees_'' t6.[nat 573 + k]))) [0..<Suc (nat (dc - 1))] = dt"
+                      have ld: "map (\<lambda>k. unat (Len (trees_'' t6.[nat 573 + k]))) [0..<Suc (nat (dc - 1))] = dt"
                       proof -
                         have "Suc (nat (dc - 1)) = nat dc"
                           using dc by simp
@@ -1796,9 +1796,9 @@ proof -
                       qed
                       have tbD: "0 \<le> (573 :: int)" "0 \<le> dc - 1" "nat 573 + nat (dc - 1) + 1 < 952"
                         using dc by simp_all
-                      have smD: "\<forall>k \<le> nat (dc - 1). unat (len_C (trees_'' t6.[nat 573 + k])) < 16"
+                      have smD: "\<forall>k \<le> nat (dc - 1). unat (Len (trees_'' t6.[nat 573 + k])) < 16"
                         using lD unfolding dt_def t6 using dc by (auto simp del: upt_Suc)
-                      have gD': "unat (len_C (trees_'' t6.[nat 573 + nat (dc - 1) + 1])) = 65535"
+                      have gD': "unat (Len (trees_'' t6.[nat 573 + nat (dc - 1) + 1])) = 65535"
                       proof -
                         have e: "nat 573 + nat (dc - 1) + 1 = 573 + nat dc"
                           using dc by simp

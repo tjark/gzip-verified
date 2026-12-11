@@ -161,6 +161,9 @@ lemma lids_simps [simp]:
 lemma rid_in_ids: "rid t \<in> set (ids t)"
   by (cases t) simp_all
 
+lemma set_ids: "set (ids t) = set (lids t) \<union> set (nids t)"
+  by (induction t) auto
+
 lemma lps_in_dps: "p \<in> set (lps d t) \<Longrightarrow> p \<in> set (dps d t)"
   by (induction d t rule: lps.induct) auto
 

@@ -164,19 +164,22 @@
          strend - scan of two indices is unsigned and is -1 converted to
          unsigned after a full-length match; (int) converts it back to -1
          (implementation-defined in C; gcc and AutoCorres2 wrap around).
-   (T10) No address of a local variable is taken (AutoCorres2 would
-         allocate such locals on a stack in its heap model).  Such locals
-         became static globals (there is no recursion or reentrancy): the
-         code lengths ll (l of inflate_fixed, ll of inflate_dynamic) and
-         the output parameters *t, *m of huft_build (huft_t, huft_m) and
-         *e of inflate_block (inflate_e).  get_method's local arrays
-         magic and lenbuf and discard_input_bytes's local c, whose
-         addresses are passed to updcrc, live in the caller-supplied
-         buffer hdr (struct gz_work) instead.  SH and LG take an array and
-         an index, because unzip applies LG to its local array buf, where
-         LG (buf + 4) would take the address of buf.
-   (T11) Unions in ct_data and struct huft became plain structs: no field
-         is read after the other field of its union has been written.
+   (T10) No address of a local array is taken: AutoCorres2 cannot
+         abstract the heap of a function that takes the address of a local
+         array.  (Local scalars whose address is taken, such as c of
+         discard_input_bytes, tl, bl, td, bd of inflate_fixed and
+         inflate_dynamic, and e of gzip_inflate, are as in Gzip: AutoCorres2
+         puts them on a stack in its heap model.)  The code lengths ll
+         (l of inflate_fixed, ll of inflate_dynamic) became a static global
+         (there is no recursion or reentrancy).  get_method's local arrays
+         magic and lenbuf, whose addresses are passed to updcrc, live in
+         the caller-supplied buffer hdr (struct gz_work) instead.  SH and LG
+         take an array and an index, because unzip applies LG to its local
+         array buf, where LG (buf + 4) would take the address of buf.
+   (T11) The union v of struct huft became the two fields n and t: the C
+         parser accepts a union only if its members have the same size
+         without padding, and n has 16 bits, t (an index, T9; in Gzip a
+         pointer) 32 bits.  The unions of ct_data are as in Gzip.
    (T12) malloc/free for huft tables became a bump allocator over a pool of
          HUFT_POOL entries in the caller's buffer (T8), reset before each
          block; huft_free is a no-op.  An exhausted pool would return 3

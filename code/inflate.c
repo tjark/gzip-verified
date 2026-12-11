@@ -288,17 +288,15 @@ huft_alloc (unsigned size)
    the b[] of huft_build */
 static unsigned ll[286+30];
 
-/* (T10) output parameters *t and *m of huft_build */
-static unsigned huft_t;         /* result: starting table */
-static int huft_m;              /* maximum lookup bits, returns actual */
-
 /* (T16) parameters and locals of huft_build that its helpers huft_sort,
    huft_tables and huft_entry share */
 static unsigned hb_n;           /* n: number of codes (assumed <= N_MAX) */
 static unsigned hb_s;           /* s: number of simple-valued codes (0..s-1) */
 static ush *hb_d;               /* d: list of base values for non-simple codes */
 static ush *hb_e;               /* e: list of extra bits for non-simple codes */
-static unsigned hb_t;           /* t: link field *t points to (0: huft_t) */
+static unsigned *hb_r;          /* t as passed: the result (T9) */
+static unsigned hb_t;           /* t: link field *t points to (T9: the index
+                                   of its table entry; 0: *hb_r) */
 static unsigned hb_c[BMAX+1];   /* c: bit length count table */
 static int hb_g;                /* g: maximum code length */
 static int hb_h;                /* h: table level */
@@ -386,8 +384,8 @@ huft_tables (unsigned a)
       return 3;                 /* not enough memory */
     }
     /* (T1) hufts omitted */
-    if (hb_t == 0)              /* link to list for huft_free() (T10) */
-      huft_t = hb_q + 1;
+    if (hb_t == 0)              /* link to list for huft_free() (T9) */
+      *hb_r = hb_q + 1;
     else
       huft_pool[hb_t].t = hb_q + 1;
     hb_t = hb_q;                /* (T9, T13) */
@@ -464,9 +462,9 @@ unsigned b,             /* code lengths in bits (all assumed <= BMAX):
 unsigned n,             /* number of codes (assumed <= N_MAX) */
 unsigned s,             /* number of simple-valued codes (0..s-1) */
 ush *d,                 /* list of base values for non-simple codes */
-ush *e                  /* list of extra bits for non-simple codes */
-                        /* (T10) result t: huft_t */
-                        /* (T10) maximum lookup bits m: huft_m */
+ush *e,                 /* list of extra bits for non-simple codes */
+unsigned *t,            /* result: starting table (T9) */
+int *m                  /* maximum lookup bits, returns actual */
            )
 /* Given a list of code lengths and a maximum table size, make a set of
    tables to decode that set of codes.  Return zero on success, one if
@@ -484,7 +482,7 @@ ush *e                  /* list of extra bits for non-simple codes */
   int y;                        /* number of dummy codes added */
   int r;                        /* result of huft_tables (T16) */
 
-  hb_n = n; hb_s = s; hb_d = d; hb_e = e; hb_t = 0;     /* (T16) */
+  hb_n = n; hb_s = s; hb_d = d; hb_e = e; hb_r = t; hb_t = 0;  /* (T16) */
 
   /* Generate counts for each bit length */
   for (i = 0; i <= BMAX; i++) hb_c[i] = 0;   /* memzero (T4) */
@@ -504,14 +502,14 @@ ush *e                  /* list of extra bits for non-simple codes */
     huft_pool[q + 1].b = 1;
     huft_pool[q + 2].e = 99;    /* invalid code marker */
     huft_pool[q + 2].b = 1;
-    huft_t = q + 1;             /* (T10) */
-    huft_m = 1;
+    *t = q + 1;
+    *m = 1;
     return 0;
   }
 
 
   /* Find minimum and maximum length, bound *m by those */
-  hb_l = huft_m;
+  hb_l = *m;
   for (j = 1; j <= BMAX; j++)
     if (hb_c[j])
       break;
@@ -524,7 +522,7 @@ ush *e                  /* list of extra bits for non-simple codes */
   hb_g = i;                     /* maximum code length */
   if ((unsigned)hb_l > i)
     hb_l = i;
-  huft_m = hb_l;
+  *m = hb_l;
 
 
   /* Adjust last length count to fill out codes, if needed */
@@ -766,10 +764,7 @@ inflate_fixed(void)
   for (; i < 288; i++)          /* make a complete, but wrong code set */
     ll[i] = 8;
   bl = 7;
-  huft_m = bl;                                  /* (T10) */
-  i = huft_build(0, 288, 257, cplens, cplext);  /* (T9, T10) */
-  tl = huft_t; bl = huft_m;
-  if (i != 0)
+  if ((i = huft_build(0, 288, 257, cplens, cplext, &tl, &bl)) != 0) /* (T9, T10) */
     return i;
 
 
@@ -777,10 +772,7 @@ inflate_fixed(void)
   for (i = 0; i < 30; i++)      /* make an incomplete code set */
     ll[i] = 5;
   bd = 5;
-  huft_m = bd;                                  /* (T10) */
-  i = huft_build(0, 30, 0, cpdist, cpdext);     /* (T9, T10) */
-  td = huft_t; bd = huft_m;
-  if (i > 1)
+  if ((i = huft_build(0, 30, 0, cpdist, cpdext, &td, &bd)) > 1) /* (T9, T10) */
   {
     huft_free(tl);
     return i;
@@ -855,10 +847,7 @@ inflate_dynamic(void)
 
   /* build decoding table for trees--single level, 7 bit lookup */
   bl = 7;
-  huft_m = bl;                                  /* (T10) */
-  i = huft_build(0, 19, 19, NULL, NULL);        /* (T9, T10) */
-  tl = huft_t; bl = huft_m;
-  if (i != 0)
+  if ((i = huft_build(0, 19, 19, NULL, NULL, &tl, &bl)) != 0) /* (T9, T10) */
   {
     if (i == 1)
       huft_free(tl);
@@ -932,10 +921,7 @@ inflate_dynamic(void)
 
   /* build the decoding tables for literal/length and distance codes */
   bl = lbits;
-  huft_m = bl;                                  /* (T10) */
-  i = huft_build(0, nl, 257, cplens, cplext);   /* (T9, T10) */
-  tl = huft_t; bl = huft_m;
-  if (i != 0)
+  if ((i = huft_build(0, nl, 257, cplens, cplext, &tl, &bl)) != 0) /* (T9, T10) */
   {
     if (i == 1) {
       huft_free(tl);
@@ -943,10 +929,7 @@ inflate_dynamic(void)
     return i;                   /* incomplete code set */
   }
   bd = dbits;
-  huft_m = bd;                                  /* (T10) */
-  i = huft_build(nl, nd, 0, cpdist, cpdext);    /* (T9, T10) */
-  td = huft_t; bd = huft_m;
-  if (i != 0)
+  if ((i = huft_build(nl, nd, 0, cpdist, cpdext, &td, &bd)) != 0) /* (T9, T10) */
   {
     if (i == 1) {
       huft_free(td);
@@ -970,12 +953,9 @@ inflate_dynamic(void)
 
 
 
-/* (T10) *e of inflate_block */
-static int inflate_e;
-
 /* decompress an inflated block */
-/* E is the last block flag (T10: inflate_e) */
-static int inflate_block(void)
+/* E is the last block flag */
+static int inflate_block(int *e)
 {
   unsigned t;           /* block type */
   unsigned w;           /* current window position */
@@ -991,7 +971,7 @@ static int inflate_block(void)
 
   /* read in last block bit */
   NEEDBITS(1)
-  inflate_e = (int)b & 1;
+  *e = (int)b & 1;
   DUMPBITS(1)
 
 
@@ -1025,7 +1005,7 @@ int
 gzip_inflate ()
 /* decompress an inflated entry */
 {
-                        /* (T10) last block flag e: inflate_e */
+  int e;                /* last block flag */
   int r;                /* result code */
                         /* (T1) h omitted */
 
@@ -1040,9 +1020,9 @@ gzip_inflate ()
   /* decompress until the last block */
   do {
     huft_used = 0;      /* the pool is free (T12) */
-    if ((r = inflate_block()) != 0)
+    if ((r = inflate_block(&e)) != 0)
       return r;
-  } while (!inflate_e && !src_eof);     /* (T6, T10) */
+  } while (!e && !src_eof);     /* (T6) */
 
   /* Undo too much lookahead. The next read will be byte aligned so we
    * can discard unused bits in the last meaningful byte.

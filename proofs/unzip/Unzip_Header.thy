@@ -797,6 +797,214 @@ lemma crc_step_snocP: "crc_step (crc_step 0 (pt cs q)) [pbyte8 cs q] = crc_step 
 context gzip_all_global_addresses
 begin
 
+subsection \<open>The byte \<open>c\<close> of \<open>discard_input_bytes\<close> on the stack\<close>
+
+text \<open>Each iteration of \<open>discard_input_bytes\<close> puts its byte \<open>c\<close> in a fresh stack slot, so that it can
+  pass \<open>&c\<close> to \<open>updcrc\<close>; the slot is released at the end of the iteration.\<close>
+
+definition disc_body :: "32 word \<Rightarrow> addr_bitsize word \<Rightarrow> (unit, addr_bitsize word, lifted_globals) exn_monad" where
+  "disc_body flg nbytes = heap_w8.assume_with_fresh_stack_ptr 1 (\<lambda>t. UNIV)
+     (\<lambda>c. do {
+        ret \<leftarrow> liftE get_byte';
+        modify (heap_w8_update (\<lambda>h. h(c := ret)));
+        liftE (unless (flg && 2 = 0) (do {
+          ret \<leftarrow> updcrc' c 1;
+          skip
+        }));
+        condition (\<lambda>s. nbytes \<noteq> - 1)
+          (return (nbytes - 1))
+          (do {
+             condition (\<lambda>s. heap_w8 s c = 0) (throw ()) skip;
+             return (- 1)
+           })
+      })"
+
+lemma discard_eq:
+  "discard_input_bytes' n flg = finally (do {
+     nbytes \<leftarrow> whileLoop (\<lambda>nbytes s. nbytes \<noteq> 0) (disc_body flg) n;
+     skip
+   })"
+  unfolding discard_input_bytes'_def disc_body_def by (rule refl)
+
+lemma rd_ok_cong8:
+  assumes r: "rd_ok cs q x"
+    and e: "y\<lparr>heap_w8 := heap_w8 x, heap_typing := heap_typing x\<rparr> = x"
+    and vs: "\<forall>k<length cs. IS_VALID(8 word) y (src_'' x +\<^sub>p int k)"
+    and vi: "\<forall>k<32768. IS_VALID(8 word) y (inbuf_'' x +\<^sub>p int k)"
+    and hs: "\<forall>k<length cs. heap_w8 y (src_'' x +\<^sub>p int k) = heap_w8 x (src_'' x +\<^sub>p int k)"
+    and hi: "\<forall>k<32768. heap_w8 y (inbuf_'' x +\<^sub>p int k) = heap_w8 x (inbuf_'' x +\<^sub>p int k)"
+  shows "rd_ok cs q y"
+proof -
+  have f: "src_'' y = src_'' x" "inbuf_'' y = inbuf_'' x" "src_len_'' y = src_len_'' x" "inptr_'' y = inptr_'' x"
+    "insize_'' y = insize_'' x" "src_pos_'' y = src_pos_'' x" "src_eof_'' y = src_eof_'' x" "outcnt_'' y = outcnt_'' x"
+    using arg_cong[OF e, of src_''] arg_cong[OF e, of inbuf_''] arg_cong[OF e, of src_len_''] arg_cong[OF e, of inptr_'']
+      arg_cong[OF e, of insize_''] arg_cong[OF e, of src_pos_''] arg_cong[OF e, of src_eof_''] arg_cong[OF e, of outcnt_'']
+    by simp_all
+  have sx: "src_ok cs x" and ix: "inb_ok cs q x" and ox: "outcnt_'' x = 0"
+    using r by (simp_all add: rd_ok_def)
+  have "src_ok cs y"
+    using sx vs vi hs f unfolding src_ok_def bytes_at_def valid_buf_def by auto
+  moreover have "inb_ok cs q y"
+    by (rule inb_ok_cong[OF ix f(2,4,5,6,7)]) (use hi f(2) in simp)
+  ultimately show ?thesis
+    using ox f(8) by (simp add: rd_ok_def)
+qed
+
+lemma zero8: "ZERO(8 word) = 0"
+  by (simp add: zero_def from_bytes_def typ_info_word word_tag_def size_of_def word_rcat_def)
+
+lemma disc_step:
+  fixes fl :: "32 word" and m :: "addr_bitsize word"
+  assumes rd: "rd_ok cs j t" and hd: "hdr_ok cs t"
+  shows "disc_body fl m \<bullet> t \<lbrace>\<lambda>r u. rd_ok cs (Suc j) u \<and> hdr_ok cs u \<and> hd_frame t u \<and>
+     (fl && 2 = 0 \<longrightarrow> crc_'' u = crc_'' t) \<and> (fl && 2 \<noteq> 0 \<longrightarrow> crc_'' u = crc_step (crc_'' t) [pbyte8 cs j]) \<and>
+     r = (if m \<noteq> - 1 then Result (m - 1) else if pbyte8 cs j = 0 then Exn () else Result (- 1))\<rbrace>"
+  unfolding disc_body_def
+  apply (rule w8.runs_to_with_fresh_stack_ptr(1))
+  subgoal premises A for d c vs
+  proof -
+    have a: "(c, d) \<in> stack_allocs 1 \<S> TYPE(8 word) (heap_typing t)"
+      using A by simp
+    have z0: "heap_w8 t c = 0"
+      using A by (simp add: zero8)
+    have vo: "ptr_valid d p \<and> p \<noteq> c" if "IS_VALID(8 word) t p" for p
+      using acq_valid_old[OF a typ_ne_sb8 that] acq_new_ne[OF a typ_ne_sb8 that] by simp
+    have vc: "ptr_valid d c"
+      by (rule acq_valid_new[OF a typ_ne_sb8])
+    have srcv: "\<forall>k<length cs. IS_VALID(8 word) t (src_'' t +\<^sub>p int k)"
+      and inbv: "\<forall>k<32768. IS_VALID(8 word) t (inbuf_'' t +\<^sub>p int k)"
+      using rd by (simp_all add: rd_ok_def src_ok_def bytes_at_def valid_buf_def)
+    have hdrv: "\<forall>k<13. IS_VALID(8 word) t (hdr_'' t +\<^sub>p int k)"
+      using hd by (simp add: hdr_ok_def)
+    define A0 where "A0 = heap_w8.stack_ptr_acquire 1 vs c d t"
+    have A0e: "A0 = heap_w8_update (\<lambda>h. h(c := vs ! 0)) (t\<lparr>heap_typing := d\<rparr>)"
+      by (simp add: A0_def)
+    have eA: "A0\<lparr>heap_w8 := heap_w8 t, heap_typing := heap_typing t\<rparr> = t"
+      by (simp add: A0e)
+    have rdA: "rd_ok cs j A0"
+      by (rule rd_ok_cong8[OF rd eA]) (use srcv inbv vo in \<open>simp_all add: A0e\<close>)
+    have hdA: "hdr_ok cs A0"
+      using hd hdrv vo unfolding hdr_ok_def A0e by simp
+    note G = get_byte'_hd[OF rdA hdA hd_frame_refl[of A0]]
+    have sA: "inbuf_'' A0 = inbuf_'' t" "hdr_'' A0 = hdr_'' t" "src_'' A0 = src_'' t" "heap_typing A0 = d" "crc_'' A0 = crc_'' t"
+      by (simp_all add: A0e)
+    define Pm where "Pm = (\<lambda>(r :: (unit option, addr_bitsize word) exception_or_result) u.
+      rd_ok cs (Suc j) u \<and> hdr_ok cs u \<and> (dec_erase u)\<lparr>crc_'' := 0\<rparr> = (dec_erase A0)\<lparr>crc_'' := 0\<rparr> \<and>
+      (\<forall>p. p \<noteq> c \<longrightarrow> \<not> in_buf (inbuf_'' t) 32768 p \<longrightarrow> \<not> in_buf (hdr_'' t) 13 p \<longrightarrow> heap_w8 u p = heap_w8 A0 p) \<and>
+      (fl && 2 = 0 \<longrightarrow> crc_'' u = crc_'' t) \<and> (fl && 2 \<noteq> 0 \<longrightarrow> crc_'' u = crc_step (crc_'' t) [pbyte8 cs j]) \<and>
+      r = (if m \<noteq> - 1 then Result (m - 1) else if pbyte8 cs j = 0 then Exn () else Result (- 1)))"
+    have fin: "rd_ok cs (Suc j) F \<and> hdr_ok cs F \<and> hd_frame t F \<and>
+        (fl && 2 = 0 \<longrightarrow> crc_'' F = crc_'' t) \<and> (fl && 2 \<noteq> 0 \<longrightarrow> crc_'' F = crc_step (crc_'' t) [pbyte8 cs j]) \<and>
+        r = (if m \<noteq> - 1 then Result (m - 1) else if pbyte8 cs j = 0 then Exn () else Result (- 1))"
+      if pm: "Pm r u"
+        and F: "F = heap_typing_update (stack_releases (Suc 0) c) (heap_w8_update (\<lambda>h. h(c := ZERO(8 word))) u)" for r u F
+    proof -
+      have u: "rd_ok cs (Suc j) u" "hdr_ok cs u" "(dec_erase u)\<lparr>crc_'' := 0\<rparr> = (dec_erase A0)\<lparr>crc_'' := 0\<rparr>"
+        "\<forall>p. p \<noteq> c \<longrightarrow> \<not> in_buf (inbuf_'' t) 32768 p \<longrightarrow> \<not> in_buf (hdr_'' t) 13 p \<longrightarrow> heap_w8 u p = heap_w8 A0 p"
+        using pm by (simp_all add: Pm_def)
+      have sa: "inbuf_'' u = inbuf_'' t" "hdr_'' u = hdr_'' t" "src_'' u = src_'' t" "heap_typing u = d"
+        using arg_cong[OF u(3), of inbuf_''] arg_cong[OF u(3), of hdr_''] arg_cong[OF u(3), of src_'']
+          arg_cong[OF u(3), of heap_typing] sA
+        by (simp_all add: dec_erase_def)
+      have hF: "heap_typing F = heap_typing t"
+        using rel_typing[OF a] sa(4) by (simp add: F)
+      have fF: "inbuf_'' F = inbuf_'' t" "hdr_'' F = hdr_'' t" "src_'' F = src_'' t" "crc_'' F = crc_'' u"
+        using sa by (simp_all add: F)
+      have hwF: "heap_w8 F = (heap_w8 u)(c := 0)"
+        by (simp add: F fun_eq_iff zero8)
+      have eF: "F\<lparr>heap_w8 := heap_w8 u, heap_typing := heap_typing u\<rparr> = u"
+        unfolding F by (cases u) simp
+      have rF: "rd_ok cs (Suc j) F"
+        by (rule rd_ok_cong8[OF u(1) eF]) (use srcv inbv vo hF fF sa hwF in \<open>simp_all\<close>)
+      have hdF: "hdr_ok cs F"
+        using hd hF fF unfolding hdr_ok_def by simp
+      have e2: "(dec_erase F)\<lparr>crc_'' := 0\<rparr> = (dec_erase t)\<lparr>crc_'' := 0\<rparr>"
+        using u(3) hF unfolding F A0e by (cases u, cases t) (simp add: dec_erase_def)
+      have w2: "heap_w8 F p = heap_w8 t p" if "\<not> in_buf (inbuf_'' t) 32768 p" "\<not> in_buf (hdr_'' t) 13 p" for p
+      proof (cases "p = c")
+        case True
+        then show ?thesis
+          using hwF z0 by simp
+      next
+        case False
+        then show ?thesis
+          using hwF u(4) that by (simp add: A0e)
+      qed
+      have "hd_frame t F"
+        unfolding hd_frame_def using e2 w2 by blast
+      then show ?thesis
+        using rF hdF fF pm by (simp add: Pm_def)
+    qed
+    have rdw: "rd_ok cs q (heap_w8_update (\<lambda>h. h(c := x)) ta)" if "rd_ok cs q ta" "hd_frame A0 ta" for q ta x
+    proof -
+      have sa: "src_'' ta = src_'' t" "inbuf_'' ta = inbuf_'' t" "heap_typing ta = d"
+        using hd_frame_sel[OF that(2)] sA by simp_all
+      have e: "(heap_w8_update (\<lambda>h. h(c := x)) ta)\<lparr>heap_w8 := heap_w8 ta, heap_typing := heap_typing ta\<rparr> = ta"
+        by (cases ta) simp
+      show ?thesis
+        by (rule rd_ok_cong8[OF that(1) e]) (use srcv inbv vo sa in \<open>simp_all\<close>)
+    qed
+    have mid: "(do {
+        ret \<leftarrow> liftE get_byte';
+        modify (heap_w8_update (\<lambda>h. h(c := ret)));
+        liftE (unless (fl && 2 = 0) (do {
+          ret \<leftarrow> updcrc' c 1;
+          skip
+        }));
+        condition (\<lambda>s. m \<noteq> - 1)
+          (return (m - 1))
+          (do {
+             condition (\<lambda>s. heap_w8 s c = 0) (throw ()) skip;
+             return (- 1)
+           })
+      }) \<bullet> A0 \<lbrace>Pm\<rbrace>"
+      apply runs_to_vcg
+      apply (rule runs_to_weaken[OF G])
+      subgoal premises p for r ta
+      proof -
+        have q: "r = Result (pbyte8 cs j)" "rd_ok cs (Suc j) ta" "hdr_ok cs ta" "hd_frame A0 ta" "crc_'' ta = crc_'' A0"
+          using p by simp_all
+        have sa: "inbuf_'' ta = inbuf_'' t" "hdr_'' ta = hdr_'' t" "heap_typing ta = d"
+          using hd_frame_sel[OF q(4)] sA by simp_all
+        have e1: "(dec_erase ta)\<lparr>crc_'' := 0\<rparr> = (dec_erase A0)\<lparr>crc_'' := 0\<rparr>"
+          using q(4) by (simp add: hd_frame_def)
+        have hw: "\<forall>p. \<not> in_buf (inbuf_'' t) 32768 p \<longrightarrow> \<not> in_buf (hdr_'' t) 13 p \<longrightarrow> heap_w8 ta p = heap_w8 A0 p"
+          using q(4) sA unfolding hd_frame_def by simp
+        define u2 where "u2 = heap_w8_update (\<lambda>h. h(c := pbyte8 cs j)) ta"
+        have tv: "IS_VALID(8 word) u2 c"
+          using sa(3) vc by (simp add: u2_def)
+        have P2: "rd_ok cs (Suc j) u2" "hdr_ok cs u2" "(dec_erase u2)\<lparr>crc_'' := 0\<rparr> = (dec_erase A0)\<lparr>crc_'' := 0\<rparr>"
+          "\<forall>p. p \<noteq> c \<longrightarrow> \<not> in_buf (inbuf_'' t) 32768 p \<longrightarrow> \<not> in_buf (hdr_'' t) 13 p \<longrightarrow> heap_w8 u2 p = heap_w8 A0 p"
+          "heap_w8 u2 c = pbyte8 cs j" "crc_'' u2 = crc_'' t"
+          using rdw[OF q(2,4)] q(3) e1 hw q(5) sA unfolding u2_def by (simp_all add: dec_erase_def)
+        have P3: "Pm rr (u2\<lparr>crc_'' := C\<rparr>)"
+          if "fl && 2 = 0 \<longrightarrow> C = crc_'' t" "fl && 2 \<noteq> 0 \<longrightarrow> C = crc_step (crc_'' t) [pbyte8 cs j]"
+            "rr = (if m \<noteq> - 1 then Result (m - 1) else if pbyte8 cs j = 0 then Exn () else Result (- 1))" for rr C
+          using P2 that unfolding Pm_def by (simp add: dec_erase_def)
+        have P3': "Pm rr u2"
+          if "fl && 2 = 0" "rr = (if m \<noteq> - 1 then Result (m - 1) else if pbyte8 cs j = 0 then Exn () else Result (- 1))" for rr
+          using P2 that unfolding Pm_def by simp
+        show ?thesis
+          unfolding q(1)
+          apply (simp only: Result_eq_Result Result_neq_Exn simp_thms case_exception_or_result_Result)
+          apply runs_to_vcg
+          subgoal
+            apply (rule runs_to_weaken[OF updcrc_valid1[OF tv[unfolded u2_def]]])
+            apply simp
+            apply runs_to_vcg
+            using P3[unfolded u2_def] P2(5,6)[unfolded u2_def] by auto
+          using P3'[unfolded u2_def] P2(5)[unfolded u2_def] by auto
+      qed
+      done
+    show ?thesis
+      apply (fold A0_def)
+      apply (rule runs_to_weaken[OF mid])
+      subgoal for r u
+        using fin[of r u, OF _ refl] by simp
+      done
+  qed
+  done
+
 subsection \<open>Discarding bytes\<close>
 
 theorem discard_countT:
@@ -822,7 +1030,7 @@ proof -
       using that n16 by simp
   qed
   show ?thesis
-    unfolding discard_input_bytes'_def
+    unfolding discard_eq
     apply (simp only: runs_to_finally_iff)
     apply (rule runs_to_bind_exception)
     apply (rule runs_to_whileLoop_exn[where I = I and R = "measure (\<lambda>(m, t). unat m)"])
@@ -856,21 +1064,9 @@ proof -
         by simp
       show ?thesis
         unfolding mm(1)
-        apply runs_to_vcg
-        apply (rule runs_to_weaken[OF get_byte'_hd[OF rdt[folded k_def] hdt frt]])
-        apply clarsimp
-        apply runs_to_vcg
-        subgoal for ta
-          using hdr_valid[of cs ta 12] by simp
-        subgoal for ta
-          apply (rule runs_to_weaken[OF updcrc_valid1])
-          subgoal using hdr_valid[of cs ta 12] by simp
-          apply clarsimp
-          apply runs_to_vcg
-          using nmm um m1 k1 cs1 i12 hdr_valid[of cs ta 12] mm(2)
-          by (auto simp: I_def intro!: hd_frame_crc_upd hd_frame_write)
-        using nmm um m1 k1 crt0 i12 hdr_valid mm(2)
-        by (auto simp: I_def intro!: hd_frame_write)
+        apply (rule runs_to_weaken[OF disc_step[OF rdt[folded k_def] hdt, of fl mm]])
+        using nmm um m1 k1 cs1 crt0 mm(2) frt
+        by (auto simp: I_def k_def dest: hd_frame_trans[OF frt])
     qed
     done
 qed
@@ -899,7 +1095,7 @@ proof -
   have m1: "(- 1 :: addr_bitsize word) \<noteq> 0"
     by simp
   show ?thesis
-    unfolding discard_input_bytes'_def zq
+    unfolding discard_eq zq
     apply (simp only: runs_to_finally_iff)
     apply (rule runs_to_bind_exception)
     apply (rule runs_to_whileLoop_exn[where I = I and R = "measure (\<lambda>(m, t). Suc (length cs) - rd_pos t)"])
@@ -939,21 +1135,9 @@ proof -
         using that knz(1)[OF that(2)] kq1 by (auto intro!: exI[of _ "Suc k"])
       show ?thesis
         unfolding mm
-        apply runs_to_vcg
-        apply (rule runs_to_weaken[OF get_byte'_hd[OF rdt hdt frt]])
-        apply clarsimp
-        apply runs_to_vcg
-        subgoal for ta
-          using hdr_valid[of cs ta 12] by simp
-        subgoal for ta
-          apply (rule runs_to_weaken[OF updcrc_valid1])
-          subgoal using hdr_valid[of cs ta 12] by simp
-          apply clarsimp
-          apply runs_to_vcg
-          using cs1 i12 hdr_valid[of cs ta 12] kz knz pos0 pos1 kq kq1 hfw wit
-          by (auto simp: I_def G_def pbyte8_drop intro!: hd_frame_crc_upd hd_frame_write)
-        using crt0 i12 hdr_valid kz knz pos0 pos1 kq kq1 hfw wit
-        by (auto simp: I_def G_def pbyte8_drop intro!: hd_frame_write)
+        apply (rule runs_to_weaken[OF disc_step[OF rdt hdt, of fl "- 1"]])
+        using cs1 crt0 kz knz pos0 pos1 kq kq1 wit frt
+        by (cases "fl && 2 = 0") (auto simp: I_def G_def pbyte8_drop dest: hd_frame_trans[OF frt])
     qed
     done
 qed

@@ -24,6 +24,7 @@ session Gzip = AutoCorres2_Main +
     Unzip_Input
     Unzip_Needbits
     Unzip_Output
+    Unzip_Stack
     Unzip_Stored
     Huft_Walk
     Unzip_Huft_Decode

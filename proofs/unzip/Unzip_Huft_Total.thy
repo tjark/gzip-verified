@@ -130,24 +130,28 @@ lemma tables_rest_gen:
     and pcl0: "0 \<le> H \<Longrightarrow> unat (hb_u_'' s.[nat H]) + unat (hb_i_'' s) div 2 ^ nat (H * int L) < used + 1"
     and fit: "used + 1 + 2 ^ zb \<le> 0x3FFFF"
     and ht: "H = -1 \<Longrightarrow> hb_t_'' s = 0" "0 \<le> H \<Longrightarrow> hb_t_'' s \<noteq> 0 \<and> unat (hb_t_'' s) \<le> used"
+    and vr: "IS_VALID(32 word) s (hb_r_'' s)"
   defines "pc \<equiv> unat (hb_u_'' s.[nat H]) + unat (hb_i_'' s) div 2 ^ nat (H * int L)"
   shows "tables_rest (of_nat zb) r \<bullet> u \<lbrace>\<lambda>res t. (\<exists>r'. res = Result r') \<and> newtab s t H L zb used pc\<rbrace>"
 proof -
   have sel: "hb_l_'' u = hb_l_'' s" "huft_used_'' u = huft_used_'' s" "hb_u_'' u = hb_u_'' s"
     "hb_x_'' u = hb_x_'' s" "hb_i_'' u = hb_i_'' s" "huft_pool_'' u = huft_pool_'' s"
-    "heap_huft_C u = heap_huft_C s" "huft_t_'' u = huft_t_'' s"
+    "heap_huft_C u = heap_huft_C s" "huft_t u = huft_t s"
     "IS_VALID(huft_C) u = IS_VALID(huft_C) s" "hb_t_'' u = hb_t_'' s"
+    "hb_r_'' u = hb_r_'' s" "IS_VALID(32 word) u = IS_VALID(32 word) s"
   proof -
     have "hb_l_'' (pre_erase u) = hb_l_'' (pre_erase s)" "huft_used_'' (pre_erase u) = huft_used_'' (pre_erase s)"
       "hb_u_'' (pre_erase u) = hb_u_'' (pre_erase s)" "hb_x_'' (pre_erase u) = hb_x_'' (pre_erase s)"
       "hb_i_'' (pre_erase u) = hb_i_'' (pre_erase s)" "huft_pool_'' (pre_erase u) = huft_pool_'' (pre_erase s)"
-      "heap_huft_C (pre_erase u) = heap_huft_C (pre_erase s)" "huft_t_'' (pre_erase u) = huft_t_'' (pre_erase s)"
+      "heap_huft_C (pre_erase u) = heap_huft_C (pre_erase s)" "huft_t (pre_erase u) = huft_t (pre_erase s)"
       "IS_VALID(huft_C) (pre_erase u) = IS_VALID(huft_C) (pre_erase s)" "hb_t_'' (pre_erase u) = hb_t_'' (pre_erase s)"
+      "hb_r_'' (pre_erase u) = hb_r_'' (pre_erase s)" "IS_VALID(32 word) (pre_erase u) = IS_VALID(32 word) (pre_erase s)"
       using pe by simp_all
     then show "hb_l_'' u = hb_l_'' s" "huft_used_'' u = huft_used_'' s" "hb_u_'' u = hb_u_'' s"
       "hb_x_'' u = hb_x_'' s" "hb_i_'' u = hb_i_'' s" "huft_pool_'' u = huft_pool_'' s"
-      "heap_huft_C u = heap_huft_C s" "huft_t_'' u = huft_t_'' s"
+      "heap_huft_C u = heap_huft_C s" "huft_t u = huft_t s"
       "IS_VALID(huft_C) u = IS_VALID(huft_C) s" "hb_t_'' u = hb_t_'' s"
+      "hb_r_'' u = hb_r_'' s" "IS_VALID(32 word) u = IS_VALID(32 word) s"
       by (simp_all add: pre_erase_def)
   qed
   have te: "tab_erase u = tab_erase s"
@@ -224,10 +228,12 @@ proof -
       using hu(2) d0 sel(1) hu(7,8) sint_of_nat_small[of L] by simp_all
     have ht0: "hb_t_'' u = 0"
       using ht(1)[OF True] sel(10) by simp
+    have vr': "IS_VALID(32 word) u (hb_r_'' u)"
+      using vr sel by simp
     show ?thesis
       unfolding tables_rest_def huft_alloc'_def
       apply runs_to_vcg
-                                             apply (simp_all only: uz hu0 not_True_eq_False simp_thms nofail q1nz ht0)
+                                             apply (simp_all only: uz hu0 not_True_eq_False simp_thms nofail q1nz ht0 vr')
       subgoal by (rule p31)
       subgoal by (rule vq[OF uf])
       subgoal by simp
@@ -242,8 +248,9 @@ proof -
              (heap_huft_C_update
                (\<lambda>a. a(huft_pool_'' u +\<^sub>p uint (1 + huft_used_'' u) :=
                         t_C_update (\<lambda>a. 0) (a (huft_pool_'' u +\<^sub>p uint (1 + huft_used_'' u)))))
-               (huft_used_''_update (\<lambda>a. a + (2 ^ zb + 1)) (u\<lparr>hb_z_'' := 2 ^ zb\<rparr>)
-                \<lparr>huft_t_'' := 2 + huft_used_'' u, hb_t_'' := 1 + huft_used_'' u\<rparr>)))"
+               ((heap_w32_update (\<lambda>h. h(hb_r_'' u := 2 + huft_used_'' u))
+                 (huft_used_''_update (\<lambda>a. a + (2 ^ zb + 1)) (u\<lparr>hb_z_'' := 2 ^ zb\<rparr>)))
+                \<lparr>hb_t_'' := 1 + huft_used_'' u\<rparr>)))"
         have w2: "(2 + of_nat used :: 32 word) = of_nat (used + 2)" "(1 + of_nat used :: 32 word) + 1 = of_nat (used + 2)"
           by simp_all
         have u2: "unat (of_nat (used + 2) :: 32 word) = used + 2"
@@ -516,6 +523,7 @@ lemma tables_body_gen:
   assumes dk: "d' < k"
     and pcl0: "0 \<le> H \<Longrightarrow> pc < used + 1"
     and ht: "H = -1 \<Longrightarrow> hb_t_'' s = 0" "0 \<le> H \<Longrightarrow> hb_t_'' s \<noteq> 0 \<and> unat (hb_t_'' s) \<le> used"
+    and vr: "IS_VALID(32 word) s (hb_r_'' s)"
   shows "(do { j \<leftarrow> tables_pre; j \<leftarrow> tables_jsel a j; tables_rest j r }) \<bullet> s \<lbrace>\<lambda>res t.
      (res = Exn 3 \<and> 0x3FFFF < used + 1 + 2 ^ zb) \<or>
      ((\<exists>r'. res = Result r') \<and> used + 1 + 2 ^ zb \<le> 0x3FFFF \<and> newtab s t H L zb used pc)\<rbrace>"
@@ -556,7 +564,7 @@ proof -
             subgoal using q(2) by simp
             subgoal using dk hw(9) by simp
             subgoal using pcl0 unfolding pc_def by simp
-            using fit by (auto simp: pc_def)
+            using fit vr by (auto simp: pc_def)
         next
           case nofit: False
           have used1: "unat (huft_used_'' t1) = used"

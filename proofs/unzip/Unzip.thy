@@ -97,12 +97,12 @@ lemma block_step:
   assumes st: "dec_state cs obs i os s"
     and ib: "inflate_blocks (bytes_bits cs) i = Some (ts, iE)" and lz: "lz_decode ts os = Some out"
     and room: "length obs + length out \<le> out_lim" and us: "unat (huft_used_'' s) = 0" and pv: "pool_valid s"
-    and ct: "ctabs_ok s" and eb: "iE + 24 \<le> 8 * length cs"
-  shows "inflate_block' \<bullet> s \<lbrace>\<lambda>r t. (r = Result 0 \<and> dst_cap_'' t = dst_cap_'' s \<and>
+    and ct: "ctabs_ok s" and eb: "iE + 24 \<le> 8 * length cs" and ve: "IS_VALID(32 word) s (mptr ep)"
+  shows "inflate_block' ep \<bullet> s \<lbrace>\<lambda>r t. (r = Result 0 \<and> dst_cap_'' t = dst_cap_'' s \<and>
     dst_'' t = dst_'' s \<and> pool_valid t \<and> ctabs_ok t \<and> gfr s t \<and>
-    (inflate_e_'' t = 0 \<longrightarrow> (\<exists>i' os' ts'. dec_state cs obs i' os' t \<and> inflate_blocks (bytes_bits cs) i' = Some (ts', iE) \<and>
+    (heap_w32 t (mptr ep) = 0 \<longrightarrow> (\<exists>i' os' ts'. dec_state cs obs i' os' t \<and> inflate_blocks (bytes_bits cs) i' = Some (ts', iE) \<and>
         lz_decode ts' os' = Some out \<and> i < i')) \<and>
-    (inflate_e_'' t \<noteq> 0 \<longrightarrow> dec_state cs obs iE out t))\<rbrace>"
+    (heap_w32 t (mptr ep) \<noteq> 0 \<longrightarrow> dec_state cs obs iE out t))\<rbrace>"
   using ib
 proof (cases rule: inflate_blocks_SomeE)
   case (1 fin i1 ty i2 ts1 i3)
@@ -157,13 +157,13 @@ proof (cases rule: inflate_blocks_SomeE)
   qed
   have eb3: "i3 + 24 \<le> 8 * length cs"
     using i3E eb by simp
-  note BC = inflate_block'_correct[OF st 1(1,2) dec l1 room2 us _ pv ct eb3]
+  note BC = inflate_block'_correct[OF st 1(1,2) dec l1 room2 us _ pv ct eb3 ve]
   show ?thesis
     apply (rule runs_to_weaken[OF BC])
     subgoal by simp
     subgoal premises w for r t
     proof -
-      have w1: "r = Result 0" "dec_state cs obs i3 os2 t" "(inflate_e_'' t = 0) \<longleftrightarrow> fin = 0"
+      have w1: "r = Result 0" "dec_state cs obs i3 os2 t" "(heap_w32 t (mptr ep) = 0) \<longleftrightarrow> fin = 0"
         "dst_cap_'' t = dst_cap_'' s" "pool_valid t" "dst_'' t = dst_'' s" "ctabs_ok t" "gfr s t"
         using w by simp_all
       show ?thesis
@@ -510,48 +510,197 @@ qed
 
 subsection \<open>\<open>gzip_inflate\<close>\<close>
 
-definition gi_body :: "(int, unit, lifted_globals) exn_monad" where
-  "gi_body = do {
+text \<open>The local \<open>e\<close> of \<open>gzip_inflate\<close> lives on the stack: one signed slot.\<close>
+
+lemma top_transport:
+  assumes sv: "same_valid (heap_typing z) (heap_typing y)"
+    and e: "z\<lparr>heap_w32 := heap_w32 y, heap_typing := heap_typing y\<rparr> = y"
+  shows "dst_hold xs z = dst_hold xs y" "rd_ok cs q z = rd_ok cs q y" "mem_ok z = mem_ok y"
+proof -
+  have z: "z = y\<lparr>heap_w32 := heap_w32 z, heap_typing := heap_typing z\<rparr>"
+    by (rule stk_rec[OF e])
+  have v: "(ptr_valid (heap_typing z) :: 8 word ptr \<Rightarrow> bool) = ptr_valid (heap_typing y)"
+    using sv by (simp add: same_valid_def)
+  show "dst_hold xs z = dst_hold xs y"
+    by (subst z) (simp add: dst_hold_def)
+  show "rd_ok cs q z = rd_ok cs q y"
+    by (subst z) (simp add: v rd_ok_def src_ok_def bytes_at_def inb_ok_def inb_hist_def eof_ok_def valid_buf_def)
+  show "mem_ok z = mem_ok y"
+    by (subst z) (simp add: v mem_ok_def valid_buf_def)
+qed
+
+lemma stack1_wrap:
+  fixes s :: lifted_globals
+  assumes B: "\<And>y ep. same_valid (heap_typing y) (heap_typing s) \<Longrightarrow>
+      y\<lparr>heap_w32 := heap_w32 s, heap_typing := heap_typing s\<rparr> = s \<Longrightarrow>
+      IS_VALID(32 word) y (mptr ep) \<Longrightarrow> body ep \<bullet> y \<lbrace>\<lambda>r u. Q r u \<and> ble u = ble y\<rbrace>"
+    and Qrel: "\<And>r u u'. Q r u \<Longrightarrow> same_valid (heap_typing u') (heap_typing u) \<Longrightarrow>
+      u'\<lparr>heap_w32 := heap_w32 u, heap_typing := heap_typing u\<rparr> = u \<Longrightarrow> Q r u'"
+  shows "heap_s32.assume_with_fresh_stack_ptr 1 (\<lambda>a. UNIV) body \<bullet> s \<lbrace>\<lambda>r t. Q r t \<and> ble t = ble s\<rbrace>"
+  apply (rule sw32.runs_to_with_fresh_stack_ptr(1))
+  subgoal premises A for d1 ep vs1
+  proof -
+    have a1: "(ep, d1) \<in> stack_allocs 1 \<S> TYPE(32 signed word) (heap_typing s)"
+      using A by simp_all
+    have nbs: "typ_uinfo_t TYPE(32 signed word) \<noteq> typ_uinfo_t TYPE(stack_byte)"
+      using typ_ne_sb(2) by (simp add: typ_s32)
+    have sv: "same_valid d1 (heap_typing s)"
+      by (rule acqs32_sv[OF a1])
+    have v1: "ptr_valid d1 ep"
+      by (rule acq_valid_new[OF a1 nbs])
+    have v1m: "ptr_valid d1 (mptr ep)"
+      by (subst valid_mptr, rule v1)
+    define A1 where "A1 = heap_s32.stack_ptr_acquire 1 vs1 ep d1 s"
+    have hA: "heap_typing A1 = d1"
+      by (simp add: A1_def)
+    have eA: "A1\<lparr>heap_w32 := heap_w32 s, heap_typing := heap_typing s\<rparr> = s"
+      by (simp add: A1_def)
+    have svA: "same_valid (heap_typing A1) (heap_typing s)"
+      using sv hA by simp
+    note TA = stk_transport[OF svA eA]
+    have body: "body ep \<bullet> A1 \<lbrace>\<lambda>r u. Q r u \<and> ble u = ble A1\<rbrace>"
+      by (rule B[OF svA eA]) (use v1m hA in simp)
+    show ?thesis
+      apply (rule runs_to_weaken[OF body[unfolded A1_def]])
+      subgoal premises P for r u
+      proof -
+        have P': "Q r u" "ble u = ble A1"
+          using P by (simp_all add: A1_def)
+        have hu: "heap_typing u = d1"
+          using ble_sel(3)[OF P'(2)] hA by simp
+        define F where "F = heap_s32.stack_ptr_release 1 ep u"
+        have hF: "heap_typing F = heap_typing s"
+          using rel_typing[OF a1] hu by (simp add: F_def)
+        have eF: "F\<lparr>heap_w32 := heap_w32 u, heap_typing := heap_typing u\<rparr> = u"
+          by (simp add: F_def)
+        have svF: "same_valid (heap_typing F) (heap_typing u)"
+          using sv hF hu by (simp add: same_valid_sym)
+        note TF = stk_transport[OF svF eF]
+        have "ble F = ble s"
+          using TF(5) P'(2) TA(5) hF by (simp add: ble_def hbe_def doe_def dec_erase_def out_erase_def)
+        moreover have "Q r F"
+          by (rule Qrel[OF P'(1) svF eF])
+        ultimately show ?thesis
+          unfolding F_def by simp
+      qed
+      done
+  qed
+  done
+
+text \<open>The same for a body that may also end in a state where only \<open>P\<close> holds (an error).\<close>
+
+lemma stack1_wrapT:
+  fixes s :: lifted_globals
+  assumes B: "\<And>y ep. same_valid (heap_typing y) (heap_typing s) \<Longrightarrow>
+      y\<lparr>heap_w32 := heap_w32 s, heap_typing := heap_typing s\<rparr> = s \<Longrightarrow>
+      IS_VALID(32 word) y (mptr ep) \<Longrightarrow> body ep \<bullet> y \<lbrace>\<lambda>r u. P r u \<or> (Q r u \<and> ble u = ble y)\<rbrace>"
+    and Prel: "\<And>r u u'. P r u \<Longrightarrow> u'\<lparr>heap_w32 := heap_w32 u, heap_typing := heap_typing u\<rparr> = u \<Longrightarrow> P r u'"
+    and Qrel: "\<And>r u u'. Q r u \<Longrightarrow> same_valid (heap_typing u') (heap_typing u) \<Longrightarrow>
+      u'\<lparr>heap_w32 := heap_w32 u, heap_typing := heap_typing u\<rparr> = u \<Longrightarrow> Q r u'"
+  shows "heap_s32.assume_with_fresh_stack_ptr 1 (\<lambda>a. UNIV) body \<bullet> s \<lbrace>\<lambda>r t. P r t \<or> (Q r t \<and> ble t = ble s)\<rbrace>"
+  apply (rule sw32.runs_to_with_fresh_stack_ptr(1))
+  subgoal premises A for d1 ep vs1
+  proof -
+    have a1: "(ep, d1) \<in> stack_allocs 1 \<S> TYPE(32 signed word) (heap_typing s)"
+      using A by simp_all
+    have nbs: "typ_uinfo_t TYPE(32 signed word) \<noteq> typ_uinfo_t TYPE(stack_byte)"
+      using typ_ne_sb(2) by (simp add: typ_s32)
+    have sv: "same_valid d1 (heap_typing s)"
+      by (rule acqs32_sv[OF a1])
+    have v1: "ptr_valid d1 ep"
+      by (rule acq_valid_new[OF a1 nbs])
+    have v1m: "ptr_valid d1 (mptr ep)"
+      by (subst valid_mptr, rule v1)
+    define A1 where "A1 = heap_s32.stack_ptr_acquire 1 vs1 ep d1 s"
+    have hA: "heap_typing A1 = d1"
+      by (simp add: A1_def)
+    have eA: "A1\<lparr>heap_w32 := heap_w32 s, heap_typing := heap_typing s\<rparr> = s"
+      by (simp add: A1_def)
+    have svA: "same_valid (heap_typing A1) (heap_typing s)"
+      using sv hA by simp
+    note TA = stk_transport[OF svA eA]
+    have body: "body ep \<bullet> A1 \<lbrace>\<lambda>r u. P r u \<or> (Q r u \<and> ble u = ble A1)\<rbrace>"
+      by (rule B[OF svA eA]) (use v1m hA in simp)
+    show ?thesis
+      apply (rule runs_to_weaken[OF body[unfolded A1_def]])
+      subgoal premises P for r u
+      proof -
+        define F where "F = heap_s32.stack_ptr_release 1 ep u"
+        have eF: "F\<lparr>heap_w32 := heap_w32 u, heap_typing := heap_typing u\<rparr> = u"
+          by (simp add: F_def)
+        show ?thesis
+        proof (cases "P r u")
+          case True
+          then show ?thesis
+            using Prel[OF True eF] unfolding F_def by simp
+        next
+          case False
+          then have P': "Q r u" "ble u = ble A1"
+            using P by (simp_all add: A1_def)
+          have hu: "heap_typing u = d1"
+            using ble_sel(3)[OF P'(2)] hA by simp
+          have hF: "heap_typing F = heap_typing s"
+            using rel_typing[OF a1] hu by (simp add: F_def)
+          have svF: "same_valid (heap_typing F) (heap_typing u)"
+            using sv hF hu by (simp add: same_valid_sym)
+          note TF = stk_transport[OF svF eF]
+          have "ble F = ble s"
+            using TF(5) P'(2) TA(5) hF by (simp add: ble_def hbe_def doe_def dec_erase_def out_erase_def)
+          moreover have "Q r F"
+            by (rule Qrel[OF P'(1) svF eF])
+          ultimately show ?thesis
+            unfolding F_def by simp
+        qed
+      qed
+      done
+  qed
+  done
+
+definition gi_body :: "32 signed word ptr \<Rightarrow> (int, unit, lifted_globals) exn_monad" where
+  "gi_body ep = do {
      modify (huft_used_''_update (\<lambda>old. 0));
-     r \<leftarrow> liftE inflate_block';
+     r \<leftarrow> liftE (inflate_block' ep);
      unless (r = 0) (throw r)
    }"
 
-lemma gzip_inflate_split:
-  "gzip_inflate' = do {
+definition gi_main :: "32 signed word ptr \<Rightarrow> (int, lifted_globals) res_monad" where
+  "gi_main ep = do {
      modify (outcnt_''_update (\<lambda>old. 0));
      modify (bk_''_update (\<lambda>old. 0));
      modify (bb_''_update (\<lambda>old. 0));
      modify (fresh_''_update (\<lambda>old. 1));
      modify (huft_used_''_update (\<lambda>old. 0));
-     r \<leftarrow> inflate_block';
+     r \<leftarrow> inflate_block' ep;
      condition (\<lambda>s. r \<noteq> 0)
        (return r)
        (finally (do {
-          ret \<leftarrow> whileLoop (\<lambda>ret s. inflate_e_'' s = 0 \<and> src_eof_'' s = 0) (\<lambda>ret. gi_body) ();
+          ret \<leftarrow> whileLoop (\<lambda>ret s. heap_w32 s (mptr ep) = 0 \<and> src_eof_'' s = 0) (\<lambda>ret. gi_body ep) ();
           gi_tail
         }))
    }"
-  unfolding gzip_inflate'_def gi_body_def gi_tail_def bk_loop_def by (simp add: bind_assoc)
 
-theorem gzip_inflate'_correct:
+lemma gzip_inflate_split:
+  "gzip_inflate' = heap_s32.assume_with_fresh_stack_ptr 1 (\<lambda>a. UNIV) gi_main"
+  unfolding gzip_inflate'_def gi_main_def gi_body_def gi_tail_def bk_loop_def by (simp add: bind_assoc)
+
+lemma gi_main_correct:
   fixes s :: lifted_globals
   assumes init: "dec_state cs obs i0 [] (s\<lparr>outcnt_'' := 0, bk_'' := 0, bb_'' := 0, fresh_'' := 1, huft_used_'' := 0\<rparr>)"
     and pv: "pool_valid s" and ib: "inflate_blocks (bytes_bits cs) i0 = Some (ts, iE)"
     and lz: "lz_decode ts [] = Some out" and room: "length obs + length out \<le> out_lim"
-    and ct: "ctabs_ok s" and ql: "(iE + 7) div 8 + 3 \<le> length cs"
-  shows "gzip_inflate' \<bullet> s \<lbrace>\<lambda>r t. (r = Result 0 \<and> dst_hold (obs @ out) t \<and>
+    and ct: "ctabs_ok s" and ql: "(iE + 7) div 8 + 3 \<le> length cs" and ve: "IS_VALID(32 word) s (mptr ep)"
+  shows "gi_main ep \<bullet> s \<lbrace>\<lambda>r t. (r = Result 0 \<and> dst_hold (obs @ out) t \<and>
     rd_ok cs ((iE + 7) div 8) t \<and> sint (bytes_out_'' t) = int (length obs + length out) \<and> crc_of (crc_'' t) out \<and>
     mem_ok t \<and> dst_'' t = dst_'' s \<and> dst_cap_'' t = dst_cap_'' s \<and> gfr s t)\<rbrace>"
 proof -
   define BW where "BW = (\<lambda>t n. \<exists>i os ts. dec_state cs obs i os t \<and> inflate_blocks (bytes_bits cs) i = Some (ts, iE) \<and>
     lz_decode ts os = Some out \<and> n = iE - i)"
-  define \<mu> where "\<mu> = (\<lambda>t. if inflate_e_'' t = 0 then Suc (LEAST n. BW t n) else 0)"
+  define \<mu> where "\<mu> = (\<lambda>t. if heap_w32 t (mptr ep) = 0 then Suc (LEAST n. BW t n) else 0)"
   define LI where "LI = (\<lambda>(r :: (int option, unit) exception_or_result) (t :: lifted_globals).
     (\<forall>e. r \<noteq> Exn e) \<and>
     (\<forall>v. r = Result v \<longrightarrow> dst_cap_'' t = dst_cap_'' s \<and> dst_'' t = dst_'' s \<and> pool_valid t \<and> ctabs_ok t \<and>
-       gfr s t \<and> src_eof_'' t = 0 \<and> (inflate_e_'' t = 0 \<longrightarrow> (\<exists>n. BW t n)) \<and>
-       (inflate_e_'' t \<noteq> 0 \<longrightarrow> dec_state cs obs iE out t)))"
+       gfr s t \<and> src_eof_'' t = 0 \<and> (heap_w32 t (mptr ep) = 0 \<longrightarrow> (\<exists>n. BW t n)) \<and>
+       (heap_w32 t (mptr ep) \<noteq> 0 \<longrightarrow> dec_state cs obs iE out t)))"
   have ebE: "iE + 24 \<le> 8 * length cs"
   proof -
     have "iE \<le> 8 * ((iE + 7) div 8)"
@@ -561,14 +710,14 @@ proof -
   qed
   have post1: "LI (Result ()) t"
     if q: "dst_cap_'' t = dst_cap_'' s" "dst_'' t = dst_'' s" "pool_valid t" "ctabs_ok t"
-      "inflate_e_'' t = 0 \<longrightarrow> (\<exists>i' os' ts'. dec_state cs obs i' os' t \<and> inflate_blocks (bytes_bits cs) i' = Some (ts', iE) \<and>
+      "heap_w32 t (mptr ep) = 0 \<longrightarrow> (\<exists>i' os' ts'. dec_state cs obs i' os' t \<and> inflate_blocks (bytes_bits cs) i' = Some (ts', iE) \<and>
         lz_decode ts' os' = Some out \<and> i < i')"
-      "inflate_e_'' t \<noteq> 0 \<longrightarrow> dec_state cs obs iE out t" "gfr s t" for t i
+      "heap_w32 t (mptr ep) \<noteq> 0 \<longrightarrow> dec_state cs obs iE out t" "gfr s t" for t i
   proof -
-    have a: "inflate_e_'' t = 0 \<longrightarrow> (\<exists>n i os ts. dec_state cs obs i os t \<and>
+    have a: "heap_w32 t (mptr ep) = 0 \<longrightarrow> (\<exists>n i os ts. dec_state cs obs i os t \<and>
         inflate_blocks (bytes_bits cs) i = Some (ts, iE) \<and> lz_decode ts os = Some out \<and> n = iE - i)"
     proof
-      assume "inflate_e_'' t = 0"
+      assume "heap_w32 t (mptr ep) = 0"
       then obtain i' os' ts' where "dec_state cs obs i' os' t" "inflate_blocks (bytes_bits cs) i' = Some (ts', iE)"
         "lz_decode ts' os' = Some out"
         using q(5) by blast
@@ -577,7 +726,7 @@ proof -
         by blast
     qed
     have z: "src_eof_'' t = 0"
-    proof (cases "inflate_e_'' t = 0")
+    proof (cases "heap_w32 t (mptr ep) = 0")
       case True
       then obtain i' os' ts' where d: "dec_state cs obs i' os' t" "inflate_blocks (bytes_bits cs) i' = Some (ts', iE)"
         using q(5) by blast
@@ -596,7 +745,7 @@ proof -
       unfolding LI_def BW_def using q(1-4,6,7) a z by simp
   qed
   show ?thesis
-    unfolding gzip_inflate_split
+    unfolding gi_main_def
     apply runs_to_vcg
     apply (rule runs_to_weaken[OF block_step[where obs = obs, OF _ ib lz]])
     subgoal using init by simp
@@ -605,12 +754,13 @@ proof -
     subgoal using pv by (simp add: pool_valid_def)
     subgoal using ct by (simp add: ctabs_ok_def tab16_def)
     subgoal by (rule ebE)
+    subgoal using ve by simp
     subgoal premises p for r t1
     proof -
       have q1: "r = Result 0" "dst_cap_'' t1 = dst_cap_'' s" "dst_'' t1 = dst_'' s" "pool_valid t1" "ctabs_ok t1"
-        "inflate_e_'' t1 = 0 \<longrightarrow> (\<exists>i' os' ts'. dec_state cs obs i' os' t1 \<and> inflate_blocks (bytes_bits cs) i' = Some (ts', iE) \<and>
+        "heap_w32 t1 (mptr ep) = 0 \<longrightarrow> (\<exists>i' os' ts'. dec_state cs obs i' os' t1 \<and> inflate_blocks (bytes_bits cs) i' = Some (ts', iE) \<and>
           lz_decode ts' os' = Some out \<and> i0 < i')"
-        "inflate_e_'' t1 \<noteq> 0 \<longrightarrow> dec_state cs obs iE out t1" "gfr s t1"
+        "heap_w32 t1 (mptr ep) \<noteq> 0 \<longrightarrow> dec_state cs obs iE out t1" "gfr s t1"
         using p by simp_all
       have L1: "LI (Result ()) t1"
         by (rule post1[OF q1(2-8)])
@@ -634,9 +784,11 @@ proof -
           using x unfolding LI_def by simp
         subgoal premises x for v t
         proof -
-          have e0: "inflate_e_'' t = 0" and ex: "\<exists>n. BW t n" and ct: "dst_cap_'' t = dst_cap_'' s"
+          have e0: "heap_w32 t (mptr ep) = 0" and ex: "\<exists>n. BW t n" and ct: "dst_cap_'' t = dst_cap_'' s"
             and dt: "dst_'' t = dst_'' s" and pvt: "pool_valid t" and ctt: "ctabs_ok t" and gt: "gfr s t"
             using x unfolding LI_def by simp_all
+          have vt: "IS_VALID(32 word) t (mptr ep)"
+            using ve ble_sel(3)[OF gt[unfolded gfr_def]] by simp
           have wm: "BW t (LEAST n. BW t n)"
             using ex by (rule LeastI_ex)
           obtain i os ts' where w: "dec_state cs obs i os t" "inflate_blocks (bytes_bits cs) i = Some (ts', iE)"
@@ -653,7 +805,9 @@ proof -
             using pvt unfolding t0_def by (simp add: pool_valid_upd)
           have ct0: "ctabs_ok t0"
             using ctt unfolding t0_def by (simp add: ctabs_ok_def tab16_def)
-          note BS = block_step[OF st0 w(2,3) room0 us0 pv0 ct0 ebE]
+          have vt0: "IS_VALID(32 word) t0 (mptr ep)"
+            using vt unfolding t0_def by simp
+          note BS = block_step[OF st0 w(2,3) room0 us0 pv0 ct0 ebE vt0]
           show ?thesis
             unfolding gi_body_def
             apply runs_to_vcg
@@ -662,9 +816,9 @@ proof -
             subgoal premises y for r2 t2
             proof -
               have q2: "r2 = Result 0" "dst_cap_'' t2 = dst_cap_'' s" "dst_'' t2 = dst_'' s" "pool_valid t2" "ctabs_ok t2"
-                "inflate_e_'' t2 = 0 \<longrightarrow> (\<exists>i' os' ts'. dec_state cs obs i' os' t2 \<and>
+                "heap_w32 t2 (mptr ep) = 0 \<longrightarrow> (\<exists>i' os' ts'. dec_state cs obs i' os' t2 \<and>
                    inflate_blocks (bytes_bits cs) i' = Some (ts', iE) \<and> lz_decode ts' os' = Some out \<and> i < i')"
-                "inflate_e_'' t2 \<noteq> 0 \<longrightarrow> dec_state cs obs iE out t2"
+                "heap_w32 t2 (mptr ep) \<noteq> 0 \<longrightarrow> dec_state cs obs iE out t2"
                 using y ct dt unfolding t0_def by simp_all
               have g2: "gfr s t2"
               proof -
@@ -678,7 +832,7 @@ proof -
               have L2: "LI (Result ()) t2"
                 by (rule post1[OF q2(2-7) g2])
               have M: "\<mu> t2 < \<mu> t"
-              proof (cases "inflate_e_'' t2 = 0")
+              proof (cases "heap_w32 t2 (mptr ep) = 0")
                 case True
                 then obtain i' os' ts'' where w2: "dec_state cs obs i' os' t2"
                   "inflate_blocks (bytes_bits cs) i' = Some (ts'', iE)" "lz_decode ts'' os' = Some out" "i < i'"
@@ -707,6 +861,53 @@ proof -
         done
     qed
     done
+qed
+
+theorem gzip_inflate'_correct:
+  fixes s :: lifted_globals
+  assumes init: "dec_state cs obs i0 [] (s\<lparr>outcnt_'' := 0, bk_'' := 0, bb_'' := 0, fresh_'' := 1, huft_used_'' := 0\<rparr>)"
+    and pv: "pool_valid s" and ib: "inflate_blocks (bytes_bits cs) i0 = Some (ts, iE)"
+    and lz: "lz_decode ts [] = Some out" and room: "length obs + length out \<le> out_lim"
+    and ct: "ctabs_ok s" and ql: "(iE + 7) div 8 + 3 \<le> length cs"
+  shows "gzip_inflate' \<bullet> s \<lbrace>\<lambda>r t. (r = Result 0 \<and> dst_hold (obs @ out) t \<and>
+    rd_ok cs ((iE + 7) div 8) t \<and> sint (bytes_out_'' t) = int (length obs + length out) \<and> crc_of (crc_'' t) out \<and>
+    mem_ok t \<and> dst_'' t = dst_'' s \<and> dst_cap_'' t = dst_cap_'' s \<and> gfr s t)\<rbrace>"
+proof -
+  have "gzip_inflate' \<bullet> s \<lbrace>\<lambda>r t. (r = Result 0 \<and> dst_hold (obs @ out) t \<and>
+    rd_ok cs ((iE + 7) div 8) t \<and> sint (bytes_out_'' t) = int (length obs + length out) \<and> crc_of (crc_'' t) out \<and>
+    mem_ok t \<and> dst_'' t = dst_'' s \<and> dst_cap_'' t = dst_cap_'' s) \<and> ble t = ble s\<rbrace>"
+    unfolding gzip_inflate_split
+    apply (rule stack1_wrap)
+    subgoal premises Y for y ep
+    proof -
+      define upd where "upd = (\<lambda>z :: lifted_globals. z\<lparr>outcnt_'' := 0, bk_'' := 0, bb_'' := 0, fresh_'' := 1, huft_used_'' := 0\<rparr>)"
+      have e': "(upd y)\<lparr>heap_w32 := heap_w32 (upd s), heap_typing := heap_typing (upd s)\<rparr> = upd s"
+        using Y(2) by (cases y, cases s) (simp add: upd_def)
+      have sv': "same_valid (heap_typing (upd y)) (heap_typing (upd s))"
+        using Y(1) by (simp add: upd_def)
+      note T' = stk_transport[OF sv' e']
+      note TY = stk_transport[OF Y(1) Y(2)]
+      have init': "dec_state cs obs i0 [] (y\<lparr>outcnt_'' := 0, bk_'' := 0, bb_'' := 0, fresh_'' := 1, huft_used_'' := 0\<rparr>)"
+        using init T'(1) by (simp add: upd_def)
+      have sy: "pool_valid y" "ctabs_ok y" "dst_cap_'' y = dst_cap_'' s"
+        using TY pv ct by simp_all
+      have dy: "dst_'' y = dst_'' s"
+        using arg_cong[OF Y(2), of dst_''] by simp
+      show ?thesis
+        by (rule runs_to_weaken[OF gi_main_correct[OF init' sy(1) ib lz room sy(2) ql Y(3)]])
+          (use sy(3) dy in \<open>simp add: gfr_def\<close>)
+    qed
+    subgoal premises Q for r u u'
+    proof -
+      note TQ = stk_transport[OF Q(2) Q(3)] top_transport[OF Q(2) Q(3)]
+      have "dst_'' u' = dst_'' u" "bytes_out_'' u' = bytes_out_'' u" "crc_'' u' = crc_'' u"
+        using arg_cong[OF Q(3), of dst_''] arg_cong[OF Q(3), of bytes_out_''] arg_cong[OF Q(3), of crc_''] by simp_all
+      then show ?thesis
+        using Q(1) TQ by simp
+    qed
+    done
+  then show ?thesis
+    by (simp add: gfr_def)
 qed
 
 subsection \<open>The trailer\<close>

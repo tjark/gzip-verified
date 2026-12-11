@@ -66,7 +66,7 @@ begin
 subsection \<open>Frames\<close>
 
 definition lerase :: "lifted_globals \<Rightarrow> lifted_globals" where
-  "lerase y = (dec_erase y)\<lparr>ll_'' := ARRAY _. 0\<rparr>"
+  "lerase y = (dec_erase y)\<lparr>ll_'' := ARRAY _. 0, heap_w32 := undefined\<rparr>"
 
 lemma lerase_ll [simp]: "lerase (ll_''_update f y) = lerase y"
   by (simp add: lerase_def dec_erase_def)
@@ -77,20 +77,19 @@ lemma lerase_dec: "dec_erase t = dec_erase s \<Longrightarrow> lerase t = lerase
 lemma lerase_sel:
   assumes "lerase t = lerase s"
   shows "pool_of t = pool_of s" "dst_cap_'' t = dst_cap_'' s" "huft_used_'' t = huft_used_'' s"
-    "pool_valid t = pool_valid s" "huft_m_'' t = huft_m_'' s"
+    "pool_valid t = pool_valid s"
 proof -
   have "heap_huft_C (lerase t) = heap_huft_C (lerase s)" "huft_pool_'' (lerase t) = huft_pool_'' (lerase s)"
     "\<And>p. IS_VALID(huft_C) (lerase t) p = IS_VALID(huft_C) (lerase s) p"
     "dst_cap_'' (lerase t) = dst_cap_'' (lerase s)" "huft_used_'' (lerase t) = huft_used_'' (lerase s)"
-    "huft_m_'' (lerase t) = huft_m_'' (lerase s)"
     using assms by simp_all
   then have h: "heap_huft_C t = heap_huft_C s" "huft_pool_'' t = huft_pool_'' s"
     "\<And>p. IS_VALID(huft_C) t p = IS_VALID(huft_C) s p"
-    "dst_cap_'' t = dst_cap_'' s" "huft_used_'' t = huft_used_'' s" "huft_m_'' t = huft_m_'' s"
+    "dst_cap_'' t = dst_cap_'' s" "huft_used_'' t = huft_used_'' s"
     by (simp_all add: lerase_def dec_erase_def)
   then show "pool_of t = pool_of s"
     by (simp add: pool_of_def fun_eq_iff)
-  show "dst_cap_'' t = dst_cap_'' s" "huft_used_'' t = huft_used_'' s" "huft_m_'' t = huft_m_'' s"
+  show "dst_cap_'' t = dst_cap_'' s" "huft_used_'' t = huft_used_'' s"
     using h by simp_all
   show "pool_valid t = pool_valid s"
     using h by (simp add: pool_valid_def)
@@ -99,7 +98,7 @@ qed
 text \<open>\<open>lerase\<close> modulo the output fields, which reading past the end of the input changes (T6).\<close>
 
 definition loerase :: "lifted_globals \<Rightarrow> lifted_globals" where
-  "loerase y = (dec_erase (oerase y))\<lparr>ll_'' := ARRAY _. 0\<rparr>"
+  "loerase y = (dec_erase (oerase y))\<lparr>ll_'' := ARRAY _. 0, heap_w32 := undefined\<rparr>"
 
 lemma loerase_ll [simp]: "loerase (ll_''_update f y) = loerase y"
   by (simp add: loerase_def dec_erase_def oerase_def)
@@ -110,20 +109,19 @@ lemma loerase_dec: "dec_erase (oerase t) = dec_erase (oerase s) \<Longrightarrow
 lemma loerase_sel:
   assumes "loerase t = loerase s"
   shows "pool_of t = pool_of s" "dst_cap_'' t = dst_cap_'' s" "huft_used_'' t = huft_used_'' s"
-    "pool_valid t = pool_valid s" "huft_m_'' t = huft_m_'' s"
+    "pool_valid t = pool_valid s"
 proof -
   have "heap_huft_C (loerase t) = heap_huft_C (loerase s)" "huft_pool_'' (loerase t) = huft_pool_'' (loerase s)"
     "\<And>p. IS_VALID(huft_C) (loerase t) p = IS_VALID(huft_C) (loerase s) p"
     "dst_cap_'' (loerase t) = dst_cap_'' (loerase s)" "huft_used_'' (loerase t) = huft_used_'' (loerase s)"
-    "huft_m_'' (loerase t) = huft_m_'' (loerase s)"
     using assms by simp_all
   then have h: "heap_huft_C t = heap_huft_C s" "huft_pool_'' t = huft_pool_'' s"
     "\<And>p. IS_VALID(huft_C) t p = IS_VALID(huft_C) s p"
-    "dst_cap_'' t = dst_cap_'' s" "huft_used_'' t = huft_used_'' s" "huft_m_'' t = huft_m_'' s"
+    "dst_cap_'' t = dst_cap_'' s" "huft_used_'' t = huft_used_'' s"
     by (simp_all add: loerase_def dec_erase_def oerase_def)
   then show "pool_of t = pool_of s"
     by (simp add: pool_of_def fun_eq_iff)
-  show "dst_cap_'' t = dst_cap_'' s" "huft_used_'' t = huft_used_'' s" "huft_m_'' t = huft_m_'' s"
+  show "dst_cap_'' t = dst_cap_'' s" "huft_used_'' t = huft_used_'' s"
     using h by simp_all
   show "pool_valid t = pool_valid s"
     using h by (simp add: pool_valid_def)
@@ -131,6 +129,172 @@ qed
 
 lemma loerase_trans: "loerase t = loerase u \<Longrightarrow> loerase u = loerase s \<Longrightarrow> loerase t = loerase s"
   by simp
+
+lemma loerase_w32: "dec_erase (oerase (t\<lparr>heap_w32 := h\<rparr>)) = dec_erase (oerase s) \<Longrightarrow> loerase t = loerase s"
+proof -
+  assume "dec_erase (oerase (t\<lparr>heap_w32 := h\<rparr>)) = dec_erase (oerase s)"
+  then have "loerase (t\<lparr>heap_w32 := h\<rparr>) = loerase s"
+    by (rule loerase_dec)
+  then show ?thesis
+    by (simp add: loerase_def dec_erase_def oerase_def)
+qed
+
+subsection \<open>Locals on the stack in the code length loop\<close>
+
+text \<open>Partial correctness: \<open>f\<close> does not change the stack slot \<open>q\<close>.\<close>
+
+definition wst :: "32 word ptr \<Rightarrow> ('e::default, 'a, lifted_globals) spec_monad \<Rightarrow> bool" where
+  "wst q f \<longleftrightarrow> (\<forall>s. f \<bullet> s ?\<lbrace>\<lambda>r t. heap_w32 t q = heap_w32 s q\<rbrace>)"
+
+lemma wstI: "(\<And>s. f \<bullet> s ?\<lbrace>\<lambda>r t. heap_w32 t q = heap_w32 s q\<rbrace>) \<Longrightarrow> wst q f"
+  by (simp add: wst_def)
+
+lemma wstD: "wst q f \<Longrightarrow> heap_w32 s q = v \<Longrightarrow> f \<bullet> s ?\<lbrace>\<lambda>r t. heap_w32 t q = v\<rbrace>"
+  unfolding wst_def by (erule allE[of _ s]) simp
+
+lemma wst_of_total: "(\<And>s. f \<bullet> s \<lbrace>\<lambda>r t. heap_w32 t q = heap_w32 s q\<rbrace>) \<Longrightarrow> wst q f"
+  by (rule wstI, rule runs_to_partial_of_runs_to)
+
+lemma wst_return: "wst q (return x)"
+  by (rule wst_of_total) runs_to_vcg
+
+lemma wst_gets: "wst q (gets g)"
+  by (rule wst_of_total) runs_to_vcg
+
+lemma wst_throw: "wst q (throw e)"
+  by (rule wst_of_total) runs_to_vcg
+
+lemma wst_modify: "(\<And>s. heap_w32 (h s) q = heap_w32 s q) \<Longrightarrow> wst q (modify h)"
+  by (rule wst_of_total) runs_to_vcg
+
+lemma wst_unknown: "wst q unknown"
+  by (rule wst_of_total) runs_to_vcg
+
+lemma wst_gets_the: "wst q (gets_the g)"
+  by (rule wstI, rule runs_to_partial_gets_the) simp
+
+lemma wst_guard: "wst q (guard g)"
+  by (rule wstI, rule runs_to_partial_weaken[OF runs_to_partial_guard]) simp
+
+lemma wst_bind:
+  assumes "wst q f" "\<And>x. wst q (g x)"
+  shows "wst q (f >>= g)"
+proof (rule wstI)
+  fix s :: lifted_globals
+  show "(f >>= g) \<bullet> s ?\<lbrace>\<lambda>r t. heap_w32 t q = heap_w32 s q\<rbrace>"
+    apply (rule runs_to_partial_bind)
+    apply (rule runs_to_partial_weaken[OF wstD[OF assms(1) refl]])
+    using wstD[OF assms(2)] by auto
+qed
+
+lemma wst_condition: "wst q f \<Longrightarrow> wst q g \<Longrightarrow> wst q (condition c f g)"
+  by (rule wstI, rule runs_to_partial_condition) (simp_all add: wstD)
+
+lemma wst_if: "wst q f \<Longrightarrow> wst q g \<Longrightarrow> wst q (if P then f else g)"
+  by simp
+
+lemma wst_case_prod: "(\<And>x y. wst q (f x y)) \<Longrightarrow> wst q (case p of (x, y) \<Rightarrow> f x y)"
+  by (cases p) simp
+
+lemma wst_whileLoop:
+  assumes "\<And>a. wst q (B a)"
+  shows "wst q (whileLoop C B a)"
+proof (rule wstI)
+  fix s :: lifted_globals
+  show "whileLoop C B a \<bullet> s ?\<lbrace>\<lambda>r t. heap_w32 t q = heap_w32 s q\<rbrace>"
+    by (rule runs_to_partial_whileLoop[where I = "\<lambda>r t. heap_w32 t q = heap_w32 s q"])
+      (simp_all add: wstD[OF assms])
+qed
+
+lemma wst_liftE: "wst q f \<Longrightarrow> wst q (liftE f)"
+  by (rule wstI, rule runs_to_partial_liftE', rule runs_to_partial_weaken[OF wstD]) simp_all
+
+lemma wst_try: "wst q f \<Longrightarrow> wst q (try f)"
+  by (rule wstI, rule runs_to_partial_try, rule runs_to_partial_weaken[OF wstD]) simp_all
+
+lemma wst_finally: "wst q f \<Longrightarrow> wst q (finally f)"
+  by (rule wstI, rule runs_to_partial_finally', rule runs_to_partial_weaken[OF wstD]) simp_all
+
+lemma wst_when: "wst q f \<Longrightarrow> wst q (when P f)"
+  by (cases P) (simp_all add: wst_return)
+
+lemma wst_unless: "wst q f \<Longrightarrow> wst q (unless P f)"
+  by (cases P) (simp_all add: wst_return)
+
+lemmas wst_intros = wst_bind wst_return wst_gets wst_gets_the wst_unknown wst_throw wst_modify wst_guard wst_condition wst_if
+  wst_case_prod wst_whileLoop wst_liftE wst_try wst_finally wst_when wst_unless
+
+lemma wst_updcrc: "wst q (updcrc' p n)"
+  unfolding updcrc'_def by (intro wst_intros) simp_all
+
+lemma wst_write_dst: "wst q (write_dst' c)"
+  unfolding write_dst'_def by (intro wst_intros) simp_all
+
+lemma wst_flush_window: "wst q flush_window'"
+  unfolding flush_window'_def by (intro wst_intros wst_updcrc wst_write_dst) simp_all
+
+lemma wst_fill_inbuf: "wst q (fill_inbuf' e)"
+  unfolding fill_inbuf'_def by (intro wst_intros wst_flush_window) simp_all
+
+text \<open>\<open>NEEDBITS(bl)\<close> with \<open>bl\<close> on the stack: the bound is read in each iteration.\<close>
+
+definition NBs :: "32 word ptr \<Rightarrow> 32 word \<Rightarrow> ulg \<times> 32 word \<Rightarrow> (ulg \<times> 32 word, lifted_globals) res_monad" where
+  "NBs q w bk = whileLoop (\<lambda>(b, k) s. k < heap_w32 s q)
+      (\<lambda>(b, k).
+          do {
+            b \<leftarrow>
+              condition (\<lambda>s. inptr_'' s < insize_'' s)
+                (do {
+                   guard (\<lambda>s. k < ulg_width);
+                   guard (\<lambda>s. IS_VALID(8 word) s (inbuf_'' s +\<^sub>p uint (inptr_'' s)));
+                   b \<leftarrow> gets (\<lambda>s. b || (UCAST(8 \<rightarrow> addr_bitsize) (heap_w8 s (inbuf_'' s +\<^sub>p uint (inptr_'' s))) << unat k));
+                   modify (inptr_''_update (\<lambda>a. a + 1));
+                   return b
+                 })
+                (do {
+                   modify (outcnt_''_update (\<lambda>old. w));
+                   r \<leftarrow> fill_inbuf' 0;
+                   guard (\<lambda>_. k < ulg_width);
+                   return (b || (UCAST(8 \<rightarrow> addr_bitsize) (SCAST(32 signed \<rightarrow> 8) (word_of_int r)) << unat k))
+                 });
+            return (b, k + 8)
+          })
+      bk"
+
+lemma NBs_NB:
+  assumes v: "heap_w32 s q = n"
+  shows "NBs q w bk \<bullet> s \<lbrace>Q\<rbrace> \<longleftrightarrow> NB n w bk \<bullet> s \<lbrace>Q\<rbrace>"
+proof -
+  have wb: "wst q (case x of (b, k) \<Rightarrow> do {
+            b \<leftarrow>
+              condition (\<lambda>s. inptr_'' s < insize_'' s)
+                (do {
+                   guard (\<lambda>s. k < ulg_width);
+                   guard (\<lambda>s. IS_VALID(8 word) s (inbuf_'' s +\<^sub>p uint (inptr_'' s)));
+                   b \<leftarrow> gets (\<lambda>s. b || (UCAST(8 \<rightarrow> addr_bitsize) (heap_w8 s (inbuf_'' s +\<^sub>p uint (inptr_'' s))) << unat k));
+                   modify (inptr_''_update (\<lambda>a. a + 1));
+                   return b
+                 })
+                (do {
+                   modify (outcnt_''_update (\<lambda>old. w));
+                   r \<leftarrow> fill_inbuf' 0;
+                   guard (\<lambda>_. k < ulg_width);
+                   return (b || (UCAST(8 \<rightarrow> addr_bitsize) (SCAST(32 signed \<rightarrow> 8) (word_of_int r)) << unat k))
+                 });
+            return (b, k + 8)
+          })" for x :: "ulg \<times> 32 word"
+    by (intro wst_intros wst_fill_inbuf) simp_all
+  have "run (NBs q w bk) s = run (NB n w bk) s"
+    unfolding NBs_def NB_def
+    apply (rule run_whileLoop_invariant_cong[where I = "\<lambda>r t. heap_w32 t q = n"])
+    subgoal using v by simp
+    subgoal for r t using wstD[OF wb] by simp
+    subgoal by (simp add: case_prod_unfold)
+    subgoal by simp
+    done
+  then show ?thesis
+    by (simp add: runs_to.rep_eq)
+qed
 
 subsection \<open>\<open>NEEDBITS\<close> with the window position kept in \<open>outcnt\<close>\<close>
 
@@ -392,44 +556,63 @@ qed
 
 subsection \<open>Decoding one code length code\<close>
 
-definition RLD :: "32 word \<Rightarrow> int \<Rightarrow> 32 word \<Rightarrow> ulg \<Rightarrow> 32 word \<Rightarrow>
+definition RLD :: "32 word ptr \<Rightarrow> 32 signed word ptr \<Rightarrow> 32 word ptr \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> ulg \<Rightarrow> 32 word \<Rightarrow>
     (int, ulg \<times> 32 word \<times> 32 word, lifted_globals) exn_monad" where
-  "RLD tlb bl w b k = do {
-     (b, k) \<leftarrow> liftE (NB (word_of_int bl) w (b, k));
-     td \<leftarrow> return (tlb + (u32_of_ulg b && UCAST(16 \<rightarrow> 32) (mask_bits.[nat bl])));
-     guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint td));
-     j \<leftarrow> gets (\<lambda>s. UCAST(8 \<rightarrow> 32) (b_C (hp s td)));
-     guard (\<lambda>s. j < ulg_width);
+  "RLD tlp blp tdp m w b k = do {
+     (b, k) \<leftarrow> liftE (NBs (mptr blp) w (b, k));
+     modify (heap_w32_update (\<lambda>a. a(tdp := a tlp + (u32_of_ulg b && m))));
+     guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint (heap_w32 s tdp)));
+     j \<leftarrow> gets (\<lambda>s. UCAST(8 \<rightarrow> 32) (b_C (hp s (heap_w32 s tdp))));
+     liftE (do {
+       guard (\<lambda>s. j < ulg_width);
+       guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint (heap_w32 s tdp)))
+     });
      b \<leftarrow> return (shiftr b (unat j));
      k \<leftarrow> return (k - j);
-     condition (\<lambda>s. uint (e_C (hp s td)) = 99) (throw 2) skip;
-     guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint td));
-     j \<leftarrow> gets (\<lambda>s. UCAST(16 \<rightarrow> 32) (n_C (hp s td)));
+     condition (\<lambda>s. UCAST(8 \<rightarrow> 32 signed) (e_C (hp s (heap_w32 s tdp))) = 0x63) (throw 2) skip;
+     guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint (heap_w32 s tdp)));
+     j \<leftarrow> gets (\<lambda>s. UCAST(16 \<rightarrow> 32) (n_C (hp s (heap_w32 s tdp))));
      return (b, j, k)
    }"
 
 lemma RLD_bind:
   "do {
-     (b, k) \<leftarrow> liftE (NB (word_of_int bl) w (b, k));
-     td \<leftarrow> return (tlb + (u32_of_ulg b && UCAST(16 \<rightarrow> 32) (mask_bits.[nat bl])));
-     guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint td));
-     j \<leftarrow> gets (\<lambda>s. UCAST(8 \<rightarrow> 32) (b_C (hp s td)));
-     guard (\<lambda>s. j < ulg_width);
+     (b, k) \<leftarrow> liftE (NBs (mptr blp) w (b, k));
+     modify (heap_w32_update (\<lambda>a. a(tdp := a tlp + (u32_of_ulg b && m))));
+     guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint (heap_w32 s tdp)));
+     j \<leftarrow> gets (\<lambda>s. UCAST(8 \<rightarrow> 32) (b_C (hp s (heap_w32 s tdp))));
+     liftE (do {
+       guard (\<lambda>s. j < ulg_width);
+       guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint (heap_w32 s tdp)))
+     });
      b \<leftarrow> return (shiftr b (unat j));
      k \<leftarrow> return (k - j);
-     condition (\<lambda>s. uint (e_C (hp s td)) = 99) (throw 2) skip;
-     guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint td));
-     j \<leftarrow> gets (\<lambda>s. UCAST(16 \<rightarrow> 32) (n_C (hp s td)));
+     condition (\<lambda>s. UCAST(8 \<rightarrow> 32 signed) (e_C (hp s (heap_w32 s tdp))) = 0x63) (throw 2) skip;
+     guard (\<lambda>s. IS_VALID(huft_C) s (huft_pool_'' s +\<^sub>p uint (heap_w32 s tdp)));
+     j \<leftarrow> gets (\<lambda>s. UCAST(16 \<rightarrow> 32) (n_C (hp s (heap_w32 s tdp))));
      f b j k
-   } = do { (b, j, k) \<leftarrow> RLD tlb bl w b k; f b j k }"
+   } = do { (b, j, k) \<leftarrow> RLD tlp blp tdp m w b k; f b j k }"
   by (simp add: RLD_def bind_assoc case_prod_unfold)
+
+lemma dec_statel_w32 [simp]: "dec_statel cs obs i os b k w (heap_w32_update f y) = dec_statel cs obs i os b k w y"
+  by (simp add: dec_statel_def dec_okl_def dec_oklr_def la_def out_ok_def out_raw_def out_hist_def mem_ok_def valid_buf_def
+      src_ok_def bytes_at_def inb_ok_def inb_hist_def eof_ok_def dst_hold_def)
+
+text \<open>The stack slots of the code length loop: the table \<open>tl\<close>, its lookup bits \<open>bl\<close>, and the
+  temporary \<open>td\<close>, which the loop overwrites.\<close>
+
+definition rl_slots :: "32 word ptr \<Rightarrow> 32 signed word ptr \<Rightarrow> 32 word ptr \<Rightarrow> 32 word \<Rightarrow> int \<Rightarrow> lifted_globals \<Rightarrow> bool" where
+  "rl_slots tlp blp tdp tlb bl s \<longleftrightarrow> heap_w32 s tlp = tlb \<and> heap_w32 s (mptr blp) = word_of_int bl \<and>
+     tdp \<noteq> tlp \<and> tdp \<noteq> mptr blp"
 
 lemma RLD_correct:
   assumes tabs: "bl_tab bt (nat bl) tlb (pool_of s)" "length bt = 19" and b: "0 \<le> bl" "bl \<le> 16"
     and st: "dec_statel cs obs j os b k w s" and oc: "outcnt_'' s = w \<or> src_eof_'' s \<noteq> 0 \<and> outcnt_'' s = 0"
     and dec: "decode_sym bt (bytes_bits cs) j = Some (sy, j1)"
-  shows "RLD tlb bl w b k \<bullet> s \<lbrace>\<lambda>r t. \<exists>b' k'. r = Result (b', of_nat sy, k') \<and> dec_statel cs obs j1 os b' k' w t \<and>
-    (outcnt_'' t = w \<or> src_eof_'' t \<noteq> 0 \<and> outcnt_'' t = 0) \<and> dec_erase (oerase t) = dec_erase (oerase s)\<rbrace>"
+    and sl: "rl_slots tlp blp tdp tlb bl s" and m: "m = UCAST(16 \<rightarrow> 32) (mask_bits.[nat bl])"
+  shows "RLD tlp blp tdp m w b k \<bullet> s \<lbrace>\<lambda>r t. \<exists>b' k'. r = Result (b', of_nat sy, k') \<and> dec_statel cs obs j1 os b' k' w t \<and>
+    (outcnt_'' t = w \<or> src_eof_'' t \<noteq> 0 \<and> outcnt_'' t = 0) \<and> dec_erase (oerase (t\<lparr>heap_w32 := heap_w32 s\<rparr>)) = dec_erase (oerase s) \<and>
+    (\<forall>p. p \<noteq> tdp \<longrightarrow> heap_w32 t p = heap_w32 s p)\<rbrace>"
 proof -
   obtain tt where pe: "pool_of s (unat tlb + sbits (pbit cs) j (nat bl)) = Some (16, bt ! sy, sy, tt)"
     and j1: "j1 = j + bt ! sy" and sy: "sy < 19" and t2: "2 \<le> unat tlb" and bL: "bt ! sy \<le> nat bl"
@@ -441,9 +624,12 @@ proof -
     using lw b by (simp add: word_le_nat_alt)
   have l16: "nat bl \<le> 16"
     using b by simp
+  have hb: "heap_w32 s (mptr blp) = word_of_int bl" and htl: "heap_w32 s tlp = tlb" and ne: "tdp \<noteq> tlp" "tdp \<noteq> mptr blp"
+    using sl by (simp_all add: rl_slots_def)
   show ?thesis
     unfolding RLD_def
     apply runs_to_vcg
+    apply (subst NBs_NB[OF hb])
     apply (rule runs_to_weaken[OF NB_dyn[OF st[unfolded dec_statel_r, THEN conjunct1]
           st[unfolded dec_statel_r, THEN conjunct2] oc wl]])
     apply (elim exE conjE)
@@ -456,6 +642,8 @@ proof -
         using p lw by (simp_all add: word_le_nat_alt)
       have pu: "pool_of u = pool_of s"
         by (rule pool_of_oerase[OF e1])
+      have hu: "heap_w32 u = heap_w32 s"
+        using arg_cong[OF e1, of heap_w32] by (simp add: dec_erase_def oerase_def)
       have ok1: "dec_oklr cs j b1 k1 u"
         using st1 by (simp add: dec_statelr_def)
       define I0 where "I0 = unat tlb + sbits (pbit cs) j (nat bl)"
@@ -497,16 +685,21 @@ proof -
         then show ?thesis
           using DUMPBITS_statelr[OF st1 bk1'] ub j1 by (simp add: dec_statel_r)
       qed
+      have tdv: "heap_w32 u tlp + (u32_of_ulg b1 AND m) = of_nat I0"
+        using T0 hu htl m by simp
+      have he'': "UCAST(8 \<rightarrow> 32 signed) (e_C ?h) \<noteq> 0x63"
+      proof -
+        have "unat (UCAST(8 \<rightarrow> 32 signed) (e_C ?h)) = 16"
+          using he by (simp add: unat_ucast_up_simp)
+        then show ?thesis
+          by auto
+      qed
+      have fr: "dec_erase (oerase (u\<lparr>heap_w32 := heap_w32 s\<rparr>)) = dec_erase (oerase s)"
+        using e1 by (simp add: hu[symmetric])
       show ?thesis
-        apply (simp only: T0 ui)
         apply runs_to_vcg
-        subgoal using pv ui by simp
-        subgoal using hb' hb32 ui by simp
-        subgoal using he' ui by simp
-        subgoal using pv ui by simp
-        apply (insert hb' hn' ub st2 o1 e1 ui)
-        apply simp_all
-        done
+        apply (simp_all add: tdv ui)
+        using pv hb' hb32 he'' hn' ub st2 o1 fr hu ne by auto
     qed
     done
 qed
@@ -660,10 +853,10 @@ qed
 
 subsection \<open>One step\<close>
 
-definition rl_body :: "32 word \<Rightarrow> int \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> ulg \<times> int \<times> 32 word \<times> 32 word \<Rightarrow>
-    (int, ulg \<times> int \<times> 32 word \<times> 32 word, lifted_globals) exn_monad" where
-  "rl_body tlb bl n w = (\<lambda>(b, i, k, l). do {
-     (b, j, k) \<leftarrow> RLD tlb bl w b k;
+definition rl_body :: "32 word ptr \<Rightarrow> 32 signed word ptr \<Rightarrow> 32 word ptr \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow>
+    ulg \<times> int \<times> 32 word \<times> 32 word \<Rightarrow> (int, ulg \<times> int \<times> 32 word \<times> 32 word, lifted_globals) exn_monad" where
+  "rl_body tlp blp tdp m n w = (\<lambda>(b, i, k, l). do {
+     (b, j, k) \<leftarrow> RLD tlp blp tdp m w b k;
      condition (\<lambda>s. j < 0x10)
        (liftE (do {
           guard (\<lambda>s. i < 316);
@@ -719,6 +912,15 @@ definition rl_body :: "32 word \<Rightarrow> int \<Rightarrow> 32 word \<Rightar
                 })
               })))
    })"
+
+lemma wst_rl_body: "q \<noteq> tdp \<Longrightarrow> wst q (rl_body tlp blp tdp m n w x)"
+  unfolding rl_body_def RLD_def NBs_def NBU_def
+  by (intro wst_intros wst_fill_inbuf) simp_all
+
+lemma wst_frame:
+  assumes "\<And>q. P q \<Longrightarrow> wst q f"
+  shows "f \<bullet> s ?\<lbrace>\<lambda>r t. \<forall>q. P q \<longrightarrow> heap_w32 t q = heap_w32 s q\<rbrace>"
+  by (rule runs_to_partial_all) (rule wstD[OF assms refl])
 
 definition rlq :: "byte list \<Rightarrow> nat list \<Rightarrow> nat \<Rightarrow> byte list \<Rightarrow> byte list \<Rightarrow> nat list \<Rightarrow> nat \<Rightarrow> nat list \<Rightarrow> 32 word \<Rightarrow>
     lifted_globals \<Rightarrow> (int option, ulg \<times> int \<times> 32 word \<times> 32 word) exception_or_result \<Rightarrow> lifted_globals \<Rightarrow> bool" where
@@ -803,7 +1005,8 @@ lemma rl_step:
     and sp: "read_lens bt (unat n) (bytes_bits cs) j (unat l) acc = Some (lens, i')"
     and i0: "0 \<le> i" and ia: "nat i = length acc" and lt: "length acc < unat n" and n316: "unat n \<le> 316"
     and la: "\<forall>k < length acc. aview (ll_'' s) k = acc ! k" and l16: "unat l < 16"
-  shows "rl_body tlb bl n w (b, i, k, l) \<bullet> s \<lbrace>rlq obs bt (unat n) cs os lens i' acc w s\<rbrace>"
+    and sl: "rl_slots tlp blp tdp tlb bl s" and mm: "m = UCAST(16 \<rightarrow> 32) (mask_bits.[nat bl])"
+  shows "rl_body tlp blp tdp m n w (b, i, k, l) \<bullet> s \<lbrace>rlq obs bt (unat n) cs os lens i' acc w s\<rbrace>"
   using sp lt
 proof (cases rule: read_lens_SomeE)
   case (lit sy j1)
@@ -816,11 +1019,11 @@ proof (cases rule: read_lens_SomeE)
   show ?thesis
     unfolding rl_body_def prod.case
     apply (rule runs_to_bind)
-    apply (rule runs_to_weaken[OF RLD_correct[OF tabs b st oc lit(1)]])
+    apply (rule runs_to_weaken[OF RLD_correct[OF tabs b st oc lit(1) sl mm]])
     subgoal premises p for r t
     proof -
       obtain b1 k1 where r: "r = Result (b1, of_nat sy, k1)" and st1: "dec_statel cs obs j1 os b1 k1 w t"
-        and o1: "outcnt_'' t = w \<or> src_eof_'' t \<noteq> 0 \<and> outcnt_'' t = 0" and e1: "dec_erase (oerase t) = dec_erase (oerase s)"
+        and o1: "outcnt_'' t = w \<or> src_eof_'' t \<noteq> 0 \<and> outcnt_'' t = 0" and e1: "dec_erase (oerase (t\<lparr>heap_w32 := heap_w32 s\<rparr>)) = dec_erase (oerase s)"
         using p by blast
       have llt: "ll_'' t = ll_'' s"
         using arg_cong[OF e1, of ll_''] by (simp add: dec_erase_def oerase_def)
@@ -845,7 +1048,7 @@ proof (cases rule: read_lens_SomeE)
         subgoal
           unfolding rlq_def
           apply (rule conjI)
-          subgoal using loerase_dec[OF e1] by simp
+          subgoal using loerase_w32[OF e1] by simp
           apply (rule exI[of _ b1])
           apply (rule exI[of _ "i + 1"])
           apply (rule exI[of _ k1])
@@ -869,15 +1072,15 @@ next
   show ?thesis
     unfolding rl_body_def prod.case
     apply (rule runs_to_bind)
-    apply (rule runs_to_weaken[OF RLD_correct[OF tabs b st oc rep(1)]])
+    apply (rule runs_to_weaken[OF RLD_correct[OF tabs b st oc rep(1) sl mm]])
     subgoal premises p for ra t
     proof -
       obtain b1 k1 where r: "ra = Result (b1, of_nat 16, k1)" and st1: "dec_statel cs obs j1 os b1 k1 w t"
-        and o1: "outcnt_'' t = w \<or> src_eof_'' t \<noteq> 0 \<and> outcnt_'' t = 0" and e1: "dec_erase (oerase t) = dec_erase (oerase s)"
+        and o1: "outcnt_'' t = w \<or> src_eof_'' t \<noteq> 0 \<and> outcnt_'' t = 0" and e1: "dec_erase (oerase (t\<lparr>heap_w32 := heap_w32 s\<rparr>)) = dec_erase (oerase s)"
         using p by blast
       have llt: "ll_'' t = ll_'' s"
         using arg_cong[OF e1, of ll_''] by (simp add: dec_erase_def oerase_def)
-      note RC = rep_case[OF st1 o1 loerase_dec[OF e1] llt W M C gb i0 ia _ n316 la]
+      note RC = rep_case[OF st1 o1 loerase_w32[OF e1] llt W M C gb i0 ia _ n316 la]
       show ?thesis
         unfolding r
         apply (simp only: Result_eq_Result Result_neq_Exn res_exc_triv simp_thms prod.case case_exception_or_result_Result)
@@ -899,15 +1102,15 @@ next
   show ?thesis
     unfolding rl_body_def prod.case
     apply (rule runs_to_bind)
-    apply (rule runs_to_weaken[OF RLD_correct[OF tabs b st oc z3(1)]])
+    apply (rule runs_to_weaken[OF RLD_correct[OF tabs b st oc z3(1) sl mm]])
     subgoal premises p for ra t
     proof -
       obtain b1 k1 where r: "ra = Result (b1, of_nat 17, k1)" and st1: "dec_statel cs obs j1 os b1 k1 w t"
-        and o1: "outcnt_'' t = w \<or> src_eof_'' t \<noteq> 0 \<and> outcnt_'' t = 0" and e1: "dec_erase (oerase t) = dec_erase (oerase s)"
+        and o1: "outcnt_'' t = w \<or> src_eof_'' t \<noteq> 0 \<and> outcnt_'' t = 0" and e1: "dec_erase (oerase (t\<lparr>heap_w32 := heap_w32 s\<rparr>)) = dec_erase (oerase s)"
         using p by blast
       have llt: "ll_'' t = ll_'' s"
         using arg_cong[OF e1, of ll_''] by (simp add: dec_erase_def oerase_def)
-      note RC = rep_case[OF st1 o1 loerase_dec[OF e1] llt W M C gb i0 ia _ n316 la]
+      note RC = rep_case[OF st1 o1 loerase_w32[OF e1] llt W M C gb i0 ia _ n316 la]
       show ?thesis
         unfolding r
         apply (simp only: Result_eq_Result Result_neq_Exn res_exc_triv simp_thms prod.case case_exception_or_result_Result)
@@ -933,15 +1136,15 @@ next
   show ?thesis
     unfolding rl_body_def prod.case
     apply (rule runs_to_bind)
-    apply (rule runs_to_weaken[OF RLD_correct[OF tabs b st oc z7(1)]])
+    apply (rule runs_to_weaken[OF RLD_correct[OF tabs b st oc z7(1) sl mm]])
     subgoal premises p for ra t
     proof -
       obtain b1 k1 where r: "ra = Result (b1, of_nat 18, k1)" and st1: "dec_statel cs obs j1 os b1 k1 w t"
-        and o1: "outcnt_'' t = w \<or> src_eof_'' t \<noteq> 0 \<and> outcnt_'' t = 0" and e1: "dec_erase (oerase t) = dec_erase (oerase s)"
+        and o1: "outcnt_'' t = w \<or> src_eof_'' t \<noteq> 0 \<and> outcnt_'' t = 0" and e1: "dec_erase (oerase (t\<lparr>heap_w32 := heap_w32 s\<rparr>)) = dec_erase (oerase s)"
         using p sy18 by blast
       have llt: "ll_'' t = ll_'' s"
         using arg_cong[OF e1, of ll_''] by (simp add: dec_erase_def oerase_def)
-      note RC = rep_case[OF st1 o1 loerase_dec[OF e1] llt W M C gb i0 ia _ n316 la]
+      note RC = rep_case[OF st1 o1 loerase_w32[OF e1] llt W M C gb i0 ia _ n316 la]
       show ?thesis
         unfolding r
         apply (simp only: Result_eq_Result Result_neq_Exn res_exc_triv simp_thms prod.case case_exception_or_result_Result)
@@ -960,7 +1163,8 @@ theorem rl_loop:
     and st: "dec_statel cs obs i os b0 k0 w s" and oc: "outcnt_'' s = w \<or> src_eof_'' s \<noteq> 0 \<and> outcnt_'' s = 0"
     and sp: "read_lens bt (unat n) (bytes_bits cs) i 0 [] = Some (lens, i')"
     and n316: "unat n \<le> 316"
-  shows "whileLoop (\<lambda>(b, i, k, l) s. word_of_int i < n) (rl_body tlb bl n w) (b0, 0, k0, 0) \<bullet> s
+    and sl: "rl_slots tlp blp tdp tlb bl s" and mm: "m = UCAST(16 \<rightarrow> 32) (mask_bits.[nat bl])"
+  shows "whileLoop (\<lambda>(b, i, k, l) s. word_of_int i < n) (rl_body tlp blp tdp m n w) (b0, 0, k0, 0) \<bullet> s
     \<lbrace>\<lambda>r t. \<exists>b' i2 k' l'. r = Result (b', i2, k', l') \<and> dec_statel cs obs i' os b' k' w t \<and> (outcnt_'' t = w \<or> src_eof_'' t \<noteq> 0 \<and> outcnt_'' t = 0) \<and>
       length lens = unat n \<and> (\<forall>k < unat n. aview (ll_'' t) k = lens ! k) \<and> loerase t = loerase s\<rbrace>"
 proof -
@@ -969,7 +1173,7 @@ proof -
     read_lens bt (unat n) (bytes_bits cs) j2 (unat l) acc2 = Some (lens, i') \<and> 0 \<le> i \<and> nat i = length acc2 \<and>
     length acc2 \<le> unat n \<and> (\<forall>k < length acc2. aview (ll_'' t) k = acc2 ! k) \<and> unat l < 16)"
   define LI where "LI = (\<lambda>(r :: (int option, ulg \<times> int \<times> 32 word \<times> 32 word) exception_or_result) (t :: lifted_globals).
-    loerase t = loerase s \<and> (\<forall>e. r \<noteq> Exn e) \<and> (\<forall>v. r = Result v \<longrightarrow> W v t))"
+    loerase t = loerase s \<and> rl_slots tlp blp tdp tlb bl t \<and> (\<forall>e. r \<noteq> Exn e) \<and> (\<forall>v. r = Result v \<longrightarrow> W v t))"
   have init: "W (b0, 0, k0, 0) s"
     unfolding W_def using st oc sp by auto
   have wi: "(word_of_int i2 :: 32 word) < n \<longleftrightarrow> nat i2 < unat n" if "0 \<le> i2" "nat i2 \<le> unat n" for i2
@@ -985,7 +1189,7 @@ proof -
     apply (rule runs_to_whileLoop_exn[where I = LI and
           R = "measure (\<lambda>(v :: ulg \<times> int \<times> 32 word \<times> 32 word, t :: lifted_globals). unat n - nat (fst (snd v)))"])
     subgoal by simp
-    subgoal unfolding LI_def using init by simp
+    subgoal unfolding LI_def using init sl by simp
     subgoal premises p for v t
     proof -
       obtain b2 i2 k2 l2 where v: "v = (b2, i2, k2, l2)"
@@ -1010,7 +1214,10 @@ proof -
       obtain b2 i2 k2 l2 where v: "v = (b2, i2, k2, l2)"
         by (cases v) auto
       have il: "word_of_int i2 < n" and lt: "loerase t = loerase s" and w: "W (b2, i2, k2, l2) t"
+        and slt: "rl_slots tlp blp tdp tlb bl t"
         using p unfolding LI_def v by simp_all
+      have qn: "tlp \<noteq> tdp" "mptr blp \<noteq> tdp" and hq: "heap_w32 t tlp = tlb" "heap_w32 t (mptr blp) = word_of_int bl"
+        using slt by (auto simp: rl_slots_def)
       obtain j2 acc2 where w1: "dec_statel cs obs j2 os b2 k2 w t" "outcnt_'' t = w \<or> src_eof_'' t \<noteq> 0 \<and> outcnt_'' t = 0"
         "read_lens bt (unat n) (bytes_bits cs) j2 (unat l2) acc2 = Some (lens, i')" "0 \<le> i2" "nat i2 = length acc2"
         "length acc2 \<le> unat n" "\<forall>k < length acc2. aview (ll_'' t) k = acc2 ! k" "unat l2 < 16"
@@ -1021,9 +1228,15 @@ proof -
         using tabs(1) loerase_sel(1)[OF lt] by simp
       show ?thesis
         unfolding v
-        apply (rule runs_to_weaken[OF rl_step[OF tabs' tabs(2) b w1(1,2,3,4,5) ltn n316 w1(7,8)]])
-        subgoal premises q for r u
+        apply (rule runs_to_weaken[OF runs_to_of_runs_to_partial_runs_to'[OF rl_step[OF tabs' tabs(2) b w1(1,2,3,4,5) ltn n316 w1(7,8) slt mm]
+              runs_to_partial_conj[OF runs_to_partial_of_runs_to[OF rl_step[OF tabs' tabs(2) b w1(1,2,3,4,5) ltn n316 w1(7,8) slt mm]]
+                runs_to_partial_conj[OF wstD[OF wst_rl_body[OF qn(1)] hq(1)] wstD[OF wst_rl_body[OF qn(2)] hq(2)]]]]])
+        subgoal premises q0 for r u
         proof -
+          have q: "rlq obs bt (unat n) cs os lens i' acc2 w t r u" and hu: "heap_w32 u tlp = tlb" "heap_w32 u (mptr blp) = word_of_int bl"
+            using q0 by simp_all
+          have slu: "rl_slots tlp blp tdp tlb bl u"
+            using slt hu by (simp add: rl_slots_def)
           obtain b3 i3 k3 l3 j3 acc3 where q1: "loerase u = loerase t" "r = Result (b3, i3, k3, l3)"
             "dec_statel cs obs j3 os b3 k3 w u" "outcnt_'' u = w \<or> src_eof_'' u \<noteq> 0 \<and> outcnt_'' u = 0"
             "read_lens bt (unat n) (bytes_bits cs) j3 (unat l3) acc3 = Some (lens, i')"
@@ -1035,7 +1248,7 @@ proof -
           moreover have "unat n - nat i3 < unat n - nat i2"
             using q1(7,8,9) w1(5) by simp
           ultimately show ?thesis
-            using q1 lt unfolding LI_def by auto
+            using q1 lt slu unfolding LI_def by auto
         qed
         done
     qed

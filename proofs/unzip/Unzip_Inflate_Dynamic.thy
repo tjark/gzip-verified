@@ -217,9 +217,15 @@ proof -
     using e[of t] e[of y] assms by simp
 qed
 
-lemma dec_statel_hm [simp]: "dec_statel cs obs i os b k w (huft_m_''_update g y) = dec_statel cs obs i os b k w y"
-  by (simp add: dec_statel_def dec_okl_def dec_oklr_def la_def out_ok_def out_raw_def out_hist_def mem_ok_def
-      valid_buf_def src_ok_def bytes_at_def inb_ok_def inb_hist_def eof_ok_def)
+lemma hbe_typing:
+  assumes "hbe t = hbe y"
+  shows "heap_typing t = heap_typing y"
+  using arg_cong[OF assms, of heap_typing] by (simp add: hbe_def)
+
+lemma loerase_typing:
+  assumes "loerase t = loerase y"
+  shows "heap_typing t = heap_typing y"
+  using arg_cong[OF assms, of heap_typing] by (simp add: loerase_def dec_erase_def oerase_def)
 
 lemma hbe_src_eof:
   assumes "hbe t = hbe y"
@@ -243,14 +249,16 @@ lemma ok_build:
   assumes ls: "ls = map (\<lambda>i. aview (ll_'' y) (unat b + i)) [0..<unat n]"
     and n: "1 \<le> unat n" "unat b + unat n \<le> 316" "unat n \<le> 288"
     and hk: "huft_ok ls" and nz: "\<exists>x \<in> set ls. x \<noteq> 0"
-    and m: "huft_m_'' y = of_nat m0" "1 \<le> m0" "m0 \<le> 9" and mm: "8 \<le> m0 \<or> length ls < 2 ^ Suc m0"
+    and m: "slv y m = of_nat m0" "1 \<le> m0" "m0 \<le> 9" and mm: "8 \<le> m0 \<or> length ls < 2 ^ Suc m0"
     and m15: "m0 \<le> 15" and Nl: "length ls \<le> Nmax" and Nm: "Nmax < 2 ^ Suc m0"
     and sy: "\<forall>k. unat sa + k < unat n \<longrightarrow> IS_VALID(16 word) y (e +\<^sub>p int k) \<and> IS_VALID(16 word) y (d +\<^sub>p int k)"
     and us: "unat (huft_used_'' y) = u" "u + tb Nmax 15 m0 \<le> 0x3FFFF" and pv: "pool_valid y"
+    and vt: "IS_VALID(32 word) y tp" and vm: "IS_VALID(32 word) y (mptr m)" and tm: "tp \<noteq> mptr m"
   defines "G \<equiv> fold max ls 0" and "L \<equiv> min (max m0 (LEAST k. 1 \<le> k \<and> count_list ls k \<noteq> 0)) (fold max ls 0)"
-  shows "huft_build' b n sa d e \<bullet> y \<lbrace>\<lambda>r t. (r = Result 0 \<and> hbe t = hbe y \<and>
-    huft_m_'' t = of_nat L \<and> 1 \<le> L \<and> L \<le> 16 \<and> (G \<le> m0 \<longrightarrow> L = G) \<and>
-    (\<exists>V. tab_ok ls G L V (pool_of t) (unat (huft_t_'' t)) (unat (huft_used_'' t)) \<and>
+  shows "huft_build' b n sa d e tp m \<bullet> y \<lbrace>\<lambda>r t. (r = Result 0 \<and> hbe t = hbe y \<and>
+    slv t m = of_nat L \<and> (\<forall>p. p \<noteq> tp \<longrightarrow> p \<noteq> mptr m \<longrightarrow> heap_w32 t p = heap_w32 y p) \<and>
+    1 \<le> L \<and> L \<le> 16 \<and> (G \<le> m0 \<longrightarrow> L = G) \<and>
+    (\<exists>V. tab_ok ls G L V (pool_of t) (unat (heap_w32 t tp)) (unat (huft_used_'' t)) \<and>
        (\<forall>v < length ls. ls ! v \<noteq> 0 \<longrightarrow> V (idx ls v) = symv (heap_w16 y) sa d e v)) \<and>
     unat (huft_used_'' t) \<le> u + tb Nmax 15 m0 \<and> pool_valid t \<and> (\<forall>x \<le> u. pool_of t x = pool_of y x))\<rbrace>"
 proof -
@@ -319,7 +327,7 @@ proof -
   have b4: "u + tb (length (hks ls (fold max ls 0) (2 ^ fold max ls 0 - kraft (fold max ls 0) ls))) (fold max ls 0)
       (min (max m0 (LEAST k. 1 \<le> k \<and> count_list ls k \<noteq> 0)) (fold max ls 0)) \<le> 0x3FFFF"
     using TV us(2) by linarith
-  note hb = huft_build_tab[OF ls n l15 m(1-3) sy us' pv]
+  note hb = huft_build_tab[OF ls n l15 m(1-3) vt vm tm sy us' pv]
   have kr': "kraft (fold max ls 0) ls \<le> 2 ^ fold max ls 0"
     using kr unfolding G_def .
   have few': "(kraft (fold max ls 0) ls = 2 ^ fold max ls 0 \<and>
@@ -340,10 +348,13 @@ proof -
     subgoal by (rule b4)
     subgoal premises p0 for r t
     proof -
-      note p = p0[folded G_def, folded L_def]
+      note p1 = p0[folded G_def, folded L_def]
+      have frt: "\<forall>p. p \<noteq> tp \<longrightarrow> p \<noteq> mptr m \<longrightarrow> heap_w32 t p = heap_w32 y p"
+        using p1 by blast
+      note p = p1[THEN conjunct2, THEN conjunct2]
       have c: "(r = Result 0 \<or> r = Result 1) \<and> (r = Result 1 \<longleftrightarrow> 2 ^ G - kraft G ls \<noteq> 0 \<and> G \<noteq> 1) \<and>
-        hbe t = hbe y \<and> huft_m_'' t = of_nat L \<and>
-        (\<exists>V. tab_ok ls G L V (pool_of t) (unat (huft_t_'' t)) (unat (huft_used_'' t)) \<and>
+        hbe t = hbe y \<and> slv t m = of_nat L \<and>
+        (\<exists>V. tab_ok ls G L V (pool_of t) (unat (heap_w32 t tp)) (unat (huft_used_'' t)) \<and>
           (\<forall>v < length ls. ls ! v \<noteq> 0 \<longrightarrow> V (idx ls v) = symv (heap_w16 y) sa d e v)) \<and>
         unat (huft_used_'' t) \<le> u + tb (length (hks ls G (2 ^ G - kraft G ls))) G L \<and>
         pool_valid t \<and> (\<forall>x \<le> u. pool_of t x = pool_of y x)"
@@ -355,7 +366,7 @@ proof -
       have ub: "unat (huft_used_'' t) \<le> u + tb Nmax 15 m0"
         using c TV unfolding G_def L_def by linarith
       show ?thesis
-        using r0 c L1(1) L16 Lm ub by blast
+        using r0 c L1(1) L16 Lm ub frt by blast
     qed
     done
 qed
@@ -378,10 +389,12 @@ lemma zero_build:
   assumes ls: "ls = map (\<lambda>i. aview (ll_'' y) (unat b + i)) [0..<unat n]"
     and n: "1 \<le> unat n" "unat b + unat n \<le> 316" "unat n \<le> 288"
     and z: "\<forall>x \<in> set ls. x = 0"
-    and m: "huft_m_'' y = of_nat m0" "1 \<le> m0" "m0 \<le> 9"
+    and m: "slv y m = of_nat m0" "1 \<le> m0" "m0 \<le> 9"
     and sy: "\<forall>k. unat sa + k < unat n \<longrightarrow> IS_VALID(16 word) y (e +\<^sub>p int k) \<and> IS_VALID(16 word) y (d +\<^sub>p int k)"
     and us: "unat (huft_used_'' y) = u" "u + 3 \<le> 0x3FFFF" and pv: "pool_valid y"
-  shows "huft_build' b n sa d e \<bullet> y \<lbrace>\<lambda>r t. (r = Result 0 \<and> huft_m_'' t = 1 \<and> hbe t = hbe y \<and>
+    and vt: "IS_VALID(32 word) y tp" and vm: "IS_VALID(32 word) y (mptr m)" and tm: "tp \<noteq> mptr m"
+  shows "huft_build' b n sa d e tp m \<bullet> y \<lbrace>\<lambda>r t. (r = Result 0 \<and> slv t m = 1 \<and> hbe t = hbe y \<and>
+    (\<forall>p. p \<noteq> tp \<longrightarrow> p \<noteq> mptr m \<longrightarrow> heap_w32 t p = heap_w32 y p) \<and>
     unat (huft_used_'' t) \<le> u + 3 \<and> pool_valid t \<and> (\<forall>x \<le> u. pool_of t x = pool_of y x))\<rbrace>"
 proof -
   have G0: "fold max ls 0 = 0"
@@ -403,7 +416,7 @@ proof -
     using us by simp_all
   have t2: "tb M 0 L' = 2 ^ L' + 1" for M L'
     unfolding tb_def by simp
-  note hb = huft_build_tab[OF ls n l15 m sy us' pv]
+  note hb = huft_build_tab[OF ls n l15 m vt vm tm sy us' pv]
   show ?thesis
     apply (rule runs_to_weaken[OF hb])
     subgoal by (rule kr)
@@ -465,26 +478,27 @@ qed
 
 subsection \<open>The function in folded form\<close>
 
-definition dyn_tail :: "32 word \<Rightarrow> 32 word \<Rightarrow> (int, int, lifted_globals) exn_monad" where
-  "dyn_tail nl nd = do {
-     modify (huft_m_''_update (\<lambda>old. lbits));
+definition dyn_tail :: "32 word ptr \<Rightarrow> 32 word ptr \<Rightarrow> 32 signed word ptr \<Rightarrow> 32 signed word ptr \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow>
+    (int, int, lifted_globals) exn_monad" where
+  "dyn_tail tlp tdp blp bdp nl nd = do {
+     modify (heap_w32_update (\<lambda>h. h(mptr blp := UCAST(32 signed \<rightarrow> 32) lbits)));
      liftE (do {
        guard (\<lambda>s. Ball (set (array_addrs LBp 31)) (IS_VALID(16 word) s));
        guard (\<lambda>s. Ball (set (array_addrs LEp 31)) (IS_VALID(16 word) s))
      });
-     i \<leftarrow> liftE (huft_build' 0 nl 0x101 LBp LEp);
-     tl \<leftarrow> gets huft_t_'';
-     bl \<leftarrow> gets (\<lambda>s. sint (huft_m_'' s));
+     i \<leftarrow> liftE (huft_build' 0 nl 0x101 LBp LEp tlp blp);
      unless (i = 0) (do { liftE (when (i = 1) skip); throw i });
-     modify (huft_m_''_update (\<lambda>old. dbits));
+     modify (heap_w32_update (\<lambda>h. h(mptr bdp := UCAST(32 signed \<rightarrow> 32) dbits)));
      liftE (do {
        guard (\<lambda>s. Ball (set (array_addrs DBp 30)) (IS_VALID(16 word) s));
        guard (\<lambda>s. Ball (set (array_addrs DEp 30)) (IS_VALID(16 word) s))
      });
-     i \<leftarrow> liftE (huft_build' nl nd 0 DBp DEp);
-     td \<leftarrow> gets huft_t_'';
-     bd \<leftarrow> gets (\<lambda>s. sint (huft_m_'' s));
+     i \<leftarrow> liftE (huft_build' nl nd 0 DBp DEp tdp bdp);
      unless (i = 0) (do { liftE (when (i = 1) skip); throw i });
+     tl \<leftarrow> gets (\<lambda>s. heap_w32 s tlp);
+     td \<leftarrow> gets (\<lambda>s. heap_w32 s tdp);
+     bl \<leftarrow> gets (\<lambda>s. sint (heap_w32 s (mptr blp)));
+     bd \<leftarrow> gets (\<lambda>s. sint (heap_w32 s (mptr bdp)));
      ret \<leftarrow> liftE (inflate_codes' tl td bl bd);
      throw (if ret \<noteq> 0 then 1 else 0)
    }"
@@ -498,8 +512,9 @@ definition bl_body :: "32 word \<Rightarrow> ulg \<times> 32 word \<times> 32 wo
      return (shiftr b 3, j + 1, k - 3)
    })"
 
-lemma inflate_dynamic_eq:
-  "inflate_dynamic' = do {
+definition dyn_body :: "32 word ptr \<Rightarrow> 32 word ptr \<Rightarrow> 32 signed word ptr \<Rightarrow> 32 signed word ptr \<Rightarrow>
+    (int, lifted_globals) res_monad" where
+  "dyn_body tlp tdp blp bdp = do {
      b \<leftarrow> gets bb_'';
      k \<leftarrow> gets bk_'';
      w \<leftarrow> gets outcnt_'';
@@ -518,34 +533,47 @@ lemma inflate_dynamic_eq:
                modify (ll_''_update (\<lambda>a. Arrays.update a (unat (Gzip_C.border.[unat j])) 0));
                return (j + 1)
              }) j;
-          modify (huft_m_''_update (\<lambda>old. 7));
-          i \<leftarrow> huft_build' 0 0x13 0x13 NULL NULL;
-          tl \<leftarrow> gets huft_t_'';
-          bl \<leftarrow> gets (\<lambda>s. sint (huft_m_'' s));
+          modify (heap_w32_update (\<lambda>h. h(mptr blp := 7)));
+          i \<leftarrow> huft_build' 0 0x13 0x13 NULL NULL tlp blp;
           condition (\<lambda>s. i \<noteq> 0)
             (do { when (i = 1) skip; return i })
-            (condition (\<lambda>s. tl = 0)
+            (condition (\<lambda>s. heap_w32 s tlp = 0)
                (return 2)
                (do {
-                  guard (\<lambda>s. bl < 17);
-                  guard (\<lambda>s. 0 \<le> bl);
+                  guard (\<lambda>s. UCAST(32 \<rightarrow> 32 signed) (heap_w32 s (mptr blp)) <s 0x11);
+                  guard (\<lambda>s. uint (heap_w32 s (mptr blp)) \<le> INT_MAX);
                   n \<leftarrow> return (nl + nd);
+                  m \<leftarrow> gets (\<lambda>s. UCAST(16 \<rightarrow> 32) (mask_bits.[unat (heap_w32 s (mptr blp))]));
                   finally (do {
-                    (b, i, k, l) \<leftarrow> whileLoop (\<lambda>(b, i, k, l) s. word_of_int i < n) (rl_body tl bl n w) (b, 0, k, 0);
+                    (b, i, k, l) \<leftarrow> whileLoop (\<lambda>(b, i, k, l) s. word_of_int i < n) (rl_body tlp blp tdp m n w) (b, 0, k, 0);
                     modify (bb_''_update (\<lambda>old. b));
                     modify (bk_''_update (\<lambda>old. k));
-                    dyn_tail nl nd
+                    dyn_tail tlp tdp blp bdp nl nd
                   })
                 }))
         })
    }"
-  unfolding inflate_dynamic'_def
-  apply (simp only: NB_def[symmetric] NBU_def[symmetric])
+
+lemma inflate_dynamic_eq:
+  "inflate_dynamic' = heap_w32.assume_with_fresh_stack_ptr 1 (\<lambda>a. UNIV)
+     (\<lambda>tlp. heap_w32.assume_with_fresh_stack_ptr 1 (\<lambda>s. UNIV)
+       (\<lambda>tdp. heap_s32.assume_with_fresh_stack_ptr 1 (\<lambda>sa. UNIV)
+         (\<lambda>blp. heap_s32.assume_with_fresh_stack_ptr 1 (\<lambda>sb. UNIV)
+           (\<lambda>bdp. dyn_body tlp tdp blp bdp))))"
+  unfolding inflate_dynamic'_def dyn_body_def
+  apply (simp only: NB_def[symmetric] NBU_def[symmetric] NBs_def[symmetric])
   apply (simp only: RLD_bind)
   apply (simp only: rl_body_def dyn_tail_def bl_body_def)
   done
 
 subsection \<open>The code length code lengths\<close>
+
+lemma wst_bl_loop: "wst q (whileLoop C (bl_body w) x)"
+  unfolding bl_body_def NBU_def
+  by (intro wst_intros wst_fill_inbuf) simp_all
+
+lemma wst_rl_loop: "q \<noteq> tdp \<Longrightarrow> wst q (whileLoop C (rl_body tlp blp tdp m n w) x)"
+  by (intro wst_whileLoop wst_rl_body)
 
 lemma bl_loop1:
   fixes s :: lifted_globals and nb :: "32 word"
@@ -805,7 +833,8 @@ lemma codes_fin:
     and eb: "i' + 24 \<le> 8 * length cs"
   shows "(do { ret \<leftarrow> liftE (inflate_codes' tlb tdb (int Ll) (int Ld)); throw (if ret \<noteq> 0 then 1 else 0) }
       :: (int, int, lifted_globals) exn_monad) \<bullet> t
-    \<lbrace>\<lambda>r u. r = Exn 0 \<and> dec_state cs obs i' os' u \<and> dst_cap_'' u = dst_cap_'' t \<and> pool_valid u \<and> ble u = ble t\<rbrace>"
+    \<lbrace>\<lambda>r u. r = Exn 0 \<and> dec_state cs obs i' os' u \<and> dst_cap_'' u = dst_cap_'' t \<and> pool_valid u \<and> ble u = ble t \<and>
+      heap_w32 u = heap_w32 t\<rbrace>"
   apply runs_to_vcg
   apply (rule runs_to_weaken[OF inflate_codes'_correct[OF tabs st sp lz room Ll Ld eb]])
   subgoal premises p for r u
@@ -815,38 +844,41 @@ lemma codes_fin:
       using p by simp_all
     have pu: "pool_valid u"
       by (rule pool_valid_pool_of[OF q(2) pv])
+    have hw: "heap_w32 u = heap_w32 t"
+      using arg_cong[OF q(4), of heap_w32] by (simp add: doe_def dec_erase_def out_erase_def)
     show ?thesis
-      unfolding r using q pu ble_doe[OF q(4)] by (simp add: runs_to_iff)
+      unfolding r using q pu ble_doe[OF q(4)] hw by (simp add: runs_to_iff)
   qed
   done
 
-definition dyn_dist :: "32 word \<Rightarrow> int \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> (int, int, lifted_globals) exn_monad" where
-  "dyn_dist tlb bl nl nd = do {
-     modify (huft_m_''_update (\<lambda>old. dbits));
+definition dyn_dist :: "32 word ptr \<Rightarrow> 32 word ptr \<Rightarrow> 32 signed word ptr \<Rightarrow> 32 signed word ptr \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow>
+    (int, int, lifted_globals) exn_monad" where
+  "dyn_dist tlp tdp blp bdp nl nd = do {
+     modify (heap_w32_update (\<lambda>h. h(mptr bdp := UCAST(32 signed \<rightarrow> 32) dbits)));
      liftE (do {
        guard (\<lambda>s. Ball (set (array_addrs DBp 30)) (IS_VALID(16 word) s));
        guard (\<lambda>s. Ball (set (array_addrs DEp 30)) (IS_VALID(16 word) s))
      });
-     i \<leftarrow> liftE (huft_build' nl nd 0 DBp DEp);
-     td \<leftarrow> gets huft_t_'';
-     bd \<leftarrow> gets (\<lambda>s. sint (huft_m_'' s));
+     i \<leftarrow> liftE (huft_build' nl nd 0 DBp DEp tdp bdp);
      unless (i = 0) (do { liftE (when (i = 1) skip); throw i });
-     ret \<leftarrow> liftE (inflate_codes' tlb td bl bd);
+     tl \<leftarrow> gets (\<lambda>s. heap_w32 s tlp);
+     td \<leftarrow> gets (\<lambda>s. heap_w32 s tdp);
+     bl \<leftarrow> gets (\<lambda>s. sint (heap_w32 s (mptr blp)));
+     bd \<leftarrow> gets (\<lambda>s. sint (heap_w32 s (mptr bdp)));
+     ret \<leftarrow> liftE (inflate_codes' tl td bl bd);
      throw (if ret \<noteq> 0 then 1 else 0)
    }"
 
 lemma dyn_tail_split:
-  "dyn_tail nl nd = do {
-     modify (huft_m_''_update (\<lambda>old. lbits));
+  "dyn_tail tlp tdp blp bdp nl nd = do {
+     modify (heap_w32_update (\<lambda>h. h(mptr blp := UCAST(32 signed \<rightarrow> 32) lbits)));
      liftE (do {
        guard (\<lambda>s. Ball (set (array_addrs LBp 31)) (IS_VALID(16 word) s));
        guard (\<lambda>s. Ball (set (array_addrs LEp 31)) (IS_VALID(16 word) s))
      });
-     i \<leftarrow> liftE (huft_build' 0 nl 0x101 LBp LEp);
-     tl \<leftarrow> gets huft_t_'';
-     bl \<leftarrow> gets (\<lambda>s. sint (huft_m_'' s));
+     i \<leftarrow> liftE (huft_build' 0 nl 0x101 LBp LEp tlp blp);
      unless (i = 0) (do { liftE (when (i = 1) skip); throw i });
-     dyn_dist tl bl nl nd
+     dyn_dist tlp tdp blp bdp nl nd
    }"
   unfolding dyn_tail_def dyn_dist_def by (simp add: bind_assoc)
 
@@ -857,7 +889,7 @@ lemma ctabs_valid:
   using tab16_valid[of y LBp cplens_v] tab16_valid[of y LEp cplext_v] tab16_valid[of y DBp cpdist_v]
     tab16_valid[of y DEp cpdext_v] assms by (simp_all add: ctabs_ok_def)
 
-lemma ctabs_ok_hm [simp]: "ctabs_ok (huft_m_''_update f y) = ctabs_ok y"
+lemma ctabs_ok_hm [simp]: "ctabs_ok (heap_w32_update f y) = ctabs_ok y"
   by (simp add: ctabs_ok_def tab16_def)
 
 lemma ctabs_ok_hbe: "hbe t = hbe y \<Longrightarrow> ctabs_ok t = ctabs_ok y"
@@ -876,22 +908,27 @@ lemma dyn_dist_correct:
   assumes dt: "dt = map (\<lambda>i. aview (ll_'' y) (unat nl + i)) [0..<unat nd]"
     and nd: "1 \<le> unat nd" "unat nd \<le> 30" "unat nl + unat nd \<le> 316"
     and hk: "huft_ok dt"
-    and tl: "tab_ok lt Gl Ll Vl (pool_of y) (unat tlb) (unat (huft_used_'' y))"
+    and tl: "tab_ok lt Gl Ll Vl (pool_of y) (unat (heap_w32 y tlp)) (unat (huft_used_'' y))"
     and vl: "\<forall>v < length lt. lt ! v \<noteq> 0 \<longrightarrow> v < 286 \<longrightarrow> Vl (idx lt v) = lit_v v" and Ll: "Ll \<le> 16"
     and st: "dec_state cs obs j os y" and sp: "inflate_codes lt dt (bytes_bits cs) j = Some (ts, i')"
     and lz: "lz_decode ts os = Some os'" and room: "length obs + length os' \<le> out_lim"
     and us: "unat (huft_used_'' y) \<le> 15190" and pv: "pool_valid y" and ct: "ctabs_ok y"
     and eb: "i' + 24 \<le> 8 * length cs"
-  shows "dyn_dist tlb (int Ll) nl nd \<bullet> y \<lbrace>\<lambda>r t.
-    (r = Exn 0 \<and> dec_state cs obs i' os' t \<and> dst_cap_'' t = dst_cap_'' y \<and> pool_valid t \<and> ble t = ble y)\<rbrace>"
+    and hbl: "slv y blp = of_nat Ll" and vtd: "IS_VALID(32 word) y tdp" and vbd: "IS_VALID(32 word) y (mptr bdp)"
+    and ne: "tlp \<noteq> tdp" "tlp \<noteq> mptr bdp" "mptr blp \<noteq> tdp" "mptr blp \<noteq> mptr bdp" "tdp \<noteq> mptr bdp"
+  shows "dyn_dist tlp tdp blp bdp nl nd \<bullet> y \<lbrace>\<lambda>r t.
+    (r = Exn 0 \<and> dec_state cs obs i' os' t \<and> dst_cap_'' t = dst_cap_'' y \<and> pool_valid t \<and> ble t = ble y \<and>
+     (\<forall>p. p \<noteq> tdp \<longrightarrow> p \<noteq> mptr bdp \<longrightarrow> heap_w32 t p = heap_w32 y p))\<rbrace>"
 proof -
-  define y1 where "y1 = huft_m_''_update (\<lambda>old. dbits) y"
+  define y1 where "y1 = heap_w32_update (\<lambda>h. h(mptr bdp := UCAST(32 signed \<rightarrow> 32) dbits)) y"
   have dt1: "dt = map (\<lambda>i. aview (ll_'' y1) (unat nl + i)) [0..<unat nd]"
     using dt by (simp add: y1_def)
   have n: "1 \<le> unat nd" "unat nl + unat nd \<le> 316" "unat nd \<le> 288"
     using nd by simp_all
-  have m: "huft_m_'' y1 = of_nat 6" "1 \<le> (6::nat)" "(6::nat) \<le> 9"
+  have m: "slv y1 bdp = of_nat 6" "1 \<le> (6::nat)" "(6::nat) \<le> 9"
     by (simp_all add: y1_def dbits_def)
+  have vy1: "IS_VALID(32 word) y1 tdp" "IS_VALID(32 word) y1 (mptr bdp)"
+    using vtd vbd by (simp_all add: y1_def)
   have ct1: "ctabs_ok y1"
     using ct by (simp add: y1_def)
   have sy: "\<forall>k. unat (0 :: 32 word) + k < unat nd \<longrightarrow> IS_VALID(16 word) y1 (DEp +\<^sub>p int k) \<and> IS_VALID(16 word) y1 (DBp +\<^sub>p int k)"
@@ -914,52 +951,58 @@ proof -
     using st by (simp add: y1_def dec_state_upd)
   have pl1: "pool_of y1 = pool_of y"
     by (simp add: y1_def pool_of_upd)
-  have fin: "(do { td \<leftarrow> gets huft_t_''; bd \<leftarrow> gets (\<lambda>s. sint (huft_m_'' s));
-        unless ((0::int) = 0) (do { liftE (when ((0::int) = 1) skip); throw 0 });
-        ret \<leftarrow> liftE (inflate_codes' tlb td (int Ll) bd); throw (if ret \<noteq> 0 then 1 else 0) }
+  have fin: "(do { unless ((0::int) = 0) (do { liftE (when ((0::int) = 1) skip); throw 0 });
+        tl \<leftarrow> gets (\<lambda>s. heap_w32 s tlp);
+        td \<leftarrow> gets (\<lambda>s. heap_w32 s tdp);
+        bl \<leftarrow> gets (\<lambda>s. sint (heap_w32 s (mptr blp)));
+        bd \<leftarrow> gets (\<lambda>s. sint (heap_w32 s (mptr bdp)));
+        ret \<leftarrow> liftE (inflate_codes' tl td bl bd); throw (if ret \<noteq> 0 then 1 else 0) }
         :: (int, int, lifted_globals) exn_monad) \<bullet> t
       \<lbrace>\<lambda>r t'. (r = Exn 0 \<and> dec_state cs obs i' os' t' \<and> dst_cap_'' t' = dst_cap_'' y \<and> pool_valid t' \<and>
-        ble t' = ble y)\<rbrace>"
+        ble t' = ble y \<and> (\<forall>p. p \<noteq> tdp \<longrightarrow> p \<noteq> mptr bdp \<longrightarrow> heap_w32 t' p = heap_w32 y p))\<rbrace>"
     if ht: "hbe t = hbe y1" and fr: "\<forall>x \<le> unat (huft_used_'' y). pool_of t x = pool_of y x" and pvt: "pool_valid t"
-      and hm: "huft_m_'' t = of_nat Ld" "Ld \<le> 16"
-      and dtab: "(\<exists>Gd Vd ud. tab_ok dt Gd Ld Vd (pool_of t) (unat (huft_t_'' t)) ud \<and>
+      and hmd: "slv t bdp = of_nat Ld" "Ld \<le> 16"
+      and frt: "\<forall>p. p \<noteq> tdp \<longrightarrow> p \<noteq> mptr bdp \<longrightarrow> heap_w32 t p = heap_w32 y1 p"
+      and dtab: "(\<exists>Gd Vd ud. tab_ok dt Gd Ld Vd (pool_of t) (unat (heap_w32 t tdp)) ud \<and>
           (\<forall>v < length dt. dt ! v \<noteq> 0 \<longrightarrow> v < 30 \<longrightarrow> Vd (idx dt v) = dist_v v)) \<or> (\<forall>x \<in> set dt. x = 0)"
     for t Ld
   proof -
+    have rt: "heap_w32 t tlp = heap_w32 y tlp" "heap_w32 t (mptr blp) = heap_w32 y (mptr blp)"
+      using frt ne by (simp_all add: y1_def)
     have stt: "dec_state cs obs j os t"
       using dec_state_hbe[OF ht] st1 by simp
     have ctt: "dst_cap_'' t = dst_cap_'' y"
       using hbe_dst_cap[OF ht] by (simp add: y1_def)
     have bt: "ble t = ble y"
       using ble_hbe[OF ht] by (simp add: y1_def)
-    have tl2: "tab_ok lt Gl Ll Vl (pool_of t) (unat tlb) (unat (huft_used_'' y))"
-      by (rule tab_ok_frame[OF tl fr])
-    have tabs: "ic_tabs lt dt Ll Ld tlb (huft_t_'' t) (pool_of t)"
+    have tl2: "tab_ok lt Gl Ll Vl (pool_of t) (unat (heap_w32 t tlp)) (unat (huft_used_'' y))"
+      using tab_ok_frame[OF tl fr] rt(1) by simp
+    have tabs: "ic_tabs lt dt Ll Ld (heap_w32 t tlp) (heap_w32 t tdp) (pool_of t)"
       unfolding ic_tabs_def
     proof (rule conjI)
-      show "\<exists>Gl Vl ul. tab_ok lt Gl Ll Vl (pool_of t) (unat tlb) ul \<and>
+      show "\<exists>Gl Vl ul. tab_ok lt Gl Ll Vl (pool_of t) (unat (heap_w32 t tlp)) ul \<and>
           (\<forall>v < length lt. lt ! v \<noteq> 0 \<longrightarrow> v < 286 \<longrightarrow> Vl (idx lt v) = lit_v v)"
         using tl2 vl by blast
-      show "(\<exists>Gd Vd ud. tab_ok dt Gd Ld Vd (pool_of t) (unat (huft_t_'' t)) ud \<and>
+      show "(\<exists>Gd Vd ud. tab_ok dt Gd Ld Vd (pool_of t) (unat (heap_w32 t tdp)) ud \<and>
           (\<forall>v < length dt. dt ! v \<noteq> 0 \<longrightarrow> v < 30 \<longrightarrow> Vd (idx dt v) = dist_v v)) \<or> (\<forall>x \<in> set dt. x = 0)"
         by (rule dtab)
     qed
     have roomt: "length obs + length os' \<le> out_lim"
       using room ctt by simp
-    have sd: "sint (huft_m_'' t) = int Ld"
-      unfolding hm(1) by (rule sint_of_nat_small) (use hm(2) in simp)
-    note cf = codes_fin[OF tabs stt sp lz roomt pvt Ll hm(2) eb]
+    have sd: "sint (heap_w32 t (mptr bdp)) = int Ld" "sint (heap_w32 t (mptr blp)) = int Ll"
+      using hm_sint[of t bdp Ld] hm_sint[of y blp Ll] hmd hbl Ll rt(2) by simp_all
+    note cf = codes_fin[OF tabs stt sp lz roomt pvt Ll hmd(2) eb]
     show ?thesis
+      apply (simp only: simp_thms when_False return_bind)
       apply (rule gets_bind_runs)+
       apply (simp only: sd)
-      apply (simp only: simp_thms when_False return_bind)
       apply (rule runs_to_weaken[OF cf])
-      using ctt bt by simp
+      using ctt bt frt by (simp add: y1_def)
   qed
   show ?thesis
   proof (cases "\<forall>x \<in> set dt. x = 0")
     case True
-    note zb = zero_build[OF dt1 n True m sy us1 pv1]
+    note zb = zero_build[OF dt1 n True m sy us1 pv1 vy1 ne(5)]
     show ?thesis
       unfolding dyn_dist_def
       apply runs_to_vcg
@@ -969,17 +1012,18 @@ proof -
       apply (rule runs_to_weaken[OF zb])
       subgoal premises q for r t
       proof -
-        have q1: "r = Result 0" "huft_m_'' t = 1" "hbe t = hbe y1" "pool_valid t"
+        have q1: "r = Result 0" "slv t bdp = 1" "hbe t = hbe y1" "pool_valid t"
           "\<forall>x \<le> unat (huft_used_'' y). pool_of t x = pool_of y1 x"
+          "\<forall>p. p \<noteq> tdp \<longrightarrow> p \<noteq> mptr bdp \<longrightarrow> heap_w32 t p = heap_w32 y1 p"
           using q by simp_all
-        have hm: "huft_m_'' t = of_nat 1" "(1::nat) \<le> 16"
+        have slv: "slv t bdp = of_nat 1" "(1::nat) \<le> 16"
           using q1(2) by simp_all
         have fr: "\<forall>x \<le> unat (huft_used_'' y). pool_of t x = pool_of y x"
           using q1(5) pl1 by simp
         show ?thesis
           unfolding q1(1)
           apply (simp only: Result_eq_Result Result_neq_Exn simp_thms prod.case case_exception_or_result_Result)
-          using fin[OF q1(3) fr q1(4) hm] True by simp
+          using fin[OF q1(3) fr q1(4) slv q1(6)] True by simp
       qed
       done
   next
@@ -990,7 +1034,7 @@ proof -
       using dt nd by simp
     have Nl: "length dt \<le> 30"
       using dt nd by simp
-    note ob = ok_build[OF dt1 n hk nz m mm _ Nl _ sy us1' pv1, simplified]
+    note ob = ok_build[OF dt1 n hk nz m mm _ Nl _ sy us1' pv1 vy1 ne(5), simplified]
     show ?thesis
       unfolding dyn_dist_def
       apply runs_to_vcg
@@ -1001,25 +1045,26 @@ proof -
       subgoal premises q for r t
       proof -
         define Ld where "Ld = min (max 6 (LEAST k. 1 \<le> k \<and> count_list dt k \<noteq> 0)) (fold max dt 0)"
-        have q1: "r = Result 0" "hbe t = hbe y1" "huft_m_'' t = of_nat Ld" "Ld \<le> 16"
-          "\<exists>V. tab_ok dt (fold max dt 0) Ld V (pool_of t) (unat (huft_t_'' t)) (unat (huft_used_'' t)) \<and>
+        have q1: "r = Result 0" "hbe t = hbe y1" "slv t bdp = of_nat Ld" "Ld \<le> 16"
+          "\<exists>V. tab_ok dt (fold max dt 0) Ld V (pool_of t) (unat (heap_w32 t tdp)) (unat (huft_used_'' t)) \<and>
              (\<forall>v < length dt. dt ! v \<noteq> 0 \<longrightarrow> V (idx dt v) = symv (heap_w16 y1) 0 DBp DEp v)"
           "pool_valid t" "\<forall>x \<le> unat (huft_used_'' y). pool_of t x = pool_of y1 x"
+          "\<forall>p. p \<noteq> tdp \<longrightarrow> p \<noteq> mptr bdp \<longrightarrow> heap_w32 t p = heap_w32 y1 p"
           using q unfolding Ld_def by simp_all
         have fr: "\<forall>x \<le> unat (huft_used_'' y). pool_of t x = pool_of y x"
           using q1(7) pl1 by simp
-        obtain Vd where tdab: "tab_ok dt (fold max dt 0) Ld Vd (pool_of t) (unat (huft_t_'' t)) (unat (huft_used_'' t))"
+        obtain Vd where tdab: "tab_ok dt (fold max dt 0) Ld Vd (pool_of t) (unat (heap_w32 t tdp)) (unat (huft_used_'' t))"
           and vd: "\<forall>v < length dt. dt ! v \<noteq> 0 \<longrightarrow> Vd (idx dt v) = symv (heap_w16 y1) 0 DBp DEp v"
           using q1(5) by blast
         have vd': "\<forall>v < length dt. dt ! v \<noteq> 0 \<longrightarrow> v < 30 \<longrightarrow> Vd (idx dt v) = dist_v v"
           using vd symv_dist_v[OF ct1] by simp
-        have dtab: "(\<exists>Gd Vd ud. tab_ok dt Gd Ld Vd (pool_of t) (unat (huft_t_'' t)) ud \<and>
+        have dtab: "(\<exists>Gd Vd ud. tab_ok dt Gd Ld Vd (pool_of t) (unat (heap_w32 t tdp)) ud \<and>
             (\<forall>v < length dt. dt ! v \<noteq> 0 \<longrightarrow> v < 30 \<longrightarrow> Vd (idx dt v) = dist_v v)) \<or> (\<forall>x \<in> set dt. x = 0)"
           using tdab vd' by blast
         show ?thesis
           unfolding q1(1)
           apply (simp only: Result_eq_Result Result_neq_Exn simp_thms prod.case case_exception_or_result_Result)
-          using fin[OF q1(2) fr q1(6) q1(3,4) dtab] by simp
+          using fin[OF q1(2) fr q1(6) q1(3,4) q1(8) dtab] by simp
       qed
       done
   qed
@@ -1035,17 +1080,22 @@ lemma dyn_tail_correct:
     and lz: "lz_decode ts os = Some os'" and room: "length obs + length os' \<le> out_lim"
     and us: "unat (huft_used_'' y) = u" "u \<le> 5317" and pv: "pool_valid y" and ct: "ctabs_ok y"
     and eb: "i' + 24 \<le> 8 * length cs"
-  shows "dyn_tail nl nd \<bullet> y \<lbrace>\<lambda>r t.
-    (r = Exn 0 \<and> dec_state cs obs i' os' t \<and> dst_cap_'' t = dst_cap_'' y \<and> pool_valid t \<and> ble t = ble y)\<rbrace>"
+    and v: "IS_VALID(32 word) y tlp" "IS_VALID(32 word) y tdp" "IS_VALID(32 word) y (mptr blp)" "IS_VALID(32 word) y (mptr bdp)"
+    and ne: "tlp \<noteq> tdp" "tlp \<noteq> mptr blp" "tdp \<noteq> mptr blp" "tlp \<noteq> mptr bdp" "tdp \<noteq> mptr bdp" "mptr blp \<noteq> mptr bdp"
+  shows "dyn_tail tlp tdp blp bdp nl nd \<bullet> y \<lbrace>\<lambda>r t.
+    (r = Exn 0 \<and> dec_state cs obs i' os' t \<and> dst_cap_'' t = dst_cap_'' y \<and> pool_valid t \<and> ble t = ble y \<and>
+     (\<forall>p. p \<noteq> tlp \<longrightarrow> p \<noteq> tdp \<longrightarrow> p \<noteq> mptr blp \<longrightarrow> p \<noteq> mptr bdp \<longrightarrow> heap_w32 t p = heap_w32 y p))\<rbrace>"
 proof -
-  define y1 where "y1 = huft_m_''_update (\<lambda>old. lbits) y"
+  define y1 where "y1 = heap_w32_update (\<lambda>h. h(mptr blp := UCAST(32 signed \<rightarrow> 32) lbits)) y"
+  have vy1: "IS_VALID(32 word) y1 tlp" "IS_VALID(32 word) y1 (mptr blp)"
+    using v by (simp_all add: y1_def)
   have lt1: "lt = map (\<lambda>i. aview (ll_'' y1) (unat (0 :: 32 word) + i)) [0..<unat nl]"
     using lt by (simp add: y1_def)
   have n: "1 \<le> unat nl" "unat (0 :: 32 word) + unat nl \<le> 316" "unat nl \<le> 288"
     using nl by simp_all
   have nz: "\<exists>x \<in> set lt. x \<noteq> 0"
     by (rule inflate_codes_nz[OF sp])
-  have m: "huft_m_'' y1 = of_nat 9" "1 \<le> (9::nat)" "(9::nat) \<le> 9"
+  have m: "slv y1 blp = of_nat 9" "1 \<le> (9::nat)" "(9::nat) \<le> 9"
     by (simp_all add: y1_def lbits_def)
   have mm: "8 \<le> (9::nat) \<or> length lt < 2 ^ Suc 9"
     by simp
@@ -1067,7 +1117,7 @@ proof -
     using pv by (simp add: y1_def pool_valid_upd)
   have Nl: "length lt \<le> 288"
     using lt nl by simp
-  note ob = ok_build[OF lt1 n hl nz m mm _ Nl _ sy us1 pv1, simplified]
+  note ob = ok_build[OF lt1 n hl nz m mm _ Nl _ sy us1 pv1 vy1 ne(2), simplified]
   show ?thesis
     unfolding dyn_tail_split
     apply runs_to_vcg
@@ -1078,12 +1128,17 @@ proof -
     subgoal premises q for r t
     proof -
       define Ll where "Ll = min (max 9 (LEAST k. 1 \<le> k \<and> count_list lt k \<noteq> 0)) (fold max lt 0)"
-      have q1: "r = Result 0" "hbe t = hbe y1" "huft_m_'' t = of_nat Ll" "Ll \<le> 16"
-        "\<exists>V. tab_ok lt (fold max lt 0) Ll V (pool_of t) (unat (huft_t_'' t)) (unat (huft_used_'' t)) \<and>
+      have q1: "r = Result 0" "hbe t = hbe y1" "slv t blp = of_nat Ll" "Ll \<le> 16"
+        "\<exists>V. tab_ok lt (fold max lt 0) Ll V (pool_of t) (unat (heap_w32 t tlp)) (unat (huft_used_'' t)) \<and>
            (\<forall>v < length lt. lt ! v \<noteq> 0 \<longrightarrow> V (idx lt v) = symv (heap_w16 y1) 257 LBp LEp v)"
         "unat (huft_used_'' t) \<le> 15190" "pool_valid t"
+        "\<forall>p. p \<noteq> tlp \<longrightarrow> p \<noteq> mptr blp \<longrightarrow> heap_w32 t p = heap_w32 y1 p"
         using q tb_values(1) us(2) unfolding Ll_def by simp_all
-      obtain Vl where tl: "tab_ok lt (fold max lt 0) Ll Vl (pool_of t) (unat (huft_t_'' t)) (unat (huft_used_'' t))"
+      have htt: "heap_typing t = heap_typing y"
+        using hbe_typing[OF q1(2)] by (simp add: y1_def)
+      have vt: "IS_VALID(32 word) t tdp" "IS_VALID(32 word) t (mptr bdp)"
+        using v htt by simp_all
+      obtain Vl where tl: "tab_ok lt (fold max lt 0) Ll Vl (pool_of t) (unat (heap_w32 t tlp)) (unat (huft_used_'' t))"
         and vl: "\<forall>v < length lt. lt ! v \<noteq> 0 \<longrightarrow> Vl (idx lt v) = symv (heap_w16 y1) 257 LBp LEp v"
         using q1(5) by blast
       have vl': "\<forall>v < length lt. lt ! v \<noteq> 0 \<longrightarrow> v < 286 \<longrightarrow> Vl (idx lt v) = lit_v v"
@@ -1104,16 +1159,13 @@ proof -
         using room ctt by simp
       have nd': "1 \<le> unat nd" "unat nd \<le> 30" "unat nl + unat nd \<le> 316"
         using nl nd by simp_all
-      have sd: "sint (huft_m_'' t) = int Ll"
-        unfolding q1(3) by (rule sint_of_nat_small) (use q1(4) in simp)
-      note dd = dyn_dist_correct[OF dt' nd' hd tl vl' q1(4) stt sp lz roomt q1(6,7) cto eb]
+      note dd = dyn_dist_correct[OF dt' nd' hd tl vl' q1(4) stt sp lz roomt q1(6,7) cto eb q1(3) vt ne(1,4) ne(3)[symmetric] ne(6,5)]
       show ?thesis
         unfolding q1(1)
         apply (simp only: Result_eq_Result Result_neq_Exn simp_thms prod.case case_exception_or_result_Result)
         apply runs_to_vcg
-        apply (simp only: sd)
         apply (rule runs_to_weaken[OF dd])
-        using ctt bt by auto
+        using ctt bt q1(8) by (auto simp: y1_def)
     qed
     done
 qed
@@ -1132,14 +1184,17 @@ proof -
     by (rule ctabs_ok_cong)
 qed
 
-theorem inflate_dynamic'_correct:
+lemma dyn_body_correct:
   fixes s :: lifted_globals
   assumes st: "dec_state cs obs i os s" and sp: "inflate_dynamic (bytes_bits cs) i = Some (ts, i')"
     and lz: "lz_decode ts os = Some os'" and room: "length obs + length os' \<le> out_lim"
     and us: "unat (huft_used_'' s) = used" "used \<le> 4000" and pv: "pool_valid s" and ct: "ctabs_ok s"
     and eb: "i' + 24 \<le> 8 * length cs"
-  shows "inflate_dynamic' \<bullet> s \<lbrace>\<lambda>r t.
-    (r = Result 0 \<and> dec_state cs obs i' os' t \<and> dst_cap_'' t = dst_cap_'' s \<and> pool_valid t \<and> ble t = ble s)\<rbrace>"
+    and v: "IS_VALID(32 word) s tlp" "IS_VALID(32 word) s tdp" "IS_VALID(32 word) s (mptr blp)" "IS_VALID(32 word) s (mptr bdp)"
+    and ne: "tlp \<noteq> tdp" "tlp \<noteq> mptr blp" "tdp \<noteq> mptr blp" "tlp \<noteq> mptr bdp" "tdp \<noteq> mptr bdp" "mptr blp \<noteq> mptr bdp"
+  shows "dyn_body tlp tdp blp bdp \<bullet> s \<lbrace>\<lambda>r t.
+    (r = Result 0 \<and> dec_state cs obs i' os' t \<and> dst_cap_'' t = dst_cap_'' s \<and> pool_valid t \<and> ble t = ble s \<and>
+     (\<forall>p. p \<noteq> tlp \<longrightarrow> p \<noteq> tdp \<longrightarrow> p \<noteq> mptr blp \<longrightarrow> p \<noteq> mptr bdp \<longrightarrow> heap_w32 t p = heap_w32 s p))\<rbrace>"
   using sp
 proof (cases rule: inflate_dynamic_SomeE)
   case (1 hl i1 hd i2 hc i3 cl i4 lens i5)
@@ -1156,7 +1211,7 @@ proof (cases rule: inflate_dynamic_SomeE)
   have g3: "get_bits (bytes_bits cs) i2 (unat (4 :: 32 word)) = Some (hc, i3)"
     using 1(3) by simp
   show ?thesis
-    unfolding inflate_dynamic_eq
+    unfolding dyn_body_def
     apply runs_to_vcg
     apply (fold w_def)
     apply (rule runs_to_weaken[OF NBU_field[OF st0 oc W5 M5 g1]])
@@ -1200,6 +1255,8 @@ proof (cases rule: inflate_dynamic_SomeE)
                 using uNL uND 1(4,5) by (simp add: word_less_nat_alt)
               have e3s: "dec_erase (oerase u3) = dec_erase (oerase s)"
                 using e3 e2 e1 by simp
+              have hw3: "heap_w32 u3 = heap_w32 s"
+                using arg_cong[OF e3s, of heap_w32] by (simp add: dec_erase_def oerase_def)
               have gl: "get_bits_list (bytes_bits cs) i3 3 (unat (4 + of_nat hc :: 32 word)) = Some (cl, i4)"
                 using 1(6) uNB by simp
               show ?thesis
@@ -1208,12 +1265,14 @@ proof (cases rule: inflate_dynamic_SomeE)
                 apply runs_to_vcg
                 subgoal using cnd by simp
                 subgoal using cnd by simp
-                apply (rule runs_to_weaken[OF bl_loop1[OF st3 o3 gl nb19]])
+                apply (rule runs_to_weaken[OF runs_to_partial_add[OF bl_loop1[OF st3 o3 gl nb19]
+                      wst_frame[where P = "\<lambda>_. True", OF wst_bl_loop]]])
                 subgoal premises p4 for r4 u4
                 proof -
                   obtain b4 k4 where r4: "r4 = Result (b4, 4 + of_nat hc, k4)" and st4: "dec_statel cs obs i4 os b4 k4 w u4"
                     and o4: "outcnt_'' u4 = w \<or> src_eof_'' u4 \<noteq> 0 \<and> outcnt_'' u4 = 0" and l4: "loerase u4 = loerase u3"
                     and a4: "\<forall>k < unat (4 + of_nat hc :: 32 word). aview (ll_'' u4) (Deflate_Spec.border ! k) = cl ! k"
+                    and hw4: "\<forall>q. True \<longrightarrow> heap_w32 u4 q = heap_w32 u3 q"
                     using p4 by blast
                   show ?thesis
                     unfolding r4
@@ -1264,7 +1323,9 @@ proof (cases rule: inflate_dynamic_SomeE)
                         using st4 o4 unfolding u5 by simp_all
                       have l5: "loerase u5 = loerase s"
                         using l4 loerase_dec[OF e3s] unfolding u5 by simp
-                      define y1 where "y1 = huft_m_''_update (\<lambda>old. 7) u5"
+                      have hw5: "heap_w32 u5 = heap_w32 s"
+                        using hw4 hw3 unfolding u5 by (simp add: fun_eq_iff)
+                      define y1 where "y1 = heap_w32_update (\<lambda>h. h(mptr blp := 7)) u5"
                       have ls: "bl_lens cl = map (\<lambda>i. aview (ll_'' y1) (unat (0 :: 32 word) + i)) [0..<unat (0x13 :: 32 word)]"
                         by (rule nth_equalityI) (simp_all add: bt y1_def)
                       have n: "1 \<le> unat (0x13 :: 32 word)" "unat (0 :: 32 word) + unat (0x13 :: 32 word) \<le> 316"
@@ -1276,8 +1337,12 @@ proof (cases rule: inflate_dynamic_SomeE)
                         using 1(8) .
                       have nz: "\<exists>x \<in> set (bl_lens cl). x \<noteq> 0"
                         by (rule read_lens_nz[OF rl]) simp
-                      have m: "huft_m_'' y1 = of_nat 7" "1 \<le> (7::nat)" "(7::nat) \<le> 9"
+                      have m: "slv y1 blp = of_nat 7" "1 \<le> (7::nat)" "(7::nat) \<le> 9"
                         by (simp_all add: y1_def)
+                      have ht5: "heap_typing u5 = heap_typing s"
+                        by (rule loerase_typing[OF l5])
+                      have vy1: "IS_VALID(32 word) y1 tlp" "IS_VALID(32 word) y1 (mptr blp)"
+                        using v ht5 by (simp_all add: y1_def)
                       have mm: "8 \<le> (7::nat) \<or> length (bl_lens cl) < 2 ^ Suc 7"
                         by simp
                       have sy: "\<forall>k. unat (0x13 :: 32 word) + k < unat (0x13 :: 32 word) \<longrightarrow>
@@ -1295,7 +1360,7 @@ proof (cases rule: inflate_dynamic_SomeE)
                         by simp
                       have G7: "fold max (bl_lens cl) 0 \<le> 7"
                         using fold_max_in[of "bl_lens cl" 0] le7 by auto
-                      note ob = ok_build[OF ls n 1(7) nz m mm _ Nl _ sy us1 pv1, simplified]
+                      note ob = ok_build[OF ls n 1(7) nz m mm _ Nl _ sy us1 pv1 vy1 ne(2), simplified]
                       show ?thesis
                         unfolding r5
                         apply (simp only: Result_eq_Result res_exc_triv simp_thms prod.case case_exception_or_result_Result)
@@ -1305,34 +1370,52 @@ proof (cases rule: inflate_dynamic_SomeE)
                         subgoal premises q for r6 t6
                         proof -
                           define L where "L = min (max 7 (LEAST k. 1 \<le> k \<and> count_list (bl_lens cl) k \<noteq> 0)) (fold max (bl_lens cl) 0)"
-                          have q1: "r6 = Result 0" "hbe t6 = hbe y1" "huft_m_'' t6 = of_nat L" "L \<le> 16"
+                          have q1: "r6 = Result 0" "hbe t6 = hbe y1" "slv t6 blp = of_nat L" "L \<le> 16"
                             "fold max (bl_lens cl) 0 \<le> 7 \<longrightarrow> L = fold max (bl_lens cl) 0"
-                            "\<exists>V. tab_ok (bl_lens cl) (fold max (bl_lens cl) 0) L V (pool_of t6) (unat (huft_t_'' t6)) (unat (huft_used_'' t6)) \<and>
+                            "\<exists>V. tab_ok (bl_lens cl) (fold max (bl_lens cl) 0) L V (pool_of t6) (unat (heap_w32 t6 tlp)) (unat (huft_used_'' t6)) \<and>
                                (\<forall>v < length (bl_lens cl). bl_lens cl ! v \<noteq> 0 \<longrightarrow> V (idx (bl_lens cl) v) = symv (heap_w16 y1) 0x13 NULL NULL v)"
                             "unat (huft_used_'' t6) \<le> used + tb 19 15 7" "pool_valid t6"
+                            "\<forall>p. p \<noteq> tlp \<longrightarrow> p \<noteq> mptr blp \<longrightarrow> heap_w32 t6 p = heap_w32 y1 p"
                             using q unfolding L_def by simp_all
                           have LG: "L = fold max (bl_lens cl) 0"
                             using q1(5) G7 by simp
-                          obtain V where tV: "tab_ok (bl_lens cl) (fold max (bl_lens cl) 0) L V (pool_of t6) (unat (huft_t_'' t6)) (unat (huft_used_'' t6))"
+                          obtain V where tV: "tab_ok (bl_lens cl) (fold max (bl_lens cl) 0) L V (pool_of t6) (unat (heap_w32 t6 tlp)) (unat (huft_used_'' t6))"
                             and vV: "\<forall>v < length (bl_lens cl). bl_lens cl ! v \<noteq> 0 \<longrightarrow> V (idx (bl_lens cl) v) = symv (heap_w16 y1) 0x13 NULL NULL v"
                             using q1(6) by blast
                           have vv: "\<forall>v < length (bl_lens cl). bl_lens cl ! v \<noteq> 0 \<longrightarrow> V (idx (bl_lens cl) v) = (16, v)"
                             using vV symv_bl by simp
-                          have tabs: "bl_tab (bl_lens cl) (nat (int L)) (huft_t_'' t6) (pool_of t6)"
+                          have tabs: "bl_tab (bl_lens cl) (nat (int L)) (heap_w32 t6 tlp) (pool_of t6)"
                             unfolding bl_tab_def
                             by (intro exI[of _ "fold max (bl_lens cl) 0"] exI[of _ V] exI[of _ "unat (huft_used_'' t6)"])
                               (use tV LG vv in simp)
-                          have t0: "huft_t_'' t6 \<noteq> 0"
+                          have t0: "heap_w32 t6 tlp \<noteq> 0"
                           proof -
-                            obtain V where "tab_ok (bl_lens cl) (fold max (bl_lens cl) 0) L V (pool_of t6) (unat (huft_t_'' t6)) (unat (huft_used_'' t6))"
+                            obtain V where "tab_ok (bl_lens cl) (fold max (bl_lens cl) 0) L V (pool_of t6) (unat (heap_w32 t6 tlp)) (unat (huft_used_'' t6))"
                               using q1(6) by blast
-                            then have "2 \<le> unat (huft_t_'' t6)"
+                            then have "2 \<le> unat (heap_w32 t6 tlp)"
                               by (rule tab_ok_pos)
                             then show ?thesis
                               by (auto simp: unat_eq_zero)
                           qed
-                          have sd: "sint (huft_m_'' t6) = int L"
-                            unfolding q1(3) by (rule sint_of_nat_small) (use q1(4) in simp)
+                          have hw6: "heap_w32 t6 (mptr blp) = of_nat L"
+                            using q1(3) by simp
+                          have uL: "unat (of_nat L :: 32 word) = L"
+                            using q1(4) by (simp add: unat_of_nat_eq)
+                          have sl6: "rl_slots tlp blp tdp (heap_w32 t6 tlp) (int L) t6"
+                            using hw6 ne by (simp add: rl_slots_def)
+                          have mm6: "UCAST(16 \<rightarrow> 32) (mask_bits.[unat (heap_w32 t6 (mptr blp))]) = UCAST(16 \<rightarrow> 32) (mask_bits.[nat (int L)])"
+                            using hw6 uL by simp
+                          have g6: "UCAST(32 \<rightarrow> 32 signed) (heap_w32 t6 (mptr blp)) <s 0x11"
+                            "uint (heap_w32 t6 (mptr blp)) \<le> INT_MAX"
+                          proof -
+                            have "uint (of_nat L :: 32 word) = int L"
+                              using uL by (metis uint_nat)
+                            moreover have "sint (UCAST(32 \<rightarrow> 32 signed) (of_nat L :: 32 word)) = int L"
+                              using q1(4) sint_of_nat_small[of L] by simp
+                            ultimately show "UCAST(32 \<rightarrow> 32 signed) (heap_w32 t6 (mptr blp)) <s 0x11"
+                              "uint (heap_w32 t6 (mptr blp)) \<le> INT_MAX"
+                              using hw6 q1(4) by (simp_all add: word_sless_alt INT_MAX_def)
+                          qed
                           have stt: "dec_statel cs obs i4 os b4 k4 w t6"
                             using dec_statel_hbe[OF q1(2)] st5 by (simp add: y1_def)
                           have ot: "outcnt_'' t6 = w \<or> src_eof_'' t6 \<noteq> 0 \<and> outcnt_'' t6 = 0"
@@ -1350,10 +1433,11 @@ proof (cases rule: inflate_dynamic_SomeE)
                             apply (simp only: Result_eq_Result res_exc_triv simp_thms prod.case case_exception_or_result_Result)
                             apply runs_to_vcg
                             subgoal using t0 by simp
-                            subgoal using sd q1(4) by simp
-                            subgoal using sd by simp
-                            apply (simp only: sd)
-                            apply (rule runs_to_weaken[OF rl_loop[OF tabs length_bl_lens bL stt ot rl' n316]])
+                            subgoal using g6 by simp
+                            subgoal using g6 by simp
+                            apply (rule runs_to_weaken[OF runs_to_partial_add[OF rl_loop[OF tabs length_bl_lens bL stt ot rl' n316 sl6 mm6]
+                                  wst_frame[where P = "\<lambda>q. q \<noteq> tdp", OF wst_rl_loop]]])
+                            subgoal by simp
                             subgoal premises p7 for r7 t7
                             proof -
                               obtain b7 i7 k7 l7 where r7: "r7 = Result (b7, i7, k7, l7)"
@@ -1361,6 +1445,7 @@ proof (cases rule: inflate_dynamic_SomeE)
                                 and len: "length lens = unat (0x102 + (word_of_nat hl + word_of_nat hd) :: 32 word)"
                                 and av: "\<forall>k < unat (0x102 + (word_of_nat hl + word_of_nat hd) :: 32 word). aview (ll_'' t7) k = lens ! k"
                                 and l7: "loerase t7 = loerase t6"
+                                and hw7: "\<forall>q. q \<noteq> tdp \<longrightarrow> heap_w32 t7 q = heap_w32 t6 q"
                                 using p7 by blast
                               define t8 where "t8 = bk_''_update (\<lambda>old. k7) (bb_''_update (\<lambda>old. b7) t7)"
                               have e70: "src_eof_'' t7 = 0"
@@ -1408,14 +1493,22 @@ proof (cases rule: inflate_dynamic_SomeE)
                                 using ctabs_ok_hbe[OF q1(2)] ctabs_ok_lerase[OF l5] ct by (simp add: y1_def)
                               have ctab8: "ctabs_ok t8"
                                 using ctabs_ok_lerase[OF l7] ct6 by (simp add: t8_def ctabs_ok_def tab16_def)
-                              note DT = dyn_tail_correct[OF lt8 dt8 nlb ndb hl' hd' st8 sp8 lz room8 us8 pv8 ctab8 eb]
+                              have ht8: "heap_typing t8 = heap_typing s"
+                                using loerase_typing[OF l7] hbe_typing[OF q1(2)] ht5 by (simp add: t8_def y1_def)
+                              have v8: "IS_VALID(32 word) t8 tlp" "IS_VALID(32 word) t8 tdp" "IS_VALID(32 word) t8 (mptr blp)"
+                                "IS_VALID(32 word) t8 (mptr bdp)"
+                                using v ht8 by simp_all
+                              note DT = dyn_tail_correct[OF lt8 dt8 nlb ndb hl' hd' st8 sp8 lz room8 us8 pv8 ctab8 eb v8 ne]
+                              have hw8: "\<forall>p. p \<noteq> tlp \<longrightarrow> p \<noteq> tdp \<longrightarrow> p \<noteq> mptr blp \<longrightarrow> p \<noteq> mptr bdp \<longrightarrow>
+                                  heap_w32 t8 p = heap_w32 s p"
+                                using hw7 q1(9) hw5 by (simp add: t8_def y1_def)
                               show ?thesis
                                 unfolding r7
                                 apply (simp only: Result_eq_Result Result_neq_Exn simp_thms prod.case case_exception_or_result_Result)
                                 apply runs_to_vcg
                                 apply (fold t8_def)
                                 apply (rule runs_to_weaken[OF DT])
-                                using ct8 b8 by auto
+                                using ct8 b8 hw8 by auto
                             qed
                             done
                         qed
@@ -1430,6 +1523,38 @@ proof (cases rule: inflate_dynamic_SomeE)
         done
     qed
     done
+qed
+
+theorem inflate_dynamic'_correct:
+  fixes s :: lifted_globals
+  assumes st: "dec_state cs obs i os s" and sp: "inflate_dynamic (bytes_bits cs) i = Some (ts, i')"
+    and lz: "lz_decode ts os = Some os'" and room: "length obs + length os' \<le> out_lim"
+    and us: "unat (huft_used_'' s) = used" "used \<le> 4000" and pv: "pool_valid s" and ct: "ctabs_ok s"
+    and eb: "i' + 24 \<le> 8 * length cs"
+  shows "inflate_dynamic' \<bullet> s \<lbrace>\<lambda>r t.
+    (r = Result 0 \<and> dec_state cs obs i' os' t \<and> dst_cap_'' t = dst_cap_'' s \<and> pool_valid t \<and> ble t = ble s \<and>
+     (\<forall>p. IS_VALID(32 word) s p \<longrightarrow> heap_w32 t p = heap_w32 s p))\<rbrace>"
+proof -
+  have "inflate_dynamic' \<bullet> s \<lbrace>\<lambda>r t.
+    (r = Result 0 \<and> dec_state cs obs i' os' t \<and> dst_cap_'' t = dst_cap_'' s \<and> pool_valid t) \<and> ble t = ble s \<and>
+     (\<forall>p. IS_VALID(32 word) s p \<longrightarrow> heap_w32 t p = heap_w32 s p)\<rbrace>"
+    unfolding inflate_dynamic_eq
+    apply (rule stack4_wrap)
+    subgoal premises Y for y tlp tdp blp bdp
+    proof -
+      note TY = stk_transport[OF Y(1) Y(2)]
+      have sy: "dec_state cs obs i os y" "unat (huft_used_'' y) = used" "pool_valid y" "ctabs_ok y"
+        "dst_cap_'' y = dst_cap_'' s"
+        using TY st us pv ct by simp_all
+      show ?thesis
+        by (rule runs_to_weaken[OF dyn_body_correct[OF sy(1) sp lz room sy(2) us(2) sy(3,4) eb Y(3-12)]])
+          (use sy(5) in simp)
+    qed
+    subgoal premises Q for r u u'
+      using Q stk_transport[OF Q(2) Q(3)] by simp
+    done
+  then show ?thesis
+    by simp
 qed
 
 end

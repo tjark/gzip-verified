@@ -1,0 +1,33 @@
+diff --git a/thys/AutoCorres2/Polish.thy b/thys/AutoCorres2/Polish.thy
+--- a/thys/AutoCorres2/Polish.thy
++++ b/thys/AutoCorres2/Polish.thy
+@@ -1459,6 +1459,12 @@ fun derive_facts ctxt thm =
+     map mk_fact derived
+   end
+ 
++(* Net.match_term only gives candidates: it does not look at types and treats abstractions as
++   wildcards. E.g. the congruence rules for the stack allocation in different signed heap views
++   (which are lambda terms) are all retrieved. Keep only the rules whose lhs really matches. *)
++fun filter_matching thy trm =
++  filter (fn rule => Pattern.matches thy (Thm.term_of (lhs_of_rule rule), trm))
++
+ fun get_more_specific [] = NONE           
+   | get_more_specific [rule] = SOME rule
+   | get_more_specific (rule1::rules) =
+@@ -1480,7 +1486,7 @@ fun get_more_specific [] = NONE
+ fun matching_rule ctxt trm =
+   let
+     val rules = Data.get (Context.Proof ctxt) |> #rules
+-    val matches = Net.match_term rules trm
++    val matches = Net.match_term rules trm |> filter_matching (Proof_Context.theory_of ctxt) trm
+   in get_more_specific matches |> Option.map (transfer_rule ctxt) end
+ 
+ fun lookup_by_name tvars x =
+@@ -2037,6 +2043,7 @@ fun monad_state_conv (rule as {split_vars, ...}) ctxt ct =
+ fun monad_state_conv' (rules: rules) ctxt ct =
+   let
+     val matches0 = Net.match_term rules (Thm.term_of ct)
++      |> filter_matching (Proof_Context.theory_of ctxt) (Thm.term_of ct)
+   in
+     case get_more_specific matches0 of
+       NONE => Thm.reflexive ct

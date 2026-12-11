@@ -39,10 +39,10 @@ lemma gbl_codes_pre:
   fixes s u t :: lifted_globals and tr :: int and mx :: nat and ls :: "nat list"
   assumes ok: "descs_ok s" "0 \<le> d" "d < 3" and bp: "bt_post s d mxc u" and G: "gbl_post s d mxc u t"
     and tr_def: "tr = sint (dyn_tree_C (descs_'' s.[nat d]))" and mx_def: "mx = nat (sint (max_length_C (descs_'' s.[nat d])))"
-    and ls_def: "ls = map (\<lambda>k. unat (len_C (trees_'' t.[nat tr + k]))) [0..<Suc (nat mxc)]"
+    and ls_def: "ls = map (\<lambda>k. unat (Len (trees_'' t.[nat tr + k]))) [0..<Suc (nat mxc)]"
   shows "0 \<le> tr" "0 \<le> mxc" "tr + mxc < 991" "\<forall>x \<in> set ls. x \<le> mx" "mx \<le> 15" "kraft mx ls = 2 ^ mx" "kraft_ok ls"
     "\<forall>b \<le> 15. unat (bl_count_'' t.[b]) = bl_count ls b"
-    "\<forall>k \<le> nat mxc. freq_C (trees_'' s.[nat tr + k]) \<noteq> 0 \<longrightarrow> ls ! k \<noteq> 0"
+    "\<forall>k \<le> nat mxc. Freq (trees_'' s.[nat tr + k]) \<noteq> 0 \<longrightarrow> ls ! k \<noteq> 0"
 proof -
   define D where "D = descs_'' s.[nat d]"
   define E where "E = sint (elems_C D)"
@@ -51,13 +51,13 @@ proof -
     using bp unfolding bt_post_def Let_def D_def[symmetric] tr_def[symmetric, unfolded D_def[symmetric]] E_def[symmetric]
     by simp_all
   obtain S nd T where A: "aforest (nat E) S nd [T] (map (hv u) [Suc (nat (sint (heap_max_'' u)))..<573]) (dad tr u)"
-      "nat mxc \<in> S" "\<forall>x \<in> S. x \<le> nat mxc" "\<forall>k < nat E. freq_C (trees_'' s.[nat tr + k]) \<noteq> 0 \<longrightarrow> k \<in> S"
-      "\<forall>k < nat E. k \<notin> S \<longrightarrow> len_C (trees_'' u.[nat tr + k]) = 0" "gb_post tr mx S T u t"
+      "nat mxc \<in> S" "\<forall>x \<in> S. x \<le> nat mxc" "\<forall>k < nat E. Freq (trees_'' s.[nat tr + k]) \<noteq> 0 \<longrightarrow> k \<in> S"
+      "\<forall>k < nat E. k \<notin> S \<longrightarrow> Len (trees_'' u.[nat tr + k]) = 0" "gb_post tr mx S T u t"
     using G unfolding gbl_post_def Let_def D_def[symmetric] tr_def[symmetric, unfolded D_def[symmetric]]
       E_def[symmetric] mx_def[symmetric, unfolded D_def[symmetric]] by blast
   note af = aforest_facts[OF A(1)]
   note Gp = A(6)[unfolded gb_post_def]
-  have Gfr: "\<forall>i < 991. i \<notin> (\<lambda>x. nat tr + x) ` set (ids T) \<longrightarrow> len_C (trees_'' t.[i]) = len_C (trees_'' u.[i])"
+  have Gfr: "\<forall>i < 991. i \<notin> (\<lambda>x. nat tr + x) ` set (ids T) \<longrightarrow> Len (trees_'' t.[i]) = Len (trees_'' u.[i])"
     using Gp by (elim conjE) assumption
   have Glen: "\<forall>x \<in> S. 1 \<le> lenf tr t x \<and> lenf tr t x \<le> mx"
     using Gp by (elim conjE) assumption
@@ -160,10 +160,10 @@ proof -
         using Gbl b False by (simp add: bl_count_def)
     qed
   qed
-  show "\<forall>k \<le> nat mxc. freq_C (trees_'' s.[nat tr + k]) \<noteq> 0 \<longrightarrow> ls ! k \<noteq> 0"
+  show "\<forall>k \<le> nat mxc. Freq (trees_'' s.[nat tr + k]) \<noteq> 0 \<longrightarrow> ls ! k \<noteq> 0"
   proof (intro allI impI)
     fix k
-    assume k: "k \<le> nat mxc" "freq_C (trees_'' s.[nat tr + k]) \<noteq> 0"
+    assume k: "k \<le> nat mxc" "Freq (trees_'' s.[nat tr + k]) \<noteq> 0"
     then have "k \<in> S"
       using A(4) le_less_trans[OF k(1) mEn] by simp
     then show "ls ! k \<noteq> 0"
@@ -172,11 +172,11 @@ proof -
 qed
 
 definition codes_post :: "int \<Rightarrow> int \<Rightarrow> lifted_globals \<Rightarrow> lifted_globals \<Rightarrow> bool" where
-  "codes_post tr mxc t t' \<longleftrightarrow> (let ls = map (\<lambda>k. unat (len_C (trees_'' t.[nat tr + k]))) [0..<Suc (nat mxc)] in
+  "codes_post tr mxc t t' \<longleftrightarrow> (let ls = map (\<lambda>k. unat (Len (trees_'' t.[nat tr + k]))) [0..<Suc (nat mxc)] in
      \<exists>tr'. t' = trees_''_update (\<lambda>_. tr') t \<and>
-       (\<forall>i < 991. code_C_update (\<lambda>_. 0) (tr'.[i]) = code_C_update (\<lambda>_. 0) (trees_'' t.[i])) \<and>
+       (\<forall>i < 991. Code_update (\<lambda>_. 0) (tr'.[i]) = Code_update (\<lambda>_. 0) (trees_'' t.[i])) \<and>
        (\<forall>i < 991. (i < nat tr \<or> nat tr + nat mxc < i) \<longrightarrow> tr'.[i] = trees_'' t.[i]) \<and>
-       (\<forall>k \<le> nat mxc. ls ! k \<noteq> 0 \<longrightarrow> code_ok ls k (code_C (tr'.[nat tr + k]))))"
+       (\<forall>k \<le> nat mxc. ls ! k \<noteq> 0 \<longrightarrow> code_ok ls k (Code (tr'.[nat tr + k]))))"
 
 theorem bt_tail_correct:
   fixes s u :: lifted_globals
@@ -192,7 +192,7 @@ theorem bt_tail_correct:
     have r: "r = Result ()" and G: "gbl_post s d mxc u t" and Bn: "gbl_bnd s d t"
       using p by simp_all
     note C = gbl_codes_pre[OF ok bp G refl refl refl]
-    have l15: "\<forall>x \<in> set (map (\<lambda>k. unat (len_C (trees_'' t.[nat (sint (dyn_tree_C (descs_'' s.[nat d]))) + k]))) [0..<Suc (nat mxc)]). x \<le> 15"
+    have l15: "\<forall>x \<in> set (map (\<lambda>k. unat (Len (trees_'' t.[nat (sint (dyn_tree_C (descs_'' s.[nat d]))) + k]))) [0..<Suc (nat mxc)]). x \<le> 15"
       using C(4,5) by fastforce
     show ?thesis
       unfolding r

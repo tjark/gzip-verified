@@ -100,7 +100,7 @@ proof -
     apply (rule exI[of _ "heap_'' s"])
     by (simp add: v_def H_def)
   show ?thesis
-    unfolding pqdownheap'_def
+    unfolding pqdownheap'_def ct_norm
     apply runs_to_vcg
     subgoal using k hl by simp
     subgoal using k by simp

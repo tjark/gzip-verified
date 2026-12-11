@@ -174,16 +174,22 @@ static int near extra_blbits[BL_CODES]/* extra bits for each bit length code */
  * Local data
  */
 
-/* Data structure describing a single value and its code string.
- * (T11) Without the unions fc (freq, code) and dl (dad, len), and so without
- * the macros Freq, Code, Dad and Len: the fields are accessed directly.
- */
+/* Data structure describing a single value and its code string. */
 typedef struct ct_data {
-    ush  freq;       /* frequency count */
-    ush  code;       /* bit string */
-    ush  dad;        /* father node in Huffman tree */
-    ush  len;        /* length of bit string */
+    union {
+        ush  freq;       /* frequency count */
+        ush  code;       /* bit string */
+    } fc;
+    union {
+        ush  dad;        /* father node in Huffman tree */
+        ush  len;        /* length of bit string */
+    } dl;
 } ct_data;
+
+#define Freq fc.freq
+#define Code fc.code
+#define Dad  dl.dad
+#define Len  dl.len
 
 #define HEAP_SIZE (2*L_CODES+1)
 /* maximum heap size */
@@ -321,7 +327,7 @@ static void compress_block (int ltree, int dtree);
 
 
 #define send_code(c, tree) \
-   send_bits(trees[(tree) + (c)].code, trees[(tree) + (c)].len) /* (T9) */
+   send_bits(trees[(tree) + (c)].Code, trees[(tree) + (c)].Len) /* (T9) */
    /* Send a code of the given tree. c and tree must not have side effects */
 
 #define d_code(dist) \
@@ -354,7 +360,7 @@ ct_init (void)    /* (T1) */
     /* (T1) file_type = attr and (T1) file_method = methodp omitted */
     compressed_len = 0L;    /* (T1) without input_len */
 
-    if (trees[STATIC_DTREE + 0].len != 0) return; /* ct_init already called (T9) */
+    if (trees[STATIC_DTREE + 0].Len != 0) return; /* ct_init already called (T9) */
 
     /* Initialize the mapping length (0..255) -> length code (0..28) */
     length = 0;
@@ -390,10 +396,10 @@ ct_init (void)    /* (T1) */
     for (bits = 0; bits <= MAX_BITS; bits++) bl_count[bits] = 0;
     n = 0;
     /* (T9, T13) */
-    while (n <= 143) { trees[STATIC_LTREE + n++].len = 8; bl_count[8]++; }
-    while (n <= 255) { trees[STATIC_LTREE + n++].len = 9; bl_count[9]++; }
-    while (n <= 279) { trees[STATIC_LTREE + n++].len = 7; bl_count[7]++; }
-    while (n <= 287) { trees[STATIC_LTREE + n++].len = 8; bl_count[8]++; }
+    while (n <= 143) { trees[STATIC_LTREE + n++].Len = 8; bl_count[8]++; }
+    while (n <= 255) { trees[STATIC_LTREE + n++].Len = 9; bl_count[9]++; }
+    while (n <= 279) { trees[STATIC_LTREE + n++].Len = 7; bl_count[7]++; }
+    while (n <= 287) { trees[STATIC_LTREE + n++].Len = 8; bl_count[8]++; }
     /* Codes 286 and 287 do not exist, but we must include them in the
      * tree construction to get a canonical Huffman tree (longest code
      * all ones)
@@ -402,8 +408,8 @@ ct_init (void)    /* (T1) */
 
     /* The static distance tree is trivial: */
     for (n = 0; n < D_CODES; n++) {
-        trees[STATIC_DTREE + n].len = 5;                    /* (T9) */
-        trees[STATIC_DTREE + n].code = bi_reverse(n, 5);
+        trees[STATIC_DTREE + n].Len = 5;                    /* (T9) */
+        trees[STATIC_DTREE + n].Code = bi_reverse(n, 5);
     }
 
     /* Initialize the first block of the first file: */
@@ -419,11 +425,11 @@ init_block ()
     int n; /* iterates over tree elements */
 
     /* Initialize the trees. (T9) */
-    for (n = 0; n < L_CODES;  n++) trees[DYN_LTREE + n].freq = 0;
-    for (n = 0; n < D_CODES;  n++) trees[DYN_DTREE + n].freq = 0;
-    for (n = 0; n < BL_CODES; n++) trees[BL_TREE + n].freq = 0;
+    for (n = 0; n < L_CODES;  n++) trees[DYN_LTREE + n].Freq = 0;
+    for (n = 0; n < D_CODES;  n++) trees[DYN_DTREE + n].Freq = 0;
+    for (n = 0; n < BL_CODES; n++) trees[BL_TREE + n].Freq = 0;
 
-    trees[DYN_LTREE + END_BLOCK].freq = 1;              /* (T9) */
+    trees[DYN_LTREE + END_BLOCK].Freq = 1;              /* (T9) */
     opt_len = 0L; static_len = 0L;                      /* (T13) */
     last_lit = 0; last_dist = 0; last_flags = 0;        /* (T13) */
     flags = 0; flag_bit = 1;
@@ -450,8 +456,8 @@ init_block ()
  * the subtrees have equal frequency. This minimizes the worst case length.
  */
 #define smaller(tree, n, m) /* (T9) */ \
-   (trees[(tree) + (n)].freq < trees[(tree) + (m)].freq || \
-   (trees[(tree) + (n)].freq == trees[(tree) + (m)].freq && depth[n] <= depth[m]))
+   (trees[(tree) + (n)].Freq < trees[(tree) + (m)].Freq || \
+   (trees[(tree) + (n)].Freq == trees[(tree) + (m)].Freq && depth[n] <= depth[m]))
 
 /* ===========================================================================
  * Restore the heap property by moving down the tree starting at node k,
@@ -514,25 +520,24 @@ gen_bitlen (int desc)    /* (T9) */
     /* In a first pass, compute the optimal bit lengths (which may
      * overflow in the case of the bit length tree).
      */
-    trees[tree + heap[heap_max]].len = 0; /* root of the heap (T9) */
+    trees[tree + heap[heap_max]].Len = 0; /* root of the heap (T9) */
 
     for (h = heap_max+1; h < HEAP_SIZE; h++) {
         n = heap[h];
-        bits = trees[tree + trees[tree + n].dad].len + 1;       /* (T9) */
+        bits = trees[tree + trees[tree + n].Dad].Len + 1;       /* (T9) */
         if (bits > max_length) { bits = max_length; overflow++; } /* (T13) */
-        trees[tree + n].len = (ush)bits;                        /* (T9) */
+        trees[tree + n].Len = (ush)bits;                        /* (T9) */
         /* We overwrite tree[n].Dad which is no longer needed */
-        /* (T11) Not here: len and dad are separate fields. */
 
         if (n > max_code) continue; /* not a leaf node */
 
         bl_count[bits]++;
         xbits = 0;
         if (n >= base) xbits = extra[n-base];
-        f = trees[tree + n].freq;                               /* (T9) */
+        f = trees[tree + n].Freq;                               /* (T9) */
         opt_len += (ulg)f * (bits + xbits);
         if (stree != NO_TREE)                                   /* (T9) */
-            static_len += (ulg)f * (trees[stree + n].len + xbits);
+            static_len += (ulg)f * (trees[stree + n].Len + xbits);
     }
     if (overflow == 0) return;
 
@@ -561,10 +566,10 @@ gen_bitlen (int desc)    /* (T9) */
         while (n != 0) {
             m = heap[--h];
             if (m > max_code) continue;
-            if (trees[tree + m].len != (unsigned) bits) {       /* (T9) */
-                opt_len += ((long)bits-(long)trees[tree + m].len)
-                           *(long)trees[tree + m].freq;
-                trees[tree + m].len = (ush)bits;
+            if (trees[tree + m].Len != (unsigned) bits) {       /* (T9) */
+                opt_len += ((long)bits-(long)trees[tree + m].Len)
+                           *(long)trees[tree + m].Freq;
+                trees[tree + m].Len = (ush)bits;
             }
             n--;
         }
@@ -597,10 +602,10 @@ gen_codes (int tree, int max_code)    /* (T9) */
     }
 
     for (n = 0;  n <= max_code; n++) {
-        int len = trees[tree + n].len;                          /* (T9) */
+        int len = trees[tree + n].Len;                          /* (T9) */
         if (len == 0) continue;
         /* Now reverse the bits */
-        trees[tree + n].code = bi_reverse(next_code[len], len); /* (T9, T13) */
+        trees[tree + n].Code = bi_reverse(next_code[len], len); /* (T9, T13) */
         next_code[len]++;
     }
 }
@@ -632,12 +637,12 @@ build_tree (int desc)    /* (T9) */
     heap_len = 0; heap_max = HEAP_SIZE;    /* (T13) */
 
     for (n = 0; n < elems; n++) {
-        if (trees[tree + n].freq != 0) {    /* (T9) */
+        if (trees[tree + n].Freq != 0) {    /* (T9) */
             heap_len++;                     /* (T13) */
             heap[heap_len] = max_code = n;
             depth[n] = 0;
         } else {
-            trees[tree + n].len = 0;        /* (T9) */
+            trees[tree + n].Len = 0;        /* (T9) */
         }
     }
 
@@ -654,9 +659,9 @@ build_tree (int desc)    /* (T9) */
         } else {
             new = heap[heap_len] = 0;
         }
-        trees[tree + new].freq = 1;         /* (T9) */
+        trees[tree + new].Freq = 1;         /* (T9) */
         depth[new] = 0;
-        opt_len--; if (stree != NO_TREE) static_len -= trees[stree + new].len; /* (T9) */
+        opt_len--; if (stree != NO_TREE) static_len -= trees[stree + new].Len; /* (T9) */
         /* new is 0 or 1 so it does not have extra bits */
     }
     descs[desc].max_code = max_code;        /* (T9) */
@@ -678,9 +683,9 @@ build_tree (int desc)    /* (T9) */
         heap_max--; heap[heap_max] = m;
 
         /* Create a new node father of n and m (T9) */
-        trees[tree + node].freq = trees[tree + n].freq + trees[tree + m].freq;
+        trees[tree + node].Freq = trees[tree + n].Freq + trees[tree + m].Freq;
         depth[node] = (uch) (MAX(depth[n], depth[m]) + 1);
-        trees[tree + n].dad = trees[tree + m].dad = (ush)node;    /* (T9) */
+        trees[tree + n].Dad = trees[tree + m].Dad = (ush)node;    /* (T9) */
         /* and insert the new node in the heap */
         heap[SMALLEST] = node++;
         pqdownheap(tree, SMALLEST);
@@ -712,27 +717,27 @@ scan_tree (int tree, int max_code)    /* (T9) */
     int n;                     /* iterates over all tree elements */
     int prevlen = -1;          /* last emitted length */
     int curlen;                /* length of current code */
-    int nextlen = trees[tree + 0].len; /* length of next code (T9) */
+    int nextlen = trees[tree + 0].Len; /* length of next code (T9) */
     int count = 0;             /* repeat count of the current code */
     int max_count = 7;         /* max repeat count */
     int min_count = 4;         /* min repeat count */
 
     if (nextlen == 0) { max_count = 138; min_count = 3; }      /* (T13) */
-    trees[tree + max_code+1].len = (ush)0xffff; /* guard (T9) */
+    trees[tree + max_code+1].Len = (ush)0xffff; /* guard (T9) */
 
     for (n = 0; n <= max_code; n++) {
-        curlen = nextlen; nextlen = trees[tree + n+1].len;      /* (T9) */
+        curlen = nextlen; nextlen = trees[tree + n+1].Len;      /* (T9) */
         if (++count < max_count && curlen == nextlen) {
             continue;
         } else if (count < min_count) {
-            trees[BL_TREE + curlen].freq += count;              /* (T9) */
+            trees[BL_TREE + curlen].Freq += count;              /* (T9) */
         } else if (curlen != 0) {
-            if (curlen != prevlen) trees[BL_TREE + curlen].freq++; /* (T9) */
-            trees[BL_TREE + REP_3_6].freq++;                    /* (T9) */
+            if (curlen != prevlen) trees[BL_TREE + curlen].Freq++; /* (T9) */
+            trees[BL_TREE + REP_3_6].Freq++;                    /* (T9) */
         } else if (count <= 10) {
-            trees[BL_TREE + REPZ_3_10].freq++;                  /* (T9) */
+            trees[BL_TREE + REPZ_3_10].Freq++;                  /* (T9) */
         } else {
-            trees[BL_TREE + REPZ_11_138].freq++;                /* (T9) */
+            trees[BL_TREE + REPZ_11_138].Freq++;                /* (T9) */
         }
         count = 0; prevlen = curlen;
         if (nextlen == 0) {
@@ -757,7 +762,7 @@ send_tree (int tree, int max_code)    /* (T9) */
     int n;                     /* iterates over all tree elements */
     int prevlen = -1;          /* last emitted length */
     int curlen;                /* length of current code */
-    int nextlen = trees[tree + 0].len; /* length of next code (T9) */
+    int nextlen = trees[tree + 0].Len; /* length of next code (T9) */
     int count = 0;             /* repeat count of the current code */
     int max_count = 7;         /* max repeat count */
     int min_count = 4;         /* min repeat count */
@@ -766,7 +771,7 @@ send_tree (int tree, int max_code)    /* (T9) */
     if (nextlen == 0) { max_count = 138; min_count = 3; }      /* (T13) */
 
     for (n = 0; n <= max_code; n++) {
-        curlen = nextlen; nextlen = trees[tree + n+1].len;      /* (T9) */
+        curlen = nextlen; nextlen = trees[tree + n+1].Len;      /* (T9) */
         if (++count < max_count && curlen == nextlen) {
             continue;
         } else if (count < min_count) {
@@ -819,7 +824,7 @@ build_bl_tree ()
      * 3 but the actual value used is 4.)
      */
     for (max_blindex = BL_CODES-1; max_blindex >= 3; max_blindex--) {
-        if (trees[BL_TREE + bl_order[max_blindex]].len != 0) break; /* (T9) */
+        if (trees[BL_TREE + bl_order[max_blindex]].Len != 0) break; /* (T9) */
     }
     /* Update opt_len to include the bit length tree and counts */
     opt_len += 3*(max_blindex+1) + 5+5+4;
@@ -842,7 +847,7 @@ send_all_trees (int lcodes, int dcodes, int blcodes)
     send_bits(dcodes-1,   5);
     send_bits(blcodes-4,  4); /* not -3 as stated in appnote.txt */
     for (rank = 0; rank < blcodes; rank++) {
-        send_bits(trees[BL_TREE + bl_order[rank]].len, 3);  /* (T9) */
+        send_bits(trees[BL_TREE + bl_order[rank]].Len, 3);  /* (T9) */
     }
 
     send_tree (DYN_LTREE, lcodes-1); /* send the literal tree (T9) */
@@ -954,13 +959,13 @@ ct_tally (int dist, int lc)
     l_buf[last_lit] = (uch)lc; last_lit++;      /* (T13) */
     if (dist == 0) {
         /* lc is the unmatched char */
-        trees[DYN_LTREE + lc].freq++;           /* (T9) */
+        trees[DYN_LTREE + lc].Freq++;           /* (T9) */
     } else {
         /* Here, lc is the match length - MIN_MATCH */
         dist--;             /* dist = match distance - 1 */
 
-        trees[DYN_LTREE + length_code[lc]+LITERALS+1].freq++;  /* (T9) */
-        trees[DYN_DTREE + d_code(dist)].freq++;
+        trees[DYN_LTREE + length_code[lc]+LITERALS+1].Freq++;  /* (T9) */
+        trees[DYN_DTREE + d_code(dist)].Freq++;
 
         d_buf[last_dist] = (ush)dist; last_dist++;     /* (T13) */
         flags |= flag_bit;
@@ -979,7 +984,7 @@ ct_tally (int dist, int lc)
         ulg in_length = (ulg)strstart-block_start;
         int dcode;
         for (dcode = 0; dcode < D_CODES; dcode++) {
-            out_length += (ulg)trees[DYN_DTREE + dcode].freq    /* (T9) */
+            out_length += (ulg)trees[DYN_DTREE + dcode].Freq    /* (T9) */
                           *(5L+extra_dbits[dcode]);
         }
         out_length >>= 3;

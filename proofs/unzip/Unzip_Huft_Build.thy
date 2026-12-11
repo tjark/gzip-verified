@@ -13,36 +13,49 @@ text \<open>The fields that the main loop of \<open>huft_build\<close> changes.\
 
 definition bframe :: "lifted_globals \<Rightarrow> lifted_globals" where
   "bframe y = y\<lparr>heap_huft_C := undefined, hb_h_'' := 0, hb_w_'' := 0, hb_z_'' := 0, hb_q_'' := 0,
-     huft_used_'' := 0, huft_t_'' := 0, hb_u_'' := undefined, hb_x_'' := undefined, hb_i_'' := 0, hb_p_'' := 0,
+     huft_used_'' := 0, heap_w32 := (heap_w32 y)(hb_r_'' y := 0), hb_u_'' := undefined, hb_x_'' := undefined, hb_i_'' := 0, hb_p_'' := 0,
      hb_k_'' := 0, hb_t_'' := 0\<rparr>"
 
 lemma bframe_upd [simp]:
   "bframe (heap_huft_C_update f y) = bframe y" "bframe (hb_h_''_update f1 y) = bframe y"
   "bframe (hb_w_''_update f2 y) = bframe y" "bframe (hb_z_''_update f3 y) = bframe y"
   "bframe (hb_q_''_update f4 y) = bframe y" "bframe (huft_used_''_update f5 y) = bframe y"
-  "bframe (huft_t_''_update f6 y) = bframe y" "bframe (hb_u_''_update f7 y) = bframe y"
+  "bframe (hb_u_''_update f7 y) = bframe y"
   "bframe (hb_x_''_update f8 y) = bframe y" "bframe (hb_i_''_update f9 y) = bframe y"
   "bframe (hb_p_''_update f10 y) = bframe y" "bframe (hb_k_''_update f11 y) = bframe y"
   "bframe (hb_t_''_update f12 y) = bframe y"
   by (simp_all add: bframe_def)
 
+lemma bframe_w32 [simp]: "p = hb_r_'' y \<Longrightarrow> bframe (heap_w32_update (\<lambda>h. h(p := v)) y) = bframe y"
+  by (cases y) (simp add: bframe_def fun_eq_iff)
+
 lemma bframe_sel:
   assumes "bframe y = bframe y'"
   shows "hb_l_'' y = hb_l_'' y'" "hb_g_'' y = hb_g_'' y'" "hb_c_'' y = hb_c_'' y'" "hb_n_'' y = hb_n_'' y'"
     "hb_v_'' y = hb_v_'' y'" "hb_s_'' y = hb_s_'' y'" "hb_d_'' y = hb_d_'' y'" "hb_e_'' y = hb_e_'' y'" "heap_w16 y = heap_w16 y'" "IS_VALID(16 word) y = IS_VALID(16 word) y'" "huft_pool_'' y = huft_pool_'' y'"
-    "IS_VALID(huft_C) y = IS_VALID(huft_C) y'" "huft_m_'' y = huft_m_'' y'"
+    "IS_VALID(huft_C) y = IS_VALID(huft_C) y'" "hb_r_'' y = hb_r_'' y'" "IS_VALID(32 word) y = IS_VALID(32 word) y'"
 proof -
   have "hb_l_'' (bframe y) = hb_l_'' (bframe y')" "hb_g_'' (bframe y) = hb_g_'' (bframe y')"
     "hb_c_'' (bframe y) = hb_c_'' (bframe y')" "hb_n_'' (bframe y) = hb_n_'' (bframe y')"
     "hb_v_'' (bframe y) = hb_v_'' (bframe y')" "hb_s_'' (bframe y) = hb_s_'' (bframe y')"
     "hb_d_'' (bframe y) = hb_d_'' (bframe y')" "hb_e_'' (bframe y) = hb_e_'' (bframe y')" "heap_w16 (bframe y) = heap_w16 (bframe y')" "IS_VALID(16 word) (bframe y) = IS_VALID(16 word) (bframe y')" "huft_pool_'' (bframe y) = huft_pool_'' (bframe y')"
     "IS_VALID(huft_C) (bframe y) = IS_VALID(huft_C) (bframe y')"
-    "huft_m_'' (bframe y) = huft_m_'' (bframe y')"
+    "hb_r_'' (bframe y) = hb_r_'' (bframe y')" "IS_VALID(32 word) (bframe y) = IS_VALID(32 word) (bframe y')"
     using assms by simp_all
   then show "hb_l_'' y = hb_l_'' y'" "hb_g_'' y = hb_g_'' y'" "hb_c_'' y = hb_c_'' y'" "hb_n_'' y = hb_n_'' y'"
     "hb_v_'' y = hb_v_'' y'" "hb_s_'' y = hb_s_'' y'" "hb_d_'' y = hb_d_'' y'" "hb_e_'' y = hb_e_'' y'" "heap_w16 y = heap_w16 y'" "IS_VALID(16 word) y = IS_VALID(16 word) y'" "huft_pool_'' y = huft_pool_'' y'"
-    "IS_VALID(huft_C) y = IS_VALID(huft_C) y'" "huft_m_'' y = huft_m_'' y'"
+    "IS_VALID(huft_C) y = IS_VALID(huft_C) y'" "hb_r_'' y = hb_r_'' y'" "IS_VALID(32 word) y = IS_VALID(32 word) y'"
     by (simp_all add: bframe_def)
+qed
+
+lemma bframe_w32_frame:
+  assumes "bframe y = bframe y'" "p \<noteq> hb_r_'' y"
+  shows "heap_w32 y p = heap_w32 y' p"
+proof -
+  have "heap_w32 (bframe y) p = heap_w32 (bframe y') p" "hb_r_'' (bframe y) = hb_r_'' (bframe y')"
+    using assms(1) by simp_all
+  then show ?thesis
+    using assms(2) by (simp add: bframe_def)
 qed
 
 lemma bframe_tab_erase:
@@ -82,8 +95,8 @@ lemma pool_of_hbupd:
   "pool_of (hb_d_''_update f10 y) = pool_of y" "pool_of (hb_e_''_update f20 y) = pool_of y" "pool_of (hb_t_''_update f21 y) = pool_of y" "pool_of (hb_k_''_update f11 y) = pool_of y"
   "pool_of (hb_g_''_update f12 y) = pool_of y" "pool_of (hb_l_''_update f13 y) = pool_of y"
   "pool_of (hb_c_''_update f15 y) = pool_of y"
-  "pool_of (hb_v_''_update f16 y) = pool_of y" "pool_of (huft_t_''_update f17 y) = pool_of y"
-  "pool_of (huft_m_''_update f18 y) = pool_of y" "pool_of (huft_used_''_update f19 y) = pool_of y"
+  "pool_of (hb_v_''_update f16 y) = pool_of y" "pool_of (heap_w32_update f17 y) = pool_of y"
+  "pool_of (hb_r_''_update f18 y) = pool_of y" "pool_of (huft_used_''_update f19 y) = pool_of y"
   by (simp_all add: pool_of_def fun_eq_iff)
 
 text \<open>\<open>hb_t\<close> (Gzip's \<open>t\<close>) is the header of the last table: allocated, and in no table.\<close>
@@ -103,7 +116,7 @@ definition bcore :: "nat list \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> 
      hb_h_'' y = of_nat (length pth - 1) \<and> hb_w_'' y = of_nat ((length pth - 1) * L) \<and>
      (m < length ks \<longrightarrow> hb_i_'' y = of_nat (rv (ks ! m) (code_seq.cv ks G m))) \<and>
      (\<forall>h < length pth. hb_x_'' y.[h] = of_nat (rv (h * L) (tq (pth ! h))) \<and> hb_u_'' y.[h] = of_nat (tu (pth ! h))) \<and>
-     hb_p_'' y = of_nat (min m N) \<and> huft_t_'' y = of_nat (tu (pth ! 0)) \<and> tz (pth ! 0) = L \<and>
+     hb_p_'' y = of_nat (min m N) \<and> huft_t y = of_nat (tu (pth ! 0)) \<and> tz (pth ! 0) = L \<and>
      hbt_ok y TBL used"
 
 text \<open>Before the tables for code \<open>m\<close> are made.\<close>
@@ -142,7 +155,8 @@ definition bsetup :: "nat list \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow>
      (\<forall>m. V m = hval (s0\<lparr>hb_p_'' := of_nat (min m N)\<rparr>)) \<and>
      ((code_seq.complete ks G \<and> length ks < 2 ^ Suc L) \<or> G \<le> 2 * L) \<and>
      0 < length ks \<and> ks ! 0 \<le> L \<and> L \<le> ks ! 0 + 8 \<and> L \<le> G \<and> (\<exists>m < length ks. ks ! m = G) \<and>
-     code_seq.complete ks G \<and> unat (huft_used_'' s0) + tb (length ks) G L \<le> 0x3FFFF"
+     code_seq.complete ks G \<and> unat (huft_used_'' s0) + tb (length ks) G L \<le> 0x3FFFF \<and>
+     IS_VALID(32 word) s0 (hb_r_'' s0)"
 
 subsection \<open>\<open>huft_entry\<close>\<close>
 
@@ -258,7 +272,7 @@ proof -
     and hh: "hb_h_'' s = of_nat (length pth - 1)" and hw: "hb_w_'' s = of_nat ((length pth - 1) * L)"
     and hi: "m < hb.hb_c_sum \<longrightarrow> hb_i_'' s = of_nat (rv (hb.hb_k m) (hb.cv m))"
     and hx: "\<forall>h < length pth. hb_x_'' s.[h] = of_nat (rv (h * L) (tq (pth ! h))) \<and> hb_u_'' s.[h] = of_nat (tu (pth ! h))"
-    and hp: "hb_p_'' s = of_nat (min m N)" and htt: "huft_t_'' s = of_nat (tu (pth ! 0))"
+    and hp: "hb_p_'' s = of_nat (min m N)" and htt: "huft_t s = of_nat (tu (pth ! 0))"
     and tz0: "tz (pth ! 0) = L"
     and fr: "bframe s = bframe s0" and pfs: "pfr s0 s TBL used" and m: "m < hb.hb_c_sum"
     and cov: "hb.hb_k m \<le> td (last pth) + tz (last pth)"
@@ -337,7 +351,7 @@ proof -
           hb_w_'' := hb_w_'' t\<rparr>"
         unfolding p'_def using pr by (elim conjE)
       have tf: "hb_x_'' t = hb_x_'' s" "hb_u_'' t = hb_u_'' s" "huft_used_'' t = huft_used_'' s"
-        "huft_t_'' t = huft_t_'' s" "hb_q_'' t = hb_q_'' s" "hb_z_'' t = hb_z_'' s" "hb_k_'' t = hb_k_'' s"
+        "huft_t t = huft_t s" "hb_q_'' t = hb_q_'' s" "hb_z_'' t = hb_z_'' s" "hb_k_'' t = hb_k_'' s"
         "hb_p_'' t = p'" "bframe t = bframe s" "hb_t_'' t = hb_t_'' s"
         by (subst teq, simp)+
       text \<open>The pool after filling.\<close>
@@ -519,7 +533,7 @@ proof -
           using hx tf lp' pth'_nth h'H by simp
         show "hb_p_'' t = of_nat (min (Suc m) N)"
           using tf pmin by simp
-        show "huft_t_'' t = of_nat (tu (pth' ! 0))"
+        show "huft_t t = of_nat (tu (pth' ! 0))"
           using tf htt pth'_nth[of 0] by simp
         show "tz (pth' ! 0) = L"
           using tz0 pth'_nth[of 0] by simp
@@ -560,7 +574,7 @@ proof -
     and hh: "hb_h_'' s = of_nat (length pth - 1)" and hw: "hb_w_'' s = of_nat ((length pth - 1) * L)"
     and hi: "m < hb.hb_c_sum \<longrightarrow> hb_i_'' s = of_nat (rv (hb.hb_k m) (hb.cv m))"
     and hx: "\<forall>h < length pth. hb_x_'' s.[h] = of_nat (rv (h * L) (tq (pth ! h))) \<and> hb_u_'' s.[h] = of_nat (tu (pth ! h))"
-    and hp: "hb_p_'' s = of_nat (min m N)" and htt: "huft_t_'' s = of_nat (tu (pth ! 0))"
+    and hp: "hb_p_'' s = of_nat (min m N)" and htt: "huft_t s = of_nat (tu (pth ! 0))"
     and tz0: "tz (pth ! 0) = L"
     and fr: "bframe s = bframe s0" and pf: "pfr s0 s TBL used"
     and q8: "m < hb.hb_c_sum \<and> hb.hb_k m \<le> (length pth - 1) * L + L \<longrightarrow>
@@ -778,6 +792,7 @@ proof -
     apply assumption+
     subgoal by simp
     subgoal using hbt by (simp add: hbt_ok_def)
+    subgoal using su bframe_sel[OF fr] unfolding bsetup_def by simp
     subgoal premises pr for r t
     proof -
       define d' where "d' = Suc H * L"
@@ -836,7 +851,7 @@ proof -
             "unat (hb_z_'' t) = 2 ^ zb" "unat (hb_q_'' t) = used + 2" "unat (huft_used_'' t) = used + 1 + 2 ^ zb"
             "used + 1 + 2 ^ zb \<le> 0x3FFFF"
             "hb_u_'' t = Arrays.update (hb_u_'' s) (nat (int H + 1)) (of_nat (used + 2))"
-            "huft_t_'' t = huft_t_'' s" "hb_x_'' t = Arrays.update (hb_x_'' s) (nat (int H + 1)) (hb_i_'' s)"
+            "huft_t t = huft_t s" "hb_x_'' t = Arrays.update (hb_x_'' s) (nat (int H + 1)) (hb_i_'' s)"
             "\<exists>n. pool_of t (tu ?Lt + jp) = Some (16 + zb, L, n, used + 2)"
             "\<forall>x. x \<noteq> used + 1 \<and> x \<noteq> tu ?Lt + jp \<and> x \<noteq> unat (hb_t_'' s) \<longrightarrow> pool_of t x = pool_of s x"
             "tab_erase t = tab_erase s" "pool_valid t" "unat (hb_t_'' t) = used + 1"
@@ -979,7 +994,7 @@ proof -
                   using n1(7,9) H14 hx lp by (simp add: nth_append idx)
               qed
             qed
-            show "huft_t_'' t = of_nat (tu ((pth @ [Tn]) ! 0))"
+            show "huft_t t = of_nat (tu ((pth @ [Tn]) ! 0))"
               using n1(8) htt pne by (simp add: nth_append)
             show "tz ((pth @ [Tn]) ! 0) = L"
               using tz0 pne by (simp add: nth_append)
@@ -1069,6 +1084,7 @@ proof -
     subgoal by assumption
     subgoal using ht0 by simp
     subgoal by simp
+    subgoal using su bframe_sel[OF fr] unfolding bsetup_def by simp
     subgoal premises pr for r t
     proof -
       define zb where "zb = tsize cc 0 (min G L) (hb.hb_k 0) (unat a)"
@@ -1092,7 +1108,7 @@ proof -
         "unat (hb_z_'' t) = 2 ^ L" "unat (hb_q_'' t) = used + 2" "unat (huft_used_'' t) = used + 1 + 2 ^ L"
         "used + 1 + 2 ^ L \<le> 0x3FFFF"
         "hb_u_'' t = Arrays.update (hb_u_'' s) 0 (of_nat (used + 2))"
-        "unat (huft_t_'' t) = used + 2" "hb_x_'' t = hb_x_'' s"
+        "unat (huft_t t) = used + 2" "hb_x_'' t = hb_x_'' s"
         "\<forall>x. x \<noteq> used + 1 \<longrightarrow> pool_of t x = pool_of s x"
         "tab_erase t = tab_erase s" "pool_valid t" "unat (hb_t_'' t) = used + 1"
         using nt unfolding newtab_def zbL by simp_all
@@ -1138,7 +1154,7 @@ proof -
       proof (intro conjI)
         show "hb.region {T0} (used + 1 + 2 ^ L)"
           using ro(7) by simp
-        show "huft_t_'' t = of_nat (tu ([T0] ! 0))"
+        show "huft_t t = of_nat (tu ([T0] ! 0))"
           using word_of_unat[OF n1(8)] by (simp add: T0_def)
         show "0 < hb.hb_c_sum \<longrightarrow> hb_i_'' t = of_nat (rv (hb.hb_k 0) (hb.cv 0))"
           using te hi hb.cv_0[OF M0] by simp

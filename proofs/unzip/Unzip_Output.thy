@@ -9,6 +9,19 @@ text \<open>
   from \<open>inbuf[0..INBUFSIZ)\<close> and from \<open>src[0..src_len)\<close>.
 \<close>
 
+text \<open>The result \<open>*t\<close> of \<open>huft_build\<close>, which its helper \<open>huft_tables\<close> writes through \<open>hb_r\<close>.\<close>
+
+abbreviation huft_t :: "lifted_globals \<Rightarrow> 32 word" where
+  "huft_t s \<equiv> heap_w32 s (hb_r_'' s)"
+
+text \<open>The output parameter \<open>int *m\<close> of \<open>huft_build\<close> as a pointer into \<open>heap_w32\<close>, and its value.\<close>
+
+abbreviation mptr :: "32 signed word ptr \<Rightarrow> 32 word ptr" where
+  "mptr m \<equiv> PTR_COERCE(32 signed word \<rightarrow> 32 word) m"
+
+abbreviation slv :: "lifted_globals \<Rightarrow> 32 signed word ptr \<Rightarrow> 32 signed word" where
+  "slv s m \<equiv> UCAST(32 \<rightarrow> 32 signed) (heap_w32 s (mptr m))"
+
 definition mem_ok :: "lifted_globals \<Rightarrow> bool" where
   "mem_ok s \<longleftrightarrow> valid_buf s (window_'' s) 32768 \<and> valid_buf s (dst_'' s) (unat (dst_cap_'' s)) \<and>
      (\<forall>j<32768. \<not> in_buf (inbuf_'' s) 32768 (window_'' s +\<^sub>p int j) \<and>
@@ -66,10 +79,10 @@ lemma dst_hold_upd [simp]:
   "dst_hold xs (bb_''_update f5 s) = dst_hold xs s" "dst_hold xs (bk_''_update f6 s) = dst_hold xs s"
   "dst_hold xs (inptr_''_update f7 s) = dst_hold xs s" "dst_hold xs (insize_''_update f8 s) = dst_hold xs s"
   "dst_hold xs (src_pos_''_update f9 s) = dst_hold xs s" "dst_hold xs (src_eof_''_update f10 s) = dst_hold xs s"
-  "dst_hold xs (exit_code_''_update f11 s) = dst_hold xs s" "dst_hold xs (inflate_e_''_update f12 s) = dst_hold xs s"
-  "dst_hold xs (huft_used_''_update f13 s) = dst_hold xs s" "dst_hold xs (huft_m_''_update f14 s) = dst_hold xs s"
-  "dst_hold xs (huft_t_''_update f15 s) = dst_hold xs s" "dst_hold xs (ll_''_update f16 s) = dst_hold xs s"
-  "dst_hold xs (bytes_in_''_update f17 s) = dst_hold xs s"
+  "dst_hold xs (exit_code_''_update f11 s) = dst_hold xs s"
+  "dst_hold xs (huft_used_''_update f13 s) = dst_hold xs s" "dst_hold xs (hb_r_''_update f14 s) = dst_hold xs s"
+  "dst_hold xs (ll_''_update f16 s) = dst_hold xs s"
+  "dst_hold xs (bytes_in_''_update f17 s) = dst_hold xs s" "dst_hold xs (heap_w32_update f18 s) = dst_hold xs s"
   by (simp_all add: dst_hold_def)
 
 text \<open>

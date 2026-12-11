@@ -31,11 +31,12 @@ The basis is GNU Gzip release 1.15 (2026-09-20): tag `v1.15` of
 
 - **The code is Gzip's code.** The files in `code/` are the text of Gzip 1.15
   and gnulib, comments and layout included. They differ from it only where
-  the verification needs it: constructs that the C parser does not accept,
-  files, the operating system and the C library, and data that must live in
-  global variables or caller-supplied buffers. Each difference is marked in
-  the code and explained in the change list T1 to T16 at the top of
-  [`gzip.h`](code/gzip.h), and C1 to C3 in
+  the verification needs it: constructs that the C parser or AutoCorres2
+  does not accept, files, the operating system and the C library, and data
+  that the C parser or AutoCorres2 cannot handle where Gzip keeps it, which
+  therefore lives in global variables or caller-supplied buffers. Each
+  difference is marked in the code and explained in the change list T1 to
+  T16 at the top of [`gzip.h`](code/gzip.h), and C1 to C3 in
   [`gnulib/crc.c`](code/gnulib/crc.c).
 - **It behaves like Gzip.** On valid and invalid input, at every
   compression level and with or without `--rsyncable`, the code terminates
@@ -296,9 +297,27 @@ the bound of 2^54 bytes with `--rsyncable`.
 Requirements:
 
 - Isabelle2026;
-- the matching release of the
-  [Archive of Formal Proofs](https://www.isa-afp.org/), registered as an
-  Isabelle component, for AutoCorres2.
+- the [Archive of Formal Proofs](https://www.isa-afp.org/) release
+  `afp-2026-12-07` (for Isabelle2026), registered as an Isabelle component,
+  for AutoCorres2.
+
+For `ARM64`, AutoCorres2 needs a fix. On ARM64 the C parser's `char` is
+signed, so the program has a second signed heap type (`signed char`) next to
+`int`. With two signed heap types, AutoCorres2 picks
+the wrong rule for a signed local whose address is taken (`bl`, `bd` in
+`inflate_fixed` and `inflate_dynamic`, `e` in `gzip_inflate`). The
+translation then fails with `exception Match` or
+`monad_state_conv: unexpected`. The fix is a small change to AutoCorres2's
+`Polish.thy`
+([`afp-patches/autocorres2-signed-stack-locals.patch`](afp-patches/autocorres2-signed-stack-locals.patch));
+apply it in the root of the AFP; the next build then rebuilds AutoCorres2:
+
+```sh
+patch -p1 < /path/to/afp-patches/autocorres2-signed-stack-locals.patch
+```
+
+The other architectures do not need the fix; the session also builds on them
+with it.
 
 Everything is in one session, `Gzip`, defined in [`ROOT`](ROOT):
 
