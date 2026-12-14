@@ -15,7 +15,11 @@
    gzip process (gzip's buffers are static and zero-initialised).
    Mode 'c' stores no file name and time stamp 0, as gzip -n.  In mode
    'n' the input starts with the time stamp (4 bytes, little endian) and
-   the 0-terminated file name, followed by the data to compress.  */
+   the 0-terminated file name, followed by the data to compress.
+
+   Built with -DGZ_BOTH_MATCHERS, as the code is verified (gzip_all.c), the
+   driver contains both variants of longest_match and uses the UNALIGNED_OK
+   one if the environment variable GZ_UNALIGNED_OK is set.  */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -77,6 +81,9 @@ int main (void)
   unsigned char *in = NULL, *out = NULL;
   size_t in_cap = 0, out_cap = 0;
   signal (SIGTERM, on_term);
+#ifdef GZ_BOTH_MATCHERS
+  set_unaligned_ok (getenv ("GZ_UNALIGNED_OK") != NULL);
+#endif
   w.inbuf = malloc (SZ_IN);
   w.outbuf = malloc (SZ_OUT);
   w.d_buf = malloc (SZ_D);

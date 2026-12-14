@@ -334,6 +334,20 @@ def gen_literals(r):
         out += unit + r.randbytes(1) + unit[:3]
     return bytes(out)
 
+def gen_unique(r):
+    """All byte pairs once each, in random order (a de Bruijn sequence), so
+    that no three bytes occur twice: no match, and no gain from Huffman
+    codes.  The second block starts before the window once the window has
+    moved, so it cannot be stored (flush_block with buf == -1)."""
+    nxt = [r.sample(range(256), 256) for _ in range(256)]
+    stack, out = [r.randrange(256)], []
+    while stack:                               # an Eulerian circuit
+        if nxt[stack[-1]]:
+            stack.append(nxt[stack[-1]].pop())
+        else:
+            out.append(stack.pop())
+    return bytes(out) + r.choice([b'', r.randbytes(r.randint(0, 70000))])
+
 _FILES = None
 def all_files():
     global _FILES
@@ -478,8 +492,8 @@ def rle_lengths(r, seq):
             items.append((l, None)); i += 1
     return items
 
-def dynamic_block(r, w, final, produced, mode):
-    ts, produced = tokens(r, produced, r.randint(0, 3000), maxdist_ok=(mode != 'far'))
+def dynamic_block(r, w, final, produced, mode, maxtok=3000):
+    ts, produced = tokens(r, produced, r.randint(0, maxtok), maxdist_ok=(mode != 'far'))
     lf = [0] * 286; df = [0] * 30
     for t in ts:
         if isinstance(t, int): lf[t] += 1
@@ -615,6 +629,125 @@ def gen_huft(r):
         data = b''
     return gz_member(raw, data)
 
+def stored_block(r, w, final, n):
+    w.put(final, 1); w.put(0, 2); w.align()
+    w.put(n, 16); w.put(0xffff ^ n, 16)
+    w.out += r.randbytes(n)
+
+def stream_member(raw):
+    """The gzip member around the DEFLATE stream raw (decoded with zlib)."""
+    try:
+        data = zlib.decompressobj(-15).decompress(raw)
+    except zlib.error:
+        data = b''
+    return gz_member(raw, data)
+
+INBUF = 0x8000   # INBUFSIZ of the extracted code (gzip.h)
+
+def gen_refill(r):
+    """Many small blocks, placed behind a stored block so that the input
+    buffer runs empty at the start of one of them or a few bytes into it
+    (fill_inbuf called from each NEEDBITS in turn)."""
+    s = Bits(); produced = 20000; starts = []
+    n = r.randint(5, 60)
+    for b in range(n):
+        final = int(b == n - 1)
+        starts.append(len(s.out))
+        t = r.choice(['stored', 'fixed', 'dynamic', 'dynamic'])
+        if t == 'stored':
+            k = r.randint(0, 10)
+            stored_block(r, s, final, k); produced += k
+        elif t == 'fixed':
+            ts, produced = tokens(r, produced, r.randint(0, 8))
+            s.put(final, 1); s.put(1, 2)
+            lc = canonical(FIXED_LIT)
+            put_tokens(s, lc, canonical([5] * 32), ts)
+            s.code(*lc[256])
+        else:
+            ts, produced = dynamic_block(r, s, final, produced, 'ok', maxtok=8)
+            if ts is None:
+                return None
+    section = s.bytes()
+    at = min(len(section), r.choice(starts) + r.choice([0, 1, 1, 2, 3, r.randint(0, 40)]))
+    w = Bits()
+    stored_block(r, w, 0, r.choice([1, 1, 2]) * INBUF - len(GZ_HEADER) - 5 - at)
+    return stream_member(w.bytes() + section)
+
+def gen_full_inbuf(r):
+    """A member that ends exactly where the input buffer ends (input_eof),
+    followed by nothing, another member, zero bytes or garbage."""
+    w = Bits()
+    lc = canonical(FIXED_LIT)
+    for _ in range(r.randint(0, 3)):
+        w.put(0, 1); w.put(1, 2)
+        for x in r.randbytes(r.randint(0, 3000)): w.code(*lc[x])
+        w.code(*lc[256])
+    w.put(1, 1); w.put(0, 2); w.align()
+    n = -(len(GZ_HEADER) + len(w.out) + 4 + 8) % INBUF
+    if r.random() < 0.3: n += INBUF
+    w.put(n, 16); w.put(0xffff ^ n, 16)
+    w.out += r.randbytes(n)
+    m = stream_member(w.bytes())
+    assert len(m) % INBUF == 0
+    return m + r.choice([b'', b'', gz_compress(r.randbytes(r.randint(0, 100)), r.randint(1, 9)),
+                         bytes(r.randint(1, 100)), r.randbytes(r.randint(1, 10)),
+                         b'\x1f', b'\x1f\x8b'])
+
+# --- compression that fills the output buffer at chosen places
+
+OUTBUF = 0x8000  # OUTBUFSIZ of the extracted code (gzip.h)
+
+def near(pos, target):
+    """How far pos is behind target modulo OUTBUF, as a signed number."""
+    return (target - pos + OUTBUF // 2) % OUTBUF - OUTBUF // 2
+
+def gen_trailer(r, level):
+    """Random data (stored blocks) of a length for which the trailer starts
+    at most 10 bytes before the end of the output buffer or just after it
+    (put_long and flush_outbuf in zip, bi_windup)."""
+    target = r.randint(-10, 2)
+    data = r.randbytes(r.randint(1, 70000))
+    for _ in range(6):
+        d = near(len(gz_compress(data, level)) - 8, target)
+        if d == 0: break
+        if d < 0 and len(data) <= -d: d += OUTBUF
+        data = data + r.randbytes(d) if d > 0 else data[:d]
+    return data
+
+def gen_pad(r, level):
+    """Random data, then text, with --rsyncable: every forced flush ends in
+    an empty stored block (00 00 ff ff).  Random bytes in front move one of
+    these to the end of the output buffer (put_short in bi_windup and
+    copy_block)."""
+    target = r.randint(-4, 2)
+    data = (r.randbytes(r.randint(6000, 20000)) + text_like(r, r.randint(20000, 60000))
+            + r.choice([b'', r.randbytes(r.randint(1, 20000))]))
+    for _ in range(8):
+        out = gz_compress(data, level | RSYNC)
+        pads, i = [], out.find(b'\0\0\xff\xff', 10)
+        while i >= 0:
+            pads.append(i); i = out.find(b'\0\0\xff\xff', i + 1)
+        if not pads: break
+        d = min((near(p, target) for p in pads), key=abs)
+        if d == 0: break
+        if d < 0 and len(data) <= -d: d += OUTBUF
+        data = r.randbytes(d) + data if d > 0 else data[-d:]
+    return data
+
+def long_name_request(r, level):
+    """A stored file name that fills the output buffer (put_byte in zip).
+    A file cannot have such a name, so the expected member is gzip -n's
+    with the flag, the time stamp and the name put in, which is what gzip
+    writes for the names that name_request tries."""
+    data = text_like(r, r.randint(0, 3000))
+    n = r.choice([OUTBUF - 10, OUTBUF - 11, r.randint(OUTBUF - 20, OUTBUF), r.randint(OUTBUF, 3 * OUTBUF)])
+    name = bytes(r.choice(range(1, 256)) for _ in range(n))
+    stamp = r.choice([0, 1, r.randrange(1 << 32)])
+    m = gz_compress(data, level)
+    member = m[:3] + b'\x08' + struct.pack('<I', stamp) + m[8:10] + name + b'\0' + m[10:]
+    return ('n', level, struct.pack('<I', stamp) + name + b'\0' + data,
+            len(member) + 1024, ('eq', member))
+
 # ----------------------------------------------------------- the cases
 
 def compress_requests(data, levels=range(1, 10)):
@@ -749,6 +882,17 @@ def case(gen, seed):
         return reqs
     if gen == 'huft':
         return [decompress_request(gen_huft(r)) for _ in range(5)]
+    if gen == 'inbuf':
+        ms = [gen_refill(r) for _ in range(4)] + [gen_full_inbuf(r) for _ in range(2)]
+        return [decompress_request(m) for m in ms if m is not None]
+    if gen == 'stream_cut':
+        ms = [gen_stream(r) for _ in range(5)]
+        return [decompress_request(m[:r.randint(10, len(m))]) for m in ms if m is not None]
+    if gen == 'outbuf':
+        lev = r.randint(1, 9)
+        reqs = [long_name_request(r, lev | r.choice([0, RSYNC]))] if r.random() < 0.2 else []
+        return (reqs + compress_requests(gen_trailer(r, lev | r.choice([0, RSYNC])), [lev])
+                + compress_requests(gen_pad(r, lev), [lev]))
     if gen in ('stream', 'stream_bad', 'stream_far'):
         mode = {'stream': 'ok', 'stream_bad': 'bad', 'stream_far': 'far'}[gen]
         reqs = []
@@ -761,9 +905,10 @@ def case(gen, seed):
 
 GENERATORS = {'sizes': gen_sizes, 'periodic': gen_periodic, 'text': gen_text,
               'mixed': gen_mixed, 'chains': gen_chains, 'literals': gen_literals,
-              'file': gen_file, 'big': gen_big}
+              'file': gen_file, 'big': gen_big, 'unique': gen_unique}
 ALL_GENS = list(GENERATORS) + ['mutate', 'truncate', 'header', 'concat', 'name',
-                               'stream', 'stream_bad', 'stream_far', 'huft']
+                               'stream', 'stream_bad', 'stream_far', 'huft',
+                               'inbuf', 'stream_cut', 'outbuf']
 
 # ------------------------------------------------------------ workers
 

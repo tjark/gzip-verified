@@ -1,0 +1,38 @@
+#!/bin/sh
+# cc wrapper for the coverage measurement (run.sh puts it first in PATH).
+# The test scripts call "cc ... -o EXE DRIVER.c CODE/*.c".  This wrapper
+# compiles every source file under code/ with
+#   gcc -std=c99 -O0 --coverage [-D...]
+# into $COV_BUILD/<variant>/ (variant "unaligned" with -DUNALIGNED_OK, "both"
+# with -DGZ_BOTH_MATCHERS, else "plain"), so that all executables of one variant share their .gcda files,
+# and compiles the driver (harness.c, batch.c) without instrumentation.
+# Optimisation and sanitizer flags of the caller are dropped, since they
+# change the branches that gcov sees.
+set -eu
+: "${COV_BUILD:?set COV_BUILD}"
+variant=plain; defs=""; out=a.out; code=""; other=""
+while [ $# -gt 0 ]; do
+  case $1 in
+    -DUNALIGNED_OK) variant=unaligned; defs="$defs $1" ;;
+    -DGZ_BOTH_MATCHERS) variant=both; defs="$defs $1" ;;
+    -D*) defs="$defs $1" ;;
+    -o) out=$2; shift ;;
+    */code/*.c) code="$code $1" ;;
+    *.c) other="$other $1" ;;
+    *) ;;                       # -O*, -g, -W*, -std, -fsanitize*, ...
+  esac
+  shift
+done
+dir=$COV_BUILD/$variant
+mkdir -p "$dir"
+objs=""
+for src in $code; do
+  obj=$dir/$(basename "$src" .c).o
+  if [ ! -e "$obj" ]; then
+    src=$(realpath "$src")
+    # compile in $dir so that the .gcno/.gcda files are named after the source
+    (cd "$dir" && gcc -std=c99 -O0 --coverage $defs -c "$src" -o "$obj")
+  fi
+  objs="$objs $obj"
+done
+exec gcc -std=c99 -O0 -w --coverage $defs -o "$out" $other $objs
