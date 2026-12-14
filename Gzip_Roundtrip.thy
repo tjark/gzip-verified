@@ -63,7 +63,8 @@ theorem zip_round_trip:
     and rsi: "rsync_'' s \<noteq> 0 \<longrightarrow> length inp < 2 ^ 54" and mem: "zip_mem s p inp out cap work"
     and et: "etabs_ok s" and ds: "descs_ok s" and cr: "ct_ready s"
     and lv: "1 \<le> sint (level_'' s)" "sint (level_'' s) \<le> 9" and nmo: "name_ok s nm name out cap work"
-  shows "zip' p n out cap work nm stamp \<bullet> s \<lbrace>\<lambda>r t. r = Result 0 \<and> (\<exists>cs. gunzip cs = Some (inp, length cs) \<and>
+  shows "zip' p n out cap work nm stamp \<bullet> s \<lbrace>\<lambda>r t. r = Result 0 \<and>
+    (\<exists>cs. gunzip cs = Some (inp, length cs) \<and>
     unat (gz_dst_len_'' t) = min (length cs) (unat cap) \<and>
     (gz_dst_overflow_'' t \<noteq> 0 \<longleftrightarrow> unat cap < length cs) \<and>
     (\<forall>j < min (length cs) (unat cap). heap_w8 t (out +\<^sub>p int j) = cs ! j) \<and>
