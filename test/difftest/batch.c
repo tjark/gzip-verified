@@ -12,14 +12,25 @@
              length m, then m bytes of output.
 
    Before each call, all work buffers are cleared, as in a freshly started
-   gzip process (gzip's buffers are static and zero-initialised).
+   gzip process (gzip's buffers are static and zero-initialised).  zip and
+   unzip get work buffers of their own, as from two callers.
    Mode 'c' stores no file name and time stamp 0, as gzip -n.  In mode
    'n' the input starts with the time stamp (4 bytes, little endian) and
    the 0-terminated file name, followed by the data to compress.
 
    Built with -DGZ_BOTH_MATCHERS, as the code is verified (gzip_all.c), the
    driver contains both variants of longest_match and uses the UNALIGNED_OK
-   one if the environment variable GZ_UNALIGNED_OK is set.  */
+   one if the environment variable GZ_UNALIGNED_OK is set.
+
+   If the environment variable GZ_DIRTY is set, the work buffers other
+   than zip's window are not cleared before a call but filled with
+   arbitrary bytes, as they may be when gzip processes a second file: the
+   results must be the same.  (zip's window stays cleared: longest_match
+   reads the old contents of the window behind the end of the input, so
+   that gzip's output can depend on them.)
+
+   The driver first decompresses a member of one byte, so that unzip runs
+   before zip has set any global variable.  */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -33,7 +44,7 @@
 #define _GL_ATTRIBUTE_PURE  __attribute__ ((__pure__))
 #include "../../code/gzip.h"
 
-static struct gz_work w;
+static struct gz_work wz, wu;   /* for zip and for unzip */
 
 /* Exit normally on SIGTERM, so that coverage data is written.  */
 static void on_term (int sig) { (void) sig; exit (3); }
@@ -65,15 +76,32 @@ static void put32 (unsigned v)
 #define SZ_PREV ((1L << BITS) * sizeof (unsigned short))
 #define SZ_HUFT (HUFT_POOL * sizeof (struct huft))
 
-static void clear (void)
+/* Arbitrary bytes for GZ_DIRTY, and where the next buffer starts in them */
+static unsigned char *junk;
+static size_t junk_at;
+
+static void fill (void *p, size_t n)
 {
-  memset (w.inbuf, 0, SZ_IN);
-  memset (w.outbuf, 0, SZ_OUT);
-  memset (w.d_buf, 0, SZ_D);
-  memset (w.window, 0, SZ_WIN);
-  memset (w.prev, 0, SZ_PREV);
-  memset (w.huft_pool, 0, SZ_HUFT);
-  memset (w.hdr, 0, HDR_SIZE);
+  if (junk) {
+    memcpy (p, junk + junk_at, n);
+    junk_at = (junk_at + 4099) % SZ_IN;
+  } else
+    memset (p, 0, n);
+}
+
+static void clear (struct gz_work *w, int for_unzip)
+{
+  fill (w->inbuf, SZ_IN);
+  if (for_unzip) {
+    fill (w->window, SZ_WIN);
+    fill (w->huft_pool, SZ_HUFT);
+    fill (w->hdr, HDR_SIZE);
+  } else {
+    memset (w->window, 0, SZ_WIN);
+    fill (w->outbuf, SZ_OUT);
+    fill (w->d_buf, SZ_D);
+    fill (w->prev, SZ_PREV);
+  }
 }
 
 int main (void)
@@ -84,13 +112,34 @@ int main (void)
 #ifdef GZ_BOTH_MATCHERS
   set_unaligned_ok (getenv ("GZ_UNALIGNED_OK") != NULL);
 #endif
-  w.inbuf = malloc (SZ_IN);
-  w.outbuf = malloc (SZ_OUT);
-  w.d_buf = malloc (SZ_D);
-  w.window = malloc (SZ_WIN);
-  w.prev = malloc (SZ_PREV);
-  w.huft_pool = malloc (SZ_HUFT);
-  w.hdr = malloc (HDR_SIZE);
+  if (getenv ("GZ_DIRTY") != NULL) {
+    size_t i, n = SZ_HUFT + SZ_IN;
+    unsigned long long x = 1;
+    junk = malloc (n);
+    if (!junk) die ("out of memory");
+    for (i = 0; i < n; i++) {
+      x = x * 6364136223846793005ULL + 1442695040888963407ULL;
+      junk[i] = x >> 56;
+    }
+  }
+  wz.inbuf = malloc (SZ_IN);
+  wz.outbuf = malloc (SZ_OUT);
+  wz.d_buf = malloc (SZ_D);
+  wz.window = malloc (SZ_WIN);
+  wz.prev = malloc (SZ_PREV);
+  wu.inbuf = malloc (SZ_IN);       /* unzip uses only these four */
+  wu.window = malloc (SZ_WIN);
+  wu.huft_pool = malloc (SZ_HUFT);
+  wu.hdr = malloc (HDR_SIZE);
+  {
+    /* gzip's output for the input "a" */
+    static const unsigned char a_gz[21] = {
+      0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3, 0x4b, 4, 0, 0x43, 0xbe, 0xb7, 0xe8, 1, 0, 0, 0 };
+    unsigned char a[1];
+    clear (&wu, 1);
+    if (unzip (a_gz, sizeof a_gz, a, 1, &wu) != 0 || gz_dst_len != 1 || a[0] != 'a')
+      die ("unzip fails on the first call");
+  }
   for (;;) {
     unsigned char hd[2];
     unsigned n, cap;
@@ -102,11 +151,11 @@ int main (void)
     if (cap + 1 > out_cap) { out_cap = cap + 1; out = realloc (out, out_cap); }
     if (!in || !out) die ("out of memory");
     get (in, n);
-    clear ();
+    clear (hd[0] == 'c' || hd[0] == 'n' ? &wz : &wu, hd[0] != 'c' && hd[0] != 'n');
     if (hd[0] == 'c') {
       set_level (hd[1] & 0x7f);
       set_rsync (hd[1] >> 7);
-      r = zip (in, n, out, cap, &w, NULL, 0);
+      r = zip (in, n, out, cap, &wz, NULL, 0);
     } else if (hd[0] == 'n') {
       unsigned long stamp;
       size_t k;
@@ -117,9 +166,9 @@ int main (void)
       if (k > n) die ("unterminated name");
       set_level (hd[1] & 0x7f);
       set_rsync (hd[1] >> 7);
-      r = zip (in + k, n - k, out, cap, &w, in + 4, stamp);
+      r = zip (in + k, n - k, out, cap, &wz, in + 4, stamp);
     } else {
-      r = unzip (in, n, out, cap, &w);
+      r = unzip (in, n, out, cap, &wu);
     }
     put32 ((unsigned) r);
     put32 ((unsigned) gz_dst_overflow);

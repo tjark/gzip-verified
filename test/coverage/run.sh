@@ -46,7 +46,7 @@ python3 -I "$test/difftest/difftest.py" run "$out/batch-unaligned" "$out/fail-un
 # the verified configuration (gzip_all.c): both matchers in one build
 cc -DGZ_BOTH_MATCHERS -o "$out/batch-both" "$test/difftest/batch.c" $SRC
 python3 -I "$test/difftest/difftest.py" run "$out/batch-both" "$out/fail-both0" $specs --jobs 14 --seed 2000000 > "$out/difftest-both0.log" 2>&1 || status=1
-GZ_UNALIGNED_OK=1 python3 -I "$test/difftest/difftest.py" run "$out/batch-both" "$out/fail-both1" $specs --jobs 14 --seed 3000000 > "$out/difftest-both1.log" 2>&1 || status=1
+GZ_UNALIGNED_OK=1 GZ_DIRTY=1 python3 -I "$test/difftest/difftest.py" run "$out/batch-both" "$out/fail-both1" $specs --jobs 14 --seed 3000000 > "$out/difftest-both1.log" 2>&1 || status=1
 grep -h '^==\|^FAIL' "$out"/difftest-*.log || true
 t3=$(date +%s); echo "   $((t3 - t2)) s"
 

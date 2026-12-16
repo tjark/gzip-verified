@@ -95,7 +95,14 @@ testing to check that the tests would notice a wrong change.
   all work buffers before each call, like a fresh Gzip process. Built with
   `-DGZ_BOTH_MATCHERS`, the configuration that is verified, it contains
   both variants of `longest_match` and uses the `UNALIGNED_OK` one if the
-  environment variable `GZ_UNALIGNED_OK` is set.
+  environment variable `GZ_UNALIGNED_OK` is set. If `GZ_DIRTY` is set, it
+  fills the work buffers other than `zip`'s window with arbitrary bytes
+  instead of clearing them, as they may be when Gzip processes a second
+  file; the results must be the same. (`zip`'s window stays cleared:
+  `longest_match` reads the old contents of the window behind the end of
+  the input, so that Gzip's output can depend on them.) `zip` and `unzip`
+  get work buffers of their own, and the driver starts with a call of
+  `unzip`, before `zip` has set any global variable.
 - `difftest.py` generates test cases, asks the system Gzip for the expected
   results and compares them with the C code (`SRC` as for the harness):
 
@@ -107,8 +114,17 @@ testing to check that the tests would notice a wrong change.
   Generators: `sizes`, `periodic`, `text`, `mixed`, `chains`, `literals`,
   `file` (files under `/usr`), `big` (30 to 120 MB), `unique` (every pair
   of bytes once, so that there is no match and a block that cannot be
-  stored) for compression at all
-  levels, without and with `--rsyncable`, with a round trip; `name` for
+  stored), `tiny` (at most 12 bytes), `onedist` (all matches at the same
+  distance, so that the distance tree has a single code), `tail` (more
+  than 64 KB that end with a string whose earlier occurrences differ in
+  how far they match the old bytes that the window holds behind the end
+  of the input, of which `fill_window` clears two) for compression at all
+  levels, without and with `--rsyncable`, with a round trip; `config`
+  (for each level, an input whose output depends on each number of that
+  level's row of `configuration_table` being exactly what it is: matches
+  of about `nice_length`, `max_lazy` and `good_length` bytes with a longer
+  one behind or after them, and a match about `max_chain` strings down its
+  hash chain) for compression at that level; `name` for
   compression with a stored file name, time stamp and random level and
   `--rsyncable` setting, compared with `gzip` on a file of that name and
   modification time; `mutate` (Gzip output damaged in the DEFLATE data, the
@@ -120,7 +136,18 @@ testing to check that the tests would notice a wrong change.
   zero bytes, garbage, a cut-off magic number, or the magic number of a
   pack, LZW or LZH file), and `stream`, `stream_bad`,
   `stream_far` (hand-made DEFLATE streams), `stream_cut` (such streams cut
-  off) for decompression. Two generators aim at the ends of the 32 KB
+  off), `deep` (blocks with complete codes of up to 15 bits whose symbols
+  are all used equally often, for the tables of two and three levels of
+  `huft_build`, with code lengths in which a 16 repeats the zero of a 17
+  or 18; whole, and cut off at about 50 places; and a last block whose
+  end-of-block code has one bit, ending at each of the eight positions in
+  a byte), and `error` (for
+  each of 14 kinds of error in a block, a member whose last block has that
+  error, often ending at the end of a byte: followed by zero bytes, which
+  a decoder that took the block as correct would read as the trailer of an
+  empty member; by 70,000 more literals, which a decoder that went on
+  would write; and cut off at each of its last 24 bytes)
+  for decompression. Two generators aim at the ends of the 32 KB
   buffers, which random inputs seldom hit at a given place: `inbuf` makes
   the input buffer run empty at the start of a block or a few bytes into
   it, and makes members that end exactly where the buffer ends; `outbuf`
@@ -132,18 +159,44 @@ testing to check that the tests would notice a wrong change.
   stores the requests with their expected results, and `check` reruns such
   a file against another build without Gzip.
 - `mutate.py` builds mutants of the `.c` files (one change in one file per
-  mutant) and reruns a saved file of requests against each one.
+  mutant) and reruns a saved file of requests against each one:
+
+  ```sh
+  python3 -I difftest/difftest.py save ./batch OUTDIR CORPUS sizes:60 ...
+  python3 -I difftest/mutate.py CORPUS WORKDIR --count 500 --seed 1
+  ```
+
+  A mutant whose file compiles (`cc -O2`) to the same object code as the
+  original is counted as identical and not run, since no test can tell it
+  from the original; this includes changes in text that the preprocessor
+  drops. The others are built with `-DGZ_BOTH_MATCHERS`, and the
+  requests are run three times: with cleared work buffers and
+  `longest_match_aligned`, with `GZ_DIRTY` and `GZ_UNALIGNED_OK` set, and
+  again as in the first run.
+  The first run uses a build with `-ftrivial-auto-var-init=pattern`, the
+  second one with `-ftrivial-auto-var-init=zero`, the third one with
+  `-ftrivial-auto-var-init=uninitialized` (GCC 12 or Clang), so
+  that a local variable whose initialisation the mutant deleted has a
+  nonzero pattern in one run, zero in another, and what earlier calls left
+  on the stack in the third.
+  A mutant is killed by the first request that fails, by a crash or by a
+  hang. `WORKDIR` receives the mutants and the lists `killed.txt`,
+  `survivors.txt` and `identical.txt`.
 
 Rules for decompression: if Gzip succeeds (possibly with a trailing-garbage
 message), the C code must return 0, produce the same bytes, and leave
 Gzip's exit status in `exit_code` (2 after trailing garbage, change T5); if
-Gzip reports "format violated", it must return 1 or 2, and for a CRC or
+Gzip reports "format violated", it must return 1 or 2 (Gzip prints the same
+message for both), and for a CRC or
 length error 1; if Gzip rejects the header (wrong header checksum,
 unsupported method or flag, not in gzip format), it must return -1, as it
-must for input without a gzip magic number (`1f 8b`, or the old `1f 9e`)
-even when `gzip -d` reads it as a zip, pack, LZW or LZH file, and for a
+must for input that starts with the magic number of a zip, pack, LZW or LZH
+file, which `gzip -d` would decompress, and for a
 later member in pack, LZW or LZH format; if Gzip reports "unexpected end of
-file", it must return 4 (change T6). On every error, the output must be
+file", it must return 4 (change T6). Where Gzip sets its `exit_code`
+before it stops (a rejected header, a CRC or length error), `exit_code`
+must be Gzip's exit status, 1; after "format violated" and "unexpected end
+of file", where Gzip exits at once, it is not compared. On every error, the output must be
 exactly what Gzip wrote before it stopped. Any hang is a failure, since
 `gzip_error` is unreachable. The generator `huft` makes incomplete codes
 with long code lengths, for which `huft_build` builds its largest tables
@@ -166,14 +219,14 @@ puts the wrapper `coverage/cc` first in `PATH`, which compiles the files of
 `code/` with `gcc -O0 --coverage` and drops the optimisation and sanitizer
 options. There are three builds: without and with `-DUNALIGNED_OK`, and with
 `-DGZ_BOTH_MATCHERS` (`difftest.py` only, without and with
-`GZ_UNALIGNED_OK`). `coverage/report.py` merges them and writes
+`GZ_UNALIGNED_OK`, the latter also with `GZ_DIRTY`). `coverage/report.py` merges them and writes
 `OUTDIR/coverage.txt`: a table per file, then every line that was not
 executed and every branch that was not taken. A line counts as covered if
 any build executed it. Branches are `gcov`'s: every outcome of every
 condition, counted at each use of a macro.
 
 With 300 cases the tests execute 1,163 of the 1,184 lines that carry code
-(98.2%) and take 850 of the 892 branches (95.3%), in about 8 minutes on 16
+(98.2%) and take 850 of the 892 branches (95.3%), in about 11 minutes on 16
 cores. Of the rest, 19 lines and 40 branches cannot be reached by any input:
 the exhausted table pool (T12) and the code that depends on it, one of the
 three places where `gzip_deflate` flushes for `--rsyncable`, the checks for

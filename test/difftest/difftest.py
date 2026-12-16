@@ -29,6 +29,10 @@ where level + RSYNC stands for --rsyncable:
                           'eof' (gzip: unexpected end of file, T6): 4;
                           'header' (gzip: not in gzip format, not supported,
                           or wrong header checksum): -1
+           ('err', KIND, bytes, status)  the same, and exit_code must be gzip's
+                          exit status (where gzip sets its exit_code before
+                          it stops: 'header' from one of gzip's messages,
+                          'crc', 'length')
            ('err', 'header') / ('err', 'eof')  as above, output not compared
                           (files saved before)
            ('any',)       outcome not compared, only crashes and sanitizer
@@ -128,7 +132,7 @@ def later_members(data):
 
 def gz_decompress_expect(member):
     """Expected result for the extracted code on member, from gzip -dc."""
-    if len(member) >= 2 and member[:2] not in GZ_MAGICS:
+    if member[:4] == b'PK\x03\x04' or member[:2] in OTHER_MAGICS:
         # gzip -d also reads zip, pack, LZW and LZH files; the extracted code does not
         return ('err', 'header'), 0
     if any(member[e:e + 2] in OTHER_MAGICS for e in later_members(member)):
@@ -137,11 +141,11 @@ def gz_decompress_expect(member):
     p = subprocess.run(['gzip', '-dc'], input=member, capture_output=True)
     err = p.stderr.decode(errors='replace')
     if any(m in err for m in GZ_REJECT_HEADER):
-        return ('err', 'header', p.stdout), len(p.stdout)
+        return ('err', 'header', p.stdout, p.returncode), len(p.stdout)
     if 'crc error' in err:
-        return ('err', 'crc', p.stdout), len(p.stdout)
+        return ('err', 'crc', p.stdout, p.returncode), len(p.stdout)
     if 'length error' in err:
-        return ('err', 'length', p.stdout), len(p.stdout)
+        return ('err', 'length', p.stdout, p.returncode), len(p.stdout)
     if 'format violated' in err:
         return ('err', 'format', p.stdout), len(p.stdout)
     if any(m in err for m in GZ_REJECT):
@@ -159,13 +163,15 @@ def decompress_request(member):
 # --------------------------------------------------------- batch driver
 
 class Batch:
-    def __init__(self, path):
+    def __init__(self, path, env=None):
         self.path = path
+        self.env = env                 # extra environment variables (batch.c)
         self.start()
 
     def start(self):
         self.p = subprocess.Popen([self.path], stdin=subprocess.PIPE,
-                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                  env=self.env and dict(os.environ, **self.env))
 
     def read(self, n, deadline):
         buf = b''
@@ -241,6 +247,8 @@ def judge(res, exp):
                       if out[i] != exp[2][i]), min(len(out), len(exp[2])))
             return 'gzip: %s; output before the error differs at byte %d (lengths %d vs %d)' % (
                 exp[1], k, len(out), len(exp[2]))
+        if len(exp) > 3 and ec != exp[3]:
+            return 'gzip: %s, exit status %d; exit_code is %d' % (exp[1], exp[3], ec)
         return None
     if ret != 0:
         return 'the extracted code returned %d, gzip succeeds' % ret
@@ -347,6 +355,92 @@ def gen_unique(r):
         else:
             out.append(stack.pop())
     return bytes(out) + r.choice([b'', r.randbytes(r.randint(0, 70000))])
+
+def gen_tiny(r):
+    """At most 12 bytes over one to three letters: the input ends within
+    MIN_LOOKAHEAD of its start (lm_init, the last literals)."""
+    alpha = r.sample(range(256), r.randint(1, 3))
+    n = r.choice([0, 1, 1, 2, 3, 4, r.randint(5, 12)])
+    return bytes(r.choice(alpha) for _ in range(n))
+
+def gen_onedist(r):
+    """Distinct bytes, then one or two units of distinct bytes repeated:
+    every match of a unit has the same distance, so that the distance tree
+    has a single code (build_tree adds a second one)."""
+    out = bytearray(r.sample(range(256), r.choice([0, 0, r.randint(1, 200)])))
+    for _ in range(r.choice([1, 1, 2])):
+        d = r.choice([1, 2, 3, 4, r.randint(1, 8), r.randint(1, 256)])
+        unit = bytes(r.sample(range(256), d))
+        out += unit * (r.randint(2 * d + 3, 20000) // d + 1)
+    return bytes(out)
+
+# deflate.c's configuration_table: good_length, max_lazy, nice_length, max_chain
+CONFIG = {1: (4, 4, 8, 4), 2: (4, 5, 16, 8), 3: (4, 6, 32, 32), 4: (4, 4, 16, 16),
+          5: (8, 16, 32, 32), 6: (8, 16, 128, 128), 7: (8, 32, 128, 256),
+          8: (32, 128, 258, 1024), 9: (32, 258, 258, 4096)}
+
+def gen_config(r, lev):
+    """Random bytes with strings z placed so that the output at level lev
+    depends on each number of its row of the configuration table being
+    exactly what it is: a match of length nice_length - 1, nice_length or
+    nice_length + 1 in front of a longer, older one; a match of about
+    max_lazy with a longer one at the next position (levels 1 to 3: a
+    later match that starts inside it); a match with about max_chain
+    newer strings of the same first three bytes in front of it; and,
+    after a match of about good_length, a longer one a quarter to all of
+    max_chain down the chain.  Runs of one byte in between keep the blocks
+    from being stored."""
+    good, lazy, nice, chain = CONFIG[lev]
+    fill = lambda: r.randbytes(r.randint(0, 50))
+    other = lambda b: bytes([(b + r.randint(1, 255)) % 256])
+    def decoys(z, m):          # m strings that share only their first 3 bytes with z
+        k = 5 if m > 300 else 6
+        return b''.join(z[:3] + other(z[3]) + r.randbytes(k - 4) for _ in range(m))
+    parts = []
+    for delta in (-1, 0, 1):
+        v = min(max(nice + delta, 3), 257)
+        z = r.randbytes(min(v + r.randint(1, 30), 300))
+        parts.append(z + fill() + z[:v] + other(z[v]) + fill() + z)
+        if lev > 3:
+            v = min(max(lazy + delta, 3), 257)
+            z = r.randbytes(v + (12 if v <= 240 else 2))
+            parts.append(z[:v] + other(z[v]) + fill() + other(z[0]) + z[1:] + fill() + z)
+            v = max(good + delta, 3)
+            z = r.randbytes(v + 12)
+            parts.append(z[:v] + other(z[v]) + fill() + other(z[0]) + z[1:]
+                         + decoys(z[1:], r.randint(chain // 4, chain - 1)) + z)
+        else:
+            v = max(lazy + delta, 4)
+            z = r.randbytes(v + 3)
+            x = other(z[v]); t = other(x[0]); q = other(t[0])
+            parts.append(z[:v] + x + fill() + z[:v] + t + fill() + z[1:v] + q)
+        z = r.randbytes(r.randint(8, 40))
+        parts.append(z + fill() + decoys(z, max(chain + delta - 1, 0)) + z)
+    r.shuffle(parts)
+    run = lambda: bytes([r.randrange(256)]) * r.randint(200, 400)
+    return b''.join(run() + fill() + p for p in parts) + fill()
+
+def gen_tail(r):
+    """More than 64 KB over 16 letters (so that the blocks are not stored):
+    the window has moved and holds old bytes behind the end of the input,
+    of which fill_window clears two.  The input ends with a string that
+    occurs a few times before, followed by what longest_match then finds
+    behind the end, and by what it would find there if one, three or four
+    bytes were cleared: the candidates differ in how far they match behind
+    the end."""
+    n = 0x10000 + 0x8000 * r.choice([0, 0, 1]) + r.randint(300, 0x7fff)
+    data = bytearray(r.choices(r.sample(range(1, 256), 16), k=n))
+    w = r.randbytes(r.randint(3, 6))
+    old = bytes(data[n - 0x8000:n - 0x8000 + 8])   # behind the end of the window
+    pos = n - len(w)
+    data[pos:] = w
+    for cleared in r.sample([1, 2, 3, 4], 4):
+        after = bytes(cleared) + old[cleared:]
+        a = r.randint(3, 7)
+        c = w + after[:a] + bytes([after[a] ^ r.randint(1, 255)])
+        pos -= len(c) + r.randint(0, 300)
+        data[pos:pos + len(c)] = c
+    return bytes(data)
 
 _FILES = None
 def all_files():
@@ -475,14 +569,20 @@ def put_tokens(w, lc, dc, ts):
             s, e = len_sym(t[0]); w.code(*lc[s]); w.put(e, LEN_EXTRA[s - 257])
             s, e = dist_sym(t[1]); w.code(*dc[s]); w.put(e, DIST_EXTRA[s])
 
-def rle_lengths(r, seq):
+def rle_lengths(r, seq, mix=False):
+    """The code lengths seq as items (symbol, extra bits).  With mix, a run
+    of zeros is often split into a 17 or 18 and a 16 that repeats the zero
+    (which the compressor never writes)."""
     items, i = [], 0
     while i < len(seq):
         l = seq[i]; j = i
         while j < len(seq) and seq[j] == l: j += 1
         run = j - i
-        if l == 0 and run >= 3 and r.random() < 0.9:
+        if mix and l == 0 and run >= 3 and items and items[-1][0] in (17, 18):
+            k = min(run, r.randint(3, 6)); items.append((16, k - 3)); i += k
+        elif l == 0 and run >= 3 and r.random() < 0.9:
             k = min(run, 138 if run >= 11 else 10)
+            if mix and k >= 6: k = r.randint(3, k - 3)
             if k >= 11: items.append((18, k - 11))
             else: items.append((17, k - 3))
             i += k
@@ -573,15 +673,20 @@ def gen_stream(r, mode='ok'):
         data = b''
     return gz_member(raw, data)
 
-def lengths_block(w, final, ll, dl, r):
+def lengths_block(w, final, ll, dl, r, mix=False):
     """A dynamic block header for the given (possibly invalid) code lengths."""
-    nl, nd = len(ll), len(dl)
-    items = rle_lengths(r, ll + dl)
+    items = rle_lengths(r, ll + dl, mix)
     cf = [0] * 19
     for sym, _ in items: cf[sym] += 1
     cl = huffman_lens(cf, 19, 7) or [5 if c else 0 for c in cf]
+    dyn_header(w, final, len(ll), len(dl), cl, items)
+
+def dyn_header(w, final, nl, nd, cl, items):
+    """A dynamic block header: the counts, the lengths cl of the bit-length
+    code (which need not be a code), and the items (symbol, extra bits) in
+    the canonical code of cl."""
     order = [cl[x] for x in BORDER]
-    hc = max(4, max(i + 1 for i, l in enumerate(order) if l))
+    hc = max(4, max((i + 1 for i, l in enumerate(order) if l), default=4))
     w.put(final, 1); w.put(2, 2); w.put(nl - 257, 5); w.put(nd - 1, 5); w.put(hc - 4, 4)
     for l in order[:hc]: w.put(l, 3)
     cc = canonical(cl)
@@ -692,6 +797,210 @@ def gen_full_inbuf(r):
     return m + r.choice([b'', b'', gz_compress(r.randbytes(r.randint(0, 100)), r.randint(1, 9)),
                          bytes(r.randint(1, 100)), r.randbytes(r.randint(1, 10)),
                          b'\x1f', b'\x1f\x8b'])
+
+def deep_lens(r, n, maxlen=15):
+    """The lengths of a complete code with n words, many of them long (a
+    single word has length 1)."""
+    lens = [1, 1] if n > 1 else [1]
+    while len(lens) < n:
+        c = [i for i, l in enumerate(lens) if l < maxlen]
+        i = max(r.sample(c, min(len(c), 3)), key=lambda i: lens[i]) if r.random() < 0.7 else r.choice(c)
+        lens[i] += 1; lens.append(lens[i])
+    r.shuffle(lens)
+    return lens
+
+def other_len(r, l, maxlen):
+    """l - 1 or l + 1, within 1..maxlen."""
+    return l + (1 if l == 1 else -1 if l == maxlen else r.choice([-1, 1]))
+
+def deep_codes(r, lengths=True):
+    """Code lengths (ll, dl) of a dynamic block with long codes for a few
+    literals, the end of the block and, if lengths is set, some lengths
+    and distances."""
+    syms = r.sample(range(256), r.randint(2, 60)) + [256]
+    dsyms = []
+    if lengths:
+        syms += r.sample(range(257, 286), r.randint(1, 12))
+        dsyms = r.sample(range(30), r.randint(1, 30))
+    ll = [0] * (max(syms) + 1)
+    for s, l in zip(syms, deep_lens(r, len(syms))): ll[s] = l
+    dl = [0] * (max(dsyms) + 1 if dsyms else 1)
+    for s, l in zip(dsyms, deep_lens(r, len(dsyms))): dl[s] = l
+    return ll, dl
+
+def deep_tokens(r, w, ll, dl, produced, n):
+    """n random symbols of the codes ll and dl, all equally likely; a copy
+    only if its distance lies within the produced bytes."""
+    lc, dc = canonical(ll), canonical(dl)
+    lits = [s for s in lc if s < 256]; lens = [s for s in lc if s > 256]
+    for _ in range(n):
+        s = r.choice(lens) if lens and dc and r.random() < 0.4 else r.choice(lits)
+        if s > 256:
+            ds = r.choice(list(dc))
+            d = DIST_BASE[ds] + r.randrange(1 << DIST_EXTRA[ds])
+            if d > produced:
+                s = r.choice(lits)
+        w.code(*lc[s])
+        if s < 256:
+            produced += 1
+        else:
+            e = r.randrange(1 << LEN_EXTRA[s - 257])
+            w.put(e, LEN_EXTRA[s - 257])
+            w.code(*dc[ds]); w.put(d - DIST_BASE[ds], DIST_EXTRA[ds])
+            produced += 258 if s == 285 else LEN_BASE[s - 257] + e
+    return produced
+
+def gen_deep(r):
+    """Dynamic blocks whose codes are complete and long (up to 15 bits, so
+    that huft_build makes tables of two and three levels) and whose symbols
+    are all used about equally often, after a stored block that puts the
+    larger distances in range."""
+    w = Bits()
+    produced = r.choice([0, 0, r.randint(1, 40000)])
+    if produced:
+        stored_block(r, w, 0, produced)
+    n = r.randint(1, 3)
+    for b in range(n):
+        ll, dl = deep_codes(r)
+        lengths_block(w, int(b == n - 1), ll, dl, r, mix=True)
+        produced = deep_tokens(r, w, ll, dl, produced, r.randint(0, 200))
+        w.code(*canonical(ll)[256])
+    return stream_member(w.bytes())
+
+def gen_shifted(r):
+    """A dynamic block of a few literals whose end-of-block code is its
+    shortest, as the last block of eight members: behind a fixed block of
+    10 to 17 bits, so that it ends at each position in a byte, with up to
+    15 bits left in the bit buffer (which gzip_inflate gives back)."""
+    w = Rec()
+    ll, dl = deep_codes(r, lengths=False)
+    s = min((s for s in range(257) if ll[s]), key=lambda s: ll[s])
+    ll[s], ll[256] = ll[256], ll[s]
+    lengths_block(w, 1, ll, dl, r)
+    deep_tokens(r, w, ll, dl, 0, r.randint(0, 30))
+    w.code(*canonical(ll)[256])
+    lc = canonical(FIXED_LIT)
+    ms = []
+    for t in range(8):
+        f = Bits()
+        f.put(0, 1); f.put(1, 2)
+        for _ in range(t): f.code(*lc[r.randint(144, 255)])
+        f.code(*lc[256])
+        for v, k in w.ops: f.put(v, k)
+        ms.append(stream_member(f.bytes()))
+    return ms
+
+class Rec(Bits):
+    """Bits that remembers what was put, to write it again elsewhere."""
+    def __init__(self):
+        Bits.__init__(self); self.ops = []
+    def put(self, v, k):
+        self.ops.append((v, k)); Bits.put(self, v, k)
+
+ERRORS = ['type', 'stored', 'counts', 'blcode', 'blunused', 'repeat16', 'repeat17', 'repeat18',
+          'litcode', 'distcode', 'nodist', 'onedist', 'fixed', 'far']
+
+def gen_error(r, kind):
+    """The DEFLATE data of a member whose last block has one error: a wrong
+    block type, stored length or number of codes, bit lengths that are not
+    a code or leave the code lengths incomplete or oversubscribed, a
+    repeat past the last code length, an unused code, a distance without
+    a distance code, or a distance before the start of the output.
+    In front of that block there may be stored blocks of more than 32 KB
+    (so that the window has been written once) and a block that makes the
+    error end at the end of a byte.  Returns the bytes up to the error and,
+    if the block could go on, the bytes with 70000 more literals and the
+    end of the block."""
+    w = Rec()
+    cont = None                # literal code and literals, if the block could go on
+    if kind == 'type':
+        w.put(1, 1); w.put(3, 2)
+    elif kind == 'stored':
+        pass                   # written below: it depends on the position
+    elif kind == 'counts':
+        nl, nd = r.choice([(287, r.randint(1, 30)), (288, r.randint(1, 30)),
+                           (r.randint(257, 286), 31), (r.randint(257, 286), 32), (288, 32)])
+        w.put(1, 1); w.put(2, 2); w.put(nl - 257, 5); w.put(nd - 1, 5); w.put(r.randrange(16), 4)
+    elif kind == 'blcode':
+        n = r.randint(2, 19)
+        cl = [0] * 19
+        for s, l in zip(r.sample(range(19), n), deep_lens(r, n, 7)):
+            cl[s] = l
+        s = r.choice([i for i in range(19) if cl[i]])
+        cl[s] = other_len(r, cl[s], 7)
+        dyn_header(w, 1, r.randint(257, 286), r.randint(1, 30), cl, [])
+    elif kind == 'blunused':   # one bit length code of one bit, then the other bit
+        cl = [0] * 19; cl[r.randrange(16)] = 1
+        dyn_header(w, 1, r.randint(257, 286), r.randint(1, 30), cl, [])
+        for _ in range(r.randint(0, 200)): w.put(0, 1)
+        w.put(1, 1)
+    elif kind.startswith('repeat'):
+        ll, dl = deep_codes(r)
+        seq = ll + dl
+        sym = int(kind[6:])
+        lo, bits = {16: (3, 2), 17: (3, 3), 18: (11, 7)}[sym]
+        k = r.randint(0, lo + (1 << bits) - 2)          # lengths left out at the end
+        x = r.randint(max(0, k + 1 - lo), (1 << bits) - 1)
+        items = rle_lengths(r, seq[:len(seq) - k]) + [(sym, x)]
+        cf = [0] * 19
+        for s, _ in items: cf[s] += 1
+        cf[0] += 1; cf[8] += 1
+        dyn_header(w, 1, len(ll), len(dl), huffman_lens(cf, 19, 7), items)
+    elif kind in ('litcode', 'distcode'):
+        ll, dl = deep_codes(r)
+        t = ll if kind == 'litcode' else dl
+        if sum(1 for l in t if l) < 2:
+            t += [1, 2]                                  # also for a single distance code
+        s = r.choice([i for i in range(len(t)) if t[i]])
+        t[s] = other_len(r, t[s], 15)
+        lengths_block(w, 1, ll, dl, r)
+    elif kind in ('nodist', 'onedist'):
+        ll, dl = deep_codes(r)
+        dl = [0] * r.randint(1, 30)
+        if kind == 'onedist': dl[r.randrange(len(dl))] = 1
+        lengths_block(w, 1, ll, dl, r)
+        lc = canonical(ll); lits = [s for s in lc if s < 256]
+        for _ in range(r.randint(1, 20)): w.code(*lc[r.choice(lits)])
+        s = r.choice([s for s in lc if s > 256])
+        w.code(*lc[s]); w.put(0, LEN_EXTRA[s - 257])
+        w.put(1, 1)                        # the one distance code is the bit 0
+        cont = lc, lits
+    else:
+        lc, dc = canonical(FIXED_LIT), canonical([5] * 32)
+        n = r.randint(1, 20)
+        w.put(1, 1); w.put(1, 2)
+        for _ in range(n): w.code(*lc[r.randrange(256)])
+        if kind == 'far':                  # up to 7 bytes come from the block in front
+            d = r.choice([n + 8, n + 9, r.randint(n + 8, 32768), 32768])
+            s, e = dist_sym(d)
+            w.code(*lc[r.choice([257, 264, 285])]); w.code(*dc[s]); w.put(e, DIST_EXTRA[s])
+        elif r.random() < 0.5:
+            w.code(*lc[r.choice([286, 287])])
+        else:
+            w.code(*lc[257]); w.code(*dc[r.choice([30, 31])])
+        cont = lc, range(256)
+    f = Bits()
+    if kind != 'far' and r.random() < 0.3:
+        stored_block(r, f, 0, r.randint(32768, 40000))
+    if kind == 'stored':
+        n = r.choice([0, 1, r.randint(0, 65535)])
+        f.put(1, 1); f.put(0, 2); f.align()
+        f.put(n, 16); f.put(0xffff ^ n ^ 1 << r.randrange(16), 16)
+        f.out += r.randbytes(min(n, 100))
+    else:
+        if r.random() < 0.7:               # a fixed block of 10 + 9 t bits
+            t = -(2 + sum(k for _, k in w.ops)) % 8 if r.random() < 0.7 else r.randrange(8)
+            lc = canonical(FIXED_LIT)
+            f.put(0, 1); f.put(1, 2)
+            for _ in range(t): f.code(*lc[r.randint(144, 255)])
+            f.code(*lc[256])
+        for v, k in w.ops: f.put(v, k)
+    head = f.bytes()
+    if cont is None:
+        return head, None
+    for _ in range(70000): f.code(*cont[0][r.choice(cont[1])])
+    f.code(*cont[0][256])
+    return head, f.bytes()
 
 # --- compression that fills the output buffer at chosen places
 
@@ -882,6 +1191,29 @@ def case(gen, seed):
         return reqs
     if gen == 'huft':
         return [decompress_request(gen_huft(r)) for _ in range(5)]
+    if gen == 'deep':                  # whole, and cut off at many places
+        m = gen_deep(r)
+        cuts = set(range(max(10, len(m) - 12), len(m))) | {r.randint(10, len(m)) for _ in range(40)}
+        return ([decompress_request(m)] + [decompress_request(m[:c]) for c in sorted(cuts)]
+                + [decompress_request(m) for m in gen_shifted(r)])
+    if gen == 'error':
+        # every kind of error, followed by zero bytes (an empty member's
+        # trailer and padding, if the block were taken as correct), by
+        # more of the block, and by nothing, also for shorter beginnings
+        reqs = []
+        for kind in ERRORS:
+            head, more = gen_error(r, kind)
+            reqs.append(decompress_request(GZ_HEADER + head + bytes(64)))
+            if more:
+                reqs.append(decompress_request(GZ_HEADER + more + bytes(8)))
+            reqs += [decompress_request(GZ_HEADER + head[:c])
+                     for c in range(max(0, len(head) - 24), len(head) + 1)]
+        return reqs
+    if gen == 'config':                # each level on its own input
+        reqs = []
+        for lev in range(1, 10):
+            reqs += compress_requests(gen_config(r, lev), [lev])
+        return reqs
     if gen == 'inbuf':
         ms = [gen_refill(r) for _ in range(4)] + [gen_full_inbuf(r) for _ in range(2)]
         return [decompress_request(m) for m in ms if m is not None]
@@ -905,10 +1237,11 @@ def case(gen, seed):
 
 GENERATORS = {'sizes': gen_sizes, 'periodic': gen_periodic, 'text': gen_text,
               'mixed': gen_mixed, 'chains': gen_chains, 'literals': gen_literals,
-              'file': gen_file, 'big': gen_big, 'unique': gen_unique}
+              'file': gen_file, 'big': gen_big, 'unique': gen_unique,
+              'tiny': gen_tiny, 'onedist': gen_onedist, 'tail': gen_tail}
 ALL_GENS = list(GENERATORS) + ['mutate', 'truncate', 'header', 'concat', 'name',
                                'stream', 'stream_bad', 'stream_far', 'huft',
-                               'inbuf', 'stream_cut', 'outbuf']
+                               'inbuf', 'stream_cut', 'outbuf', 'config', 'deep', 'error']
 
 # ------------------------------------------------------------ workers
 
