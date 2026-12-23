@@ -25,7 +25,7 @@ definition unzip_pre :: "lifted_globals \<Rightarrow> 8 word ptr \<Rightarrow> b
 lemma unzip_inverse:
   fixes s :: lifted_globals
   assumes pre: "unzip_pre s q cs n outp cap work" and sp: "gunzip cs = Some (inp, length cs)"
-    and sz: "length inp \<le> 2 ^ 62"
+    and sz: "length inp < 2 ^ 63"
   shows "unzip' q n outp cap work \<bullet> s \<lbrace>\<lambda>r t.
     (r = Result 0 \<and> unat (gz_dst_len_'' t) = min (length inp) (unat cap) \<and>
      (gz_dst_overflow_'' t \<noteq> 0 \<longleftrightarrow> unat cap < length inp) \<and>
@@ -90,7 +90,7 @@ proof -
         unfolding gz_def using q nmz by (intro gunzip_member) simp_all
       have lg: "length gz = length (zip_hdr nm name stamp (xfl_of (level_'' s))) + (length ds + 8)"
         unfolding e[symmetric] by (simp add: le32_def)
-      have sz': "length inp \<le> 2 ^ 62"
+      have sz': "length inp < 2 ^ 63"
         using sz by simp
       show ?thesis
         using q e g lg unzip_inverse[OF _ g sz'] by (intro exI[of _ gz]) (simp add: outfacts_def)

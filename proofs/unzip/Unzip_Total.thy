@@ -632,8 +632,8 @@ theorem unzip'_gen:
     and hdr: "\<forall>j < 13. IS_VALID(8 word) s (hb +\<^sub>p int j) \<and> \<not> in_buf ib 32768 (hb +\<^sub>p int j) \<and>
         \<not> in_buf inp (length cs) (hb +\<^sub>p int j) \<and> \<not> in_buf outp (unat cap) (hb +\<^sub>p int j)"
     and pool: "\<forall>x < 0x40000. IS_VALID(huft_C) s (hpl +\<^sub>p int x)"
-    and bn: "gunzip_all cs = None \<Longrightarrow> 258 * (8 * length cs + 2 ^ 20) \<le> 2 ^ 62"
-    and bs: "\<And>X. gunzip_all cs = Some X \<Longrightarrow> length X \<le> 2 ^ 62"
+    and bn: "gunzip_all cs = None \<Longrightarrow> 258 * (8 * length cs + 2 ^ 20) < 2 ^ 63"
+    and bs: "\<And>X. gunzip_all cs = Some X \<Longrightarrow> length X < 2 ^ 63"
     and ct: "ctabs_ok s"
   shows "unzip' inp n outp cap work \<bullet> s \<lbrace>\<lambda>r t. (r = Result 0 \<longleftrightarrow> gunzip_all cs \<noteq> None) \<and>
     (\<forall>X. gunzip_all cs = Some X \<longrightarrow> outfacts X outp cap t)\<rbrace>"
@@ -798,7 +798,7 @@ corollary unzip'_correct:
     and hdr: "\<forall>j < 13. IS_VALID(8 word) s (hb +\<^sub>p int j) \<and> \<not> in_buf ib 32768 (hb +\<^sub>p int j) \<and>
         \<not> in_buf inp (length cs) (hb +\<^sub>p int j) \<and> \<not> in_buf outp (unat cap) (hb +\<^sub>p int j)"
     and pool: "\<forall>x < 0x40000. IS_VALID(huft_C) s (hpl +\<^sub>p int x)"
-    and sp: "gunzip_all cs = Some out" and sz: "length out \<le> 2 ^ 62"
+    and sp: "gunzip_all cs = Some out" and sz: "length out < 2 ^ 63"
     and ct: "ctabs_ok s"
   shows "unzip' inp n outp cap work \<bullet> s \<lbrace>\<lambda>r t.
     (r = Result 0 \<and> unat (gz_dst_len_'' t) = min (length out) (unat cap) \<and>
@@ -823,14 +823,14 @@ theorem unzip'_iff:
     and hdr: "\<forall>j < 13. IS_VALID(8 word) s (hb +\<^sub>p int j) \<and> \<not> in_buf ib 32768 (hb +\<^sub>p int j) \<and>
         \<not> in_buf inp (length cs) (hb +\<^sub>p int j) \<and> \<not> in_buf outp (unat cap) (hb +\<^sub>p int j)"
     and pool: "\<forall>x < 0x40000. IS_VALID(huft_C) s (hpl +\<^sub>p int x)"
-    and sz: "258 * (8 * length cs + 2 ^ 20) \<le> 2 ^ 62"
+    and sz: "258 * (8 * length cs + 2 ^ 20) < 2 ^ 63"
     and ct: "ctabs_ok s"
   shows "unzip' inp n outp cap work \<bullet> s \<lbrace>\<lambda>r t. (r = Result 0 \<longleftrightarrow> gunzip_all cs \<noteq> None) \<and>
     (\<forall>out. gunzip_all cs = Some out \<longrightarrow> unat (gz_dst_len_'' t) = min (length out) (unat cap) \<and>
        (gz_dst_overflow_'' t \<noteq> 0 \<longleftrightarrow> unat cap < length out) \<and>
        (\<forall>j < min (length out) (unat cap). heap_w8 t (outp +\<^sub>p int j) = out ! j))\<rbrace>"
 proof -
-  have bs: "length X \<le> 2 ^ 62" if "gunzip_all cs = Some X" for X
+  have bs: "length X < 2 ^ 63" if "gunzip_all cs = Some X" for X
     using gunzip_all_length[OF that] sz by simp
   show ?thesis
     apply (rule runs_to_weaken[OF unzip'_gen[OF wv src[unfolded ib_def] bufs[unfolded ib_def wd_def]

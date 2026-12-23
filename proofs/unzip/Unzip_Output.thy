@@ -59,7 +59,7 @@ definition dst_hold :: "byte list \<Rightarrow> lifted_globals \<Rightarrow> boo
      (\<forall>j < min (length xs) (unat (dst_cap_'' s)). heap_w8 s (dst_'' s +\<^sub>p int j) = xs ! j)"
 
 text \<open>
-  The output is bounded by \<open>out_lim = 2^62\<close> bytes, so that Gzip's byte count \<open>bytes_out\<close> (a signed 64-bit
+  The output is bounded by \<open>out_lim = 2^63 - 1\<close> bytes, so that Gzip's byte count \<open>bytes_out\<close> (a signed 64-bit
   \<open>off_t\<close>) cannot overflow.
 \<close>
 
@@ -99,7 +99,7 @@ lemma dst_hold_outfacts: "dst_hold X t \<Longrightarrow> outfacts X (dst_'' t) (
   by (simp add: dst_hold_def outfacts_def)
 
 definition out_lim :: nat where
-  "out_lim = 2 ^ 62"
+  "out_lim = 2 ^ 63 - 1"
 
 definition out_raw :: "byte list \<Rightarrow> byte list \<Rightarrow> lifted_globals \<Rightarrow> bool" where
   "out_raw obs os s \<longleftrightarrow> unat (outcnt_'' s) \<le> 32768 \<and> unat (outcnt_'' s) \<le> length os \<and>
@@ -331,7 +331,7 @@ theorem flush_window'_correct0:
 proof -
   let ?W = "unat (outcnt_'' s)" and ?N = "obs @ os" and ?d = "length os - unat (outcnt_'' s)"
     and ?D = "length (obs @ os) - unat (outcnt_'' s)"
-  have W: "?W \<le> 32768" "?W \<le> length os" and l62: "length ?N \<le> out_lim"
+  have W: "?W \<le> 32768" "?W \<le> length os" and lN: "length ?N \<le> out_lim"
     and dh0: "dst_hold (obs @ take ?d os) s"
     and bo: "sint (bytes_out_'' s) = int ?D" and cr: "crc_of (crc_'' s) (take ?d os)"
     using raw E by (simp_all add: out_raw_def Let_def)
@@ -409,7 +409,7 @@ proof -
             unfolding u using bo W(2) by simp
         qed
         have bnd: "int (length ?N) < 2 ^ 63"
-          using l62 by (simp add: out_lim_def)
+          using lN by (simp add: out_lim_def)
         have bnd2: "int (length ?N) \<le> LONG_MAX" "- LONG_MAX - 1 \<le> int (length ?N)"
           using bnd by (simp_all add: LONG_MAX_def)
         have e: "UCAST(32 \<rightarrow> 64 signed) (outcnt_'' s) = word_of_int (uint (outcnt_'' s))"

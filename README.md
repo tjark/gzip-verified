@@ -49,7 +49,7 @@ The basis is GNU Gzip release 1.15 (2026-09-20): tag `v1.15` of
   compression gives back the input, for every input, compression level and
   `--rsyncable` setting, under assumptions on memory and a bound on the input
   size (see [What is proved](#what-is-proved)). Decompression of any input
-  below about 2 PiB terminates, and fails with an error code exactly when the
+  below about 4 PiB terminates, and fails with an error code exactly when the
   specification rejects the input.
 - **The proofs stay within RFC 1951 and RFC 1952.** What goes beyond the two
   RFCs, such as which error code Gzip gives for which kind of invalid input,
@@ -165,7 +165,7 @@ with the optional fields FEXTRA, FNAME, FCOMMENT and FHCRC: it returns 0, the
 output buffer holds the longest prefix of `out` that fits, and the overflow
 flag is set exactly when `out` does not fit. Like `unzip_pre`, the theorem
 assumes valid, non-overlapping buffers and the initial values of the tables
-of `inflate.c`. The only bound is that `out` is at most 2^62 bytes, so that
+of `inflate.c`. The only bound is that `out` is shorter than 2^63 bytes, so that
 Gzip's byte count `bytes_out` (a signed 64-bit `off_t`) cannot overflow.
 
 `unzip` is also verified on arbitrary input: `unzip'_iff` in the same theory
@@ -173,7 +173,7 @@ shows that on any input `cs` it terminates without undefined behaviour,
 returns 0 exactly when `gunzip_all` accepts `cs`, and then writes its decoding
 to the output buffer as above (as much as fits, with the overflow flag). The
 output buffer may have any size. The only bound is on the input:
-`258 * (8 * length cs + 2^20) <= 2^62` (about 2 PiB), so that `bytes_out`
+`258 * (8 * length cs + 2^20) < 2^63` (just under 4 PiB), so that `bytes_out`
 cannot overflow even on invalid input, where the decoder may produce up to 258
 bytes per input bit before it detects an error.
 [`proofs/unzip/Unzip_Member.thy`](proofs/unzip/Unzip_Member.thy) proves the
