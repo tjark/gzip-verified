@@ -135,8 +135,24 @@ Its assumptions are:
   overflows on very large inputs; see
   [Overflow of `compressed_len`](#overflow-of-compressed_len).
 
-The table conditions hold in the initial state of the C program; they are
-assumptions only because the theorem is about arbitrary states.
+The conditions on the tables and trees are assumptions because the theorem is
+about arbitrary states. [`Gzip_Start.thy`](Gzip_Start.thy) derives them for
+program start. The C parser turns the initialisers of the global variables
+into a function `init'globals`, and the theorem `init'globals'_tables` shows
+that it establishes `etabs_ok`, `descs_ok` and the corresponding condition of
+`unzip`. The theorems `zip_main_round_trip`, `unzip_main_correct` and
+`unzip_main_iff` restate the main theorems for programs that first run
+`init'globals` (and, for `zip`, `set_level` and `set_rsync`). In place of the
+conditions above they assume
+
+- that the seven constant tables are allocated as objects of their C types,
+  with distinct addresses for tables of the same type (`tables_alloc`);
+  nothing is assumed about their contents;
+- for `zip`, that the array `trees` is zero. C sets static objects without an
+  initialiser to zero, but `init'globals` does not model this.
+
+These theorems cover a fresh start only, whereas `zip_round_trip` also covers
+repeated calls.
 
 Under these assumptions, `zip_round_trip` says that `zip` terminates, returns 0
 and produces a byte string `cs` with the following properties:
@@ -324,7 +340,7 @@ Everything is in one session, `Gzip`, defined in [`ROOT`](ROOT):
 | Directory | Contents |
 |---|---|
 | `code/` | the C code, in files named after Gzip's (`bits.c`, `trees.c`, `deflate.c`, `inflate.c`, `util.c`, `zip.c`, `unzip.c`, `gzip.c`, `gzip.h`, `tailor.h`), gnulib's CRC-32 in `gnulib/`, and the wrapper `gzip_all.c` |
-| `.` | AutoCorres2 translation of `gzip_all.c` ([`Gzip_C.thy`](Gzip_C.thy)) and the round trip theorem `zip_round_trip` ([`Gzip_Roundtrip.thy`](Gzip_Roundtrip.thy)) |
+| `.` | AutoCorres2 translation of `gzip_all.c` ([`Gzip_C.thy`](Gzip_C.thy)), the round trip theorem `zip_round_trip` ([`Gzip_Roundtrip.thy`](Gzip_Roundtrip.thy)), and the main theorems from program start ([`Gzip_Start.thy`](Gzip_Start.thy)) |
 | `proofs/spec/` | specification of DEFLATE (`Deflate_*`) and of the gzip format and CRC-32 (`Gzip_Spec`, `Gzip_Encode`, `Crc32_Slice`), independent of the C code, and its tests |
 | `proofs/unzip/` | the decompressor `unzip` (`Unzip_*`, header in `Unzip_Header`), with the models `Bit_Buffer` of the bit buffer and `Huft_*` of `huft_build`'s tables, and gnulib's CRC-32 (`Crc32_*`); main theorems `unzip'_correct` and `unzip'_iff` in `Unzip_Total` (all members, arbitrary input), one member in `Unzip_Member`; `Huft_Safe`, `Huft_Total` and `Unzip_Total_*` for arbitrary input |
 | `proofs/zip/` | the compressor `zip` at all levels (`Zip_*`), with the models `Huffman_Tree` and `Length_Rle`; main theorem `zip'_correct` in `Zip` |
