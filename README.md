@@ -1,4 +1,12 @@
-# Verification of GNU Gzip's compressor and decompressor
+# Verification of GNU Gzip's compressor and decompressor with AutoCorres2
+
+> [!IMPORTANT]
+> **Produced with AI.** The contents of this repository, including this
+> README, were produced by an AI coding agent (Claude Code) under human
+> direction; the C code is adapted from GNU Gzip. Isabelle checks the proofs,
+> so they need no trust in the agent. It cannot check that the specification
+> and the main theorems say what they should, nor the informal arguments that
+> the code behaves like Gzip. Read them before relying on this work.
 
 This directory contains a formally verified version of the compressor and the
 decompressor of GNU Gzip 1.15: DEFLATE compression (RFC 1951) at compression
@@ -210,6 +218,24 @@ the theorems are total-correctness statements, written with AutoCorres2's
 of the C model. These guards rule out undefined behaviour such as
 out-of-bounds accesses and overflow of signed integers.
 
+A `runs_to` statement speaks about every outcome of the code and does not by
+itself say that there is one. AutoCorres2 models a local variable whose
+address is taken by assuming that stack space for it is free; where none is
+free, the code has no outcome in the model, and every `runs_to` statement
+about it holds trivially. [`Gzip_Returns.thy`](Gzip_Returns.thy) closes this
+gap:
+
+- `zip` has no such variables and always has an outcome (`zip_progress`).
+- `unzip` has an outcome whenever five 32-bit words of stack are free
+  (`stack_ok 5`, theorem `unzip_progress`). `gzip_inflate` needs one of them,
+  and `inflate_fixed` or `inflate_dynamic` four more.
+- `unzip_iff_returns`, `unzip_correct_returns` and `zip_round_trip_returns`
+  restate the main theorems with the conclusion that the code reaches a final
+  state with the stated result.
+
+The stack that a compiled program uses for other purposes (return addresses,
+locals whose address is not taken) is not part of the C model.
+
 The specification `inflate` in
 [`proofs/spec/Deflate_Spec.thy`](proofs/spec/Deflate_Spec.thy) follows
 RFC 1951, restricted to the streams that Gzip's decoder accepts; `gunzip` in
@@ -239,11 +265,11 @@ others. The proofs state sizes such as `n` and `cap` with the type `ulg`, C's
 
 ### What is not proved
 
+- **That the C code matches Gzip.** The changes T1 to T16 and C1 to C3 are
+  argued in comments and checked by the tests, not proved.
 - **Equality with Gzip's output.** The proofs show that `zip` produces some
   valid encoding of its input, not that it produces Gzip's exact bytes. The
   tests check that `zip` produces the same bytes as the system Gzip.
-- **That the C code matches Gzip.** The changes T1 to T16 and C1 to C3 are
-  argued in comments and checked by the tests, not proved.
 - **What `unzip` does beyond the RFCs on invalid input.** The theorems show
   that `unzip` rejects exactly the inputs that the specification rejects, but
   not which nonzero code it returns, which exit status it leaves in
@@ -258,10 +284,13 @@ others. The proofs state sizes such as `n` and `cap` with the type `ulg`, C's
   array of `uch`, which may not be read through an lvalue of type `ush`.
   `deflate.c` assembles the 16-bit value from the two bytes instead (T15),
   which avoids both problems, and the proofs are about that.
-- **The machine model.** The theorems are about AutoCorres2's translation of
-  the C code for one target architecture, chosen by `L4V_ARCH`. That
-  translation fixes the sizes of the C types and the semantics of the
-  operations on them; it does not model the compiler or the processor.
+- **That a compiled program behaves like the C model.** The theorems are
+  about the C parser's translation of the code into Isabelle, which
+  AutoCorres2 then abstracts with proofs. The translation fixes the sizes
+  of the C types and the meaning of the operations on them, for each of the
+  five architectures in turn (see
+  [Other architectures](#other-architectures)). The compiler and the
+  processor are not modelled, so no proof connects the theorems to a binary.
 
 ### Overflow of `compressed_len`
 
@@ -312,10 +341,18 @@ the bound of 2^54 bytes with `--rsyncable`.
 
 Requirements:
 
-- Isabelle2026;
+- [Isabelle2026](https://isabelle.in.tum.de/website-Isabelle2026/);
 - the [Archive of Formal Proofs](https://www.isa-afp.org/) release
-  `afp-2026-12-07` (for Isabelle2026), registered as an Isabelle component,
-  for AutoCorres2.
+  [`afp-2026-12-07`](https://isa-afp.org/release/afp-2026-12-07.tar.gz)
+  (for Isabelle2026).
+
+To register the AFP as an Isabelle component, unpack the archive and run
+
+```sh
+isabelle components -u /path/to/afp-2026-12-07/thys
+```
+
+This makes the sessions of the AFP, among them AutoCorres2, known to Isabelle.
 
 For `ARM64`, AutoCorres2 needs a fix. On ARM64 the C parser's `char` is
 signed, so the program has a second signed heap type (`signed char`) next to
@@ -340,7 +377,7 @@ Everything is in one session, `Gzip`, defined in [`ROOT`](ROOT):
 | Directory | Contents |
 |---|---|
 | `code/` | the C code, in files named after Gzip's (`bits.c`, `trees.c`, `deflate.c`, `inflate.c`, `util.c`, `zip.c`, `unzip.c`, `gzip.c`, `gzip.h`, `tailor.h`), gnulib's CRC-32 in `gnulib/`, and the wrapper `gzip_all.c` |
-| `.` | AutoCorres2 translation of `gzip_all.c` ([`Gzip_C.thy`](Gzip_C.thy)), the round trip theorem `zip_round_trip` ([`Gzip_Roundtrip.thy`](Gzip_Roundtrip.thy)), and the main theorems from program start ([`Gzip_Start.thy`](Gzip_Start.thy)) |
+| `.` | AutoCorres2 translation of `gzip_all.c` ([`Gzip_C.thy`](Gzip_C.thy)), the round trip theorem `zip_round_trip` ([`Gzip_Roundtrip.thy`](Gzip_Roundtrip.thy)), the main theorems from program start ([`Gzip_Start.thy`](Gzip_Start.thy)), and the proofs that the code returns ([`Gzip_Returns.thy`](Gzip_Returns.thy)) |
 | `proofs/spec/` | specification of DEFLATE (`Deflate_*`) and of the gzip format and CRC-32 (`Gzip_Spec`, `Gzip_Encode`, `Crc32_Slice`), independent of the C code, and its tests |
 | `proofs/unzip/` | the decompressor `unzip` (`Unzip_*`, header in `Unzip_Header`), with the models `Bit_Buffer` of the bit buffer and `Huft_*` of `huft_build`'s tables, and gnulib's CRC-32 (`Crc32_*`); main theorems `unzip'_correct` and `unzip'_iff` in `Unzip_Total` (all members, arbitrary input), one member in `Unzip_Member`; `Huft_Safe`, `Huft_Total` and `Unzip_Total_*` for arbitrary input |
 | `proofs/zip/` | the compressor `zip` at all levels (`Zip_*`), with the models `Huffman_Tree` and `Length_Rle`; main theorem `zip'_correct` in `Zip` |
@@ -363,7 +400,7 @@ AutoCorres2 reads the target architecture from the environment variable
 `L4V_ARCH` (`ARM`, the default, `ARM_HYP`, `ARM64`, `RISCV64` or `X64`) when its
 own heap is built. Isabelle does not rebuild a heap when an environment
 variable changes, so each architecture needs its own heap directory. Add this
-to `$ISABELLE_HOME_USER/etc/settings` (for example
+to `$ISABELLE_HOME_USER/etc/settings` (by default
 `~/.isabelle/Isabelle2026/etc/settings`):
 
 ```sh
@@ -381,8 +418,9 @@ architecture and reports which ones fail:
 ```
 
 The script refuses to run if two architectures would share a heap directory.
-The first build for an architecture also builds HOL and AutoCorres2 into that
-architecture's heap directory.
+The first build for an architecture also builds Simpl and AutoCorres2 into
+that architecture's heap directory; the heaps of Pure and HOL come with
+Isabelle and are shared.
 
 ## Tests
 

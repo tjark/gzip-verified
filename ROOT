@@ -88,6 +88,7 @@ session Gzip = AutoCorres2_Main +
 
     Gzip_Roundtrip
     Gzip_Start
+    Gzip_Returns
   document_files
     "root.bib"
     "root.tex"
