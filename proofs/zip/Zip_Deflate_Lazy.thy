@@ -1329,9 +1329,20 @@ proof -
         show "unat (src_pos_'' t') = length inp"
           using wa(2) dframe_sel(10)[OF fr] by simp
       qed
+      have nb: "nblk_ok (rsync_'' t') (length inp) bl (length inp)"
+      proof -
+        have a: "nblk_ok (rsync_'' t) (length inp) bl (nat (int off + sint (block_start_'' t)))"
+          "sint (block_start_'' t) \<le> int (unat (strstart_'' t))"
+          using tk unfolding tok_inv_def by blast+
+        have "nat (int off + sint (block_start_'' t)) \<le> length inp"
+          using a(2) wa(1,2) by linarith
+        then show ?thesis
+          using a(1) dframe_rs[OF fr] unfolding nblk_ok_def by (auto split: if_splits)
+      qed
       have "df_res inp t'"
         unfolding df_res_def using dec2 bok tk1(3) bw[unfolded fbq] m8 bv om rd' sp'
-        by (intro conjI exI[of _ "bl @ [b]"] exI[of _ "replicate ((8 - length B' mod 8) mod 8) False"]) auto
+        by (intro conjI exI[of _ "bl @ [b]"] exI[of _ "replicate ((8 - length B' mod 8) mod 8) False"];
+            (simp only: butlast_snoc nb)?) auto
       then show ?thesis using r fr by (timed2 30 \<open>auto\<close>)
     qed
     done

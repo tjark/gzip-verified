@@ -13,6 +13,7 @@ session Gzip = AutoCorres2_Main +
     Deflate_Huffman
     Deflate_Encode
     Deflate_Blocks
+    Deflate_Size
     Gzip_Spec
     Gzip_Encode
     Crc32_Slice
@@ -82,6 +83,7 @@ session Gzip = AutoCorres2_Main +
     Zip_Longest_Match
     Zip_Longest_Match_Unaligned
     Zip_Deflate_Fast_Body
+    Zip_Rsync_Frame
     Zip_Deflate_Fast
     Zip_Deflate_Lazy
     Zip
@@ -92,3 +94,10 @@ session Gzip = AutoCorres2_Main +
   document_files
     "root.bib"
     "root.tex"
+
+session Gzip_Validation in validation = Gzip +
+  description "The assumptions of the main theorems can be met, and the code runs from start to finish on a concrete input"
+  options [timeout = 1800, document = false]
+  theories
+    Gzip_Witness
+    Gzip_Run

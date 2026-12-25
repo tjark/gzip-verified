@@ -127,7 +127,8 @@ Its assumptions are:
 
 - the input buffer holds the input (`bytes_at`), and the input buffer, the
   output buffer and the buffers of the `struct gz_work` are valid and do not
-  overlap (`zip_mem`);
+  overlap; a name to be stored does not overlap the output buffers
+  (`zip_mem`);
 - the global tables of `trees.c` hold their initial values: the extra-bits
   tables `extra_lbits`, `extra_dbits` and `extra_blbits` (`etabs_ok`), and the
   tree descriptors `descs`, except for the field `max_code`, which the code
@@ -136,7 +137,7 @@ Its assumptions are:
   or fully initialised by an earlier call (`ct_ready`);
 - the compression level is from 1 to 9; `--rsyncable` may be on or off;
 - if `name` is not `NULL`, it points to a 0-terminated string in valid memory
-  that does not overlap the output buffers (`name_ok`);
+  (`name_ok`);
 - the input is shorter than 2^59 bytes (512 PiB), and shorter than 2^54
   bytes (16 PiB) with `--rsyncable`. On the 32-bit architectures this follows
   from the type of `n`. Some bound is necessary, because Gzip's bit counter
@@ -169,8 +170,19 @@ and produces a byte string `cs` with the following properties:
   the input `inp`: `gunzip cs = Some (inp, length cs)`. The specification
   checks the header, decodes the DEFLATE data, and checks the CRC-32 and the
   length in the trailer.
+- `cs` has at most `zip_bound rs inp nm name` bytes, a function of the
+  `rsync` flag, the input and the stored name that depends only on whether
+  the flag is set, on the length of the input and on the length of the name
+  ([`Zip.thy`](proofs/zip/Zip.thy)). Without `--rsyncable` this is at most
+  7 bytes for each input byte, plus the name and 583 bytes
+  (`zip_bound_no_rsync`). The bound is not tight: it allows 48 bits for every
+  input byte and 4513 bits for every block (`deflate_size` in
+  [`Deflate_Size.thy`](proofs/spec/Deflate_Size.thy)), and the compressor
+  writes at most one block per 4096 input bytes plus one, or, with
+  `--rsyncable`, at most two per input byte plus one.
 - The output buffer holds as much of `cs` as fits (all of it if `cs` fits),
-  and the overflow flag is set exactly when `cs` does not fit.
+  and the overflow flag is set exactly when `cs` does not fit. So an output
+  buffer of `zip_bound` bytes never overflows.
 - Running `unzip` on `cs` gives back the input. More precisely, take any state
   in which `cs` is stored in valid, non-overlapping buffers and the constant
   tables of `inflate.c` (`cplens`, `cplext`, `cpdist`, `cpdext`) hold their
@@ -235,6 +247,34 @@ gap:
 
 The stack that a compiled program uses for other purposes (return addresses,
 locals whose address is not taken) is not part of the C model.
+
+The session `Gzip_Validation` in [`validation/`](validation/) checks that the
+assumptions of the main theorems can be met at all:
+
+- [`Gzip_Witness.thy`](validation/Gzip_Witness.thy) constructs a state that
+  satisfies every assumption of `zip_round_trip`, for every level, with and
+  without `--rsyncable`, and for every input that the theorem covers on the
+  64-bit architectures (`zip_assms_satisfiable`); on the 32-bit ones, for
+  inputs of up to 2^27 bytes, since input, output buffer and work space have
+  to fit into the address space together. It does the same for the
+  precondition of `unzip` (`unzip_pre_satisfiable`).
+- [`Gzip_Run.thy`](validation/Gzip_Run.thy) constructs a state that also has
+  the five free words of stack, and shows that `unzip` run on a concrete gzip
+  file of 26 bytes reaches a final state with result 0 and the output
+  `[1, 2, 3]` (`unzip_returns_instance`), and that `unzip` run on the output
+  of `zip` reaches a final state with result 0 and the input, provided that
+  the output fitted into the buffer (`zip_unzip_returns`), which it does when
+  the buffer has at least `zip_bound` bytes (`zip_unzip_returns_bound`). A
+  closed instance without assumptions: `zip` on `[1, 2, 3]` with a buffer of
+  1000 bytes does not overflow (the bound is 603), and `unzip` on the bytes
+  that it wrote returns `[1, 2, 3]` (`zip_unzip_instance`).
+
+These results need assumptions that the main theorems do not have: that the
+constant tables lie at valid, pairwise disjoint addresses, and that 20 bytes
+of the stack segment are a valid object disjoint from them. AutoCorres2
+leaves the addresses of global variables and the stack segment unspecified,
+so this cannot be proved; the session states it in locales that extend the
+one of the main development.
 
 The specification `inflate` in
 [`proofs/spec/Deflate_Spec.thy`](proofs/spec/Deflate_Spec.thy) follows
@@ -381,6 +421,7 @@ Everything is in one session, `Gzip`, defined in [`ROOT`](ROOT):
 | `proofs/spec/` | specification of DEFLATE (`Deflate_*`) and of the gzip format and CRC-32 (`Gzip_Spec`, `Gzip_Encode`, `Crc32_Slice`), independent of the C code, and its tests |
 | `proofs/unzip/` | the decompressor `unzip` (`Unzip_*`, header in `Unzip_Header`), with the models `Bit_Buffer` of the bit buffer and `Huft_*` of `huft_build`'s tables, and gnulib's CRC-32 (`Crc32_*`); main theorems `unzip'_correct` and `unzip'_iff` in `Unzip_Total` (all members, arbitrary input), one member in `Unzip_Member`; `Huft_Safe`, `Huft_Total` and `Unzip_Total_*` for arbitrary input |
 | `proofs/zip/` | the compressor `zip` at all levels (`Zip_*`), with the models `Huffman_Tree` and `Length_Rle`; main theorem `zip'_correct` in `Zip` |
+| `validation/` | the session `Gzip_Validation`: states that satisfy the assumptions of the main theorems (`Gzip_Witness`), and runs from start to finish (`Gzip_Run`) |
 | `document/` | `root.tex` and `root.bib` of the proof document |
 
 To check everything and build the proof document as the Archive of Formal

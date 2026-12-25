@@ -107,10 +107,6 @@ end
 
 section \<open>One-slot stack frames\<close>
 
-lemma runs_to_partial_conj_add:
-  "f \<bullet> s \<lbrace>P\<rbrace> \<Longrightarrow> f \<bullet> s ?\<lbrace>R\<rbrace> \<Longrightarrow> f \<bullet> s \<lbrace>\<lambda>r t. P r t \<and> R r t\<rbrace>"
-  by (rule runs_to_of_runs_to_partial_runs_to') (auto intro: runs_to_partial_conj runs_to_partial_of_runs_to)
-
 lemma hps_partial_weaken:
   assumes "f \<bullet> s \<lbrace>P\<rbrace>" "f \<bullet> s ?\<lbrace>Q\<rbrace>" "\<And>r t. P r t \<Longrightarrow> Q r t \<Longrightarrow> R r t"
   shows "f \<bullet> s \<lbrace>R\<rbrace>"
@@ -754,12 +750,13 @@ text \<open>The round trip in which the decompressor returns.\<close>
 
 theorem zip_round_trip_unzip_returns:
   fixes s :: lifted_globals and p out nm :: "8 word ptr" and n cap stamp :: ulg and work :: "gz_work_C ptr"
-  assumes src: "bytes_at s p inp" "unat n = length inp" and sz: "length inp < 2 ^ 59"
-    and rsi: "rsync_'' s \<noteq> 0 \<longrightarrow> length inp < 2 ^ 54" and mem: "zip_mem s p inp out cap work"
+  assumes src: "bytes_at s p inp" and len: "unat n = length inp" and sz: "length inp < 2 ^ 59"
+    and rsi: "rsync_'' s \<noteq> 0 \<longrightarrow> length inp < 2 ^ 54" and mem: "zip_mem s p inp nm name out cap work"
     and et: "etabs_ok s" and ds: "descs_ok s" and cr: "ct_ready s"
-    and lv: "1 \<le> sint (level_'' s)" "sint (level_'' s) \<le> 9" and nmo: "name_ok s nm name out cap work"
+    and lv: "sint (level_'' s) \<in> {1..9}" and nmo: "name_ok s nm name"
   shows "zip' p n out cap work nm stamp \<bullet> s \<lbrace>\<lambda>r t. r = Result 0 \<and>
     (\<exists>cs. gunzip cs = Some (inp, length cs) \<and>
+    length cs \<le> zip_bound (rsync_'' s) inp nm name \<and>
     unat (gz_dst_len_'' t) = min (length cs) (unat cap) \<and>
     (gz_dst_overflow_'' t \<noteq> 0 \<longleftrightarrow> unat cap < length cs) \<and>
     (\<forall>j < min (length cs) (unat cap). heap_w8 t (out +\<^sub>p int j) = cs ! j) \<and>
@@ -784,12 +781,13 @@ text \<open>The round trip with both halves returning. That \<open>zip'\<close> 
 
 theorem zip_round_trip_returns:
   fixes s :: lifted_globals and p out nm :: "8 word ptr" and n cap stamp :: ulg and work :: "gz_work_C ptr"
-  assumes src: "bytes_at s p inp" "unat n = length inp" and sz: "length inp < 2 ^ 59"
-    and rsi: "rsync_'' s \<noteq> 0 \<longrightarrow> length inp < 2 ^ 54" and mem: "zip_mem s p inp out cap work"
+  assumes src: "bytes_at s p inp" and len: "unat n = length inp" and sz: "length inp < 2 ^ 59"
+    and rsi: "rsync_'' s \<noteq> 0 \<longrightarrow> length inp < 2 ^ 54" and mem: "zip_mem s p inp nm name out cap work"
     and et: "etabs_ok s" and ds: "descs_ok s" and cr: "ct_ready s"
-    and lv: "1 \<le> sint (level_'' s)" "sint (level_'' s) \<le> 9" and nmo: "name_ok s nm name out cap work"
+    and lv: "sint (level_'' s) \<in> {1..9}" and nmo: "name_ok s nm name"
   shows "\<exists>t cs. reaches (zip' p n out cap work nm stamp) s (Result 0) t \<and>
     gunzip cs = Some (inp, length cs) \<and>
+    length cs \<le> zip_bound (rsync_'' s) inp nm name \<and>
     unat (gz_dst_len_'' t) = min (length cs) (unat cap) \<and>
     (gz_dst_overflow_'' t \<noteq> 0 \<longleftrightarrow> unat cap < length cs) \<and>
     (\<forall>j < min (length cs) (unat cap). heap_w8 t (out +\<^sub>p int j) = cs ! j) \<and>

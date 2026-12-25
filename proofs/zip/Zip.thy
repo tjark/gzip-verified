@@ -1,6 +1,101 @@
 theory Zip
-  imports Gzip.Zip_Deflate_Lazy Gzip.Gzip_Spec
+  imports Gzip.Zip_Deflate_Lazy Gzip.Gzip_Spec Gzip.Deflate_Size Zip_Rsync_Frame
 begin
+
+section \<open>The size of the compressed file\<close>
+
+text \<open>
+  The number of blocks that the compressor writes for \<open>n\<close> input bytes is at most \<open>zip_blocks rs n\<close>.
+  Without \<open>--rsyncable\<close>, every block but the last holds at least 4096 input bytes. With \<open>--rsyncable\<close>
+  (\<open>rs\<close>), a block can end after every input byte and can be followed by an empty block that pads the
+  output to a byte boundary.
+\<close>
+
+definition zip_blocks :: "bool \<Rightarrow> nat \<Rightarrow> nat" where
+  "zip_blocks rs n = (if rs then 2 * n else n div 4096) + 1"
+
+text \<open>
+  The gzip file that the compressor writes for \<open>n\<close> input bytes has at most \<open>zip_size rs n m\<close> bytes (\<open>rs\<close>: with \<open>--rsyncable\<close>),
+  where \<open>m\<close> is the number of bytes that the file name takes in the header (0 without a name, otherwise
+  its length plus 1 for the terminating zero): 10 bytes of header, the name, the DEFLATE stream
+  (\<^const>\<open>deflate_bound\<close>: at most 4513 bits for each block and 48 bits for each input byte) and 8 bytes of
+  trailer. The bound is far from tight; it only uses what the invariants of the compressor provide.
+\<close>
+
+definition zip_size :: "bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat" where
+  "zip_size rs n m = 18 + m + deflate_bound (zip_blocks rs n) n"
+
+text \<open>
+  The same bound in terms of the arguments of \<open>zip\<close>: the value \<open>rs\<close> of the \<open>rsync\<close> flag, the input \<open>inp\<close>, and the
+  name \<open>name\<close>, which is stored unless \<open>nm\<close> is \<open>NULL\<close>.
+\<close>
+
+definition zip_bound :: "'a::zero \<Rightarrow> byte list \<Rightarrow> 8 word ptr \<Rightarrow> byte list \<Rightarrow> nat" where
+  "zip_bound rs inp nm name = zip_size (rs \<noteq> 0) (length inp) (if nm = NULL then 0 else length name + 1)"
+
+lemma zip_blocks_ge:
+  assumes "if rs then k \<le> 2 * n else 4096 * k \<le> n"
+  shows "k + 1 \<le> zip_blocks rs n"
+proof (cases rs)
+  case False
+  then have "4096 * k div 4096 \<le> n div 4096"
+    using assms by (intro div_le_mono) simp
+  then show ?thesis
+    using False by (simp add: zip_blocks_def)
+qed (use assms in \<open>simp add: zip_blocks_def\<close>)
+
+lemma zip_blocks_mono: "n \<le> n' \<Longrightarrow> zip_blocks rs n \<le> zip_blocks rs n'"
+  by (simp add: zip_blocks_def div_le_mono)
+
+lemma zip_size_rs: "zip_size False n m \<le> zip_size rs n m"
+proof -
+  have "n div 4096 \<le> 2 * n"
+    using div_le_dividend[of n 4096] by linarith
+  then have "zip_blocks False n \<le> zip_blocks rs n"
+    by (simp add: zip_blocks_def)
+  then show ?thesis
+    unfolding zip_size_def by (intro add_mono deflate_bound_mono order_refl)
+qed
+
+lemma zip_size_mono: "n \<le> n' \<Longrightarrow> m \<le> m' \<Longrightarrow> zip_size rs n m \<le> zip_size rs n' m'"
+  unfolding zip_size_def by (intro add_mono deflate_bound_mono zip_blocks_mono order_refl)
+
+text \<open>In closed form: without \<open>--rsyncable\<close>, the compressed file has at most 7 bytes for each input byte, plus the
+  name and 583 bytes.\<close>
+
+lemma zip_size_no_rsync: "zip_size False n m \<le> 7 * n + m + 583"
+proof -
+  have "4096 * (n div 4096) \<le> n"
+    by simp
+  then have "4513 * (n div 4096 + 1) + 48 * n + 7 \<le> 8 * (7 * n + 565) + 7"
+    by simp
+  then have "(4513 * (n div 4096 + 1) + 48 * n + 7) div 8 \<le> (8 * (7 * n + 565) + 7) div 8"
+    by (rule div_le_mono)
+  then show ?thesis
+    by (simp add: zip_size_def zip_blocks_def deflate_bound_def)
+qed
+
+lemma zip_size_rsync: "zip_size True n m \<le> 1135 * n + m + 583"
+proof -
+  have "(4513 * (2 * n + 1) + 48 * n + 7) div 8 \<le> (8 * (1135 * n + 565) + 7) div 8"
+    by (rule div_le_mono) simp
+  then show ?thesis
+    by (simp add: zip_size_def zip_blocks_def deflate_bound_def)
+qed
+
+text \<open>The closed forms for \<^const>\<open>zip_bound\<close>.\<close>
+
+lemma zip_bound_no_rsync: "zip_bound 0 inp nm name \<le> 7 * length inp + length name + 584"
+  using zip_size_no_rsync[of "length inp" 0] zip_size_no_rsync[of "length inp" "length name + 1"]
+  by (simp add: zip_bound_def)
+
+lemma zip_bound_rsync: "zip_bound rs inp nm name \<le> 1135 * length inp + length name + 584"
+proof -
+  have "zip_size (rs \<noteq> 0) (length inp) m \<le> 1135 * length inp + m + 583" for m
+    using zip_size_rs[of "length inp" m True] zip_size_rsync[of "length inp" m] by (cases "rs = 0") simp_all
+  from this[of 0] this[of "length name + 1"] show ?thesis
+    by (simp add: zip_bound_def)
+qed
 
 context zip_pre
 begin
@@ -47,11 +142,13 @@ begin
 
 section \<open>The compressor \<open>zip\<close>\<close>
 
-text \<open>Memory layout required by \<open>gz_deflate\<close>: the work area buffers, the input and the output are valid
-  and pairwise disjoint.\<close>
+text \<open>Memory layout required by \<open>zip\<close>: the work area buffers, the input and the output are valid
+  and pairwise disjoint, and a name to be stored (\<open>nm\<close> is not \<open>NULL\<close>), including its terminating zero,
+  does not overlap the two buffers that \<open>zip\<close> writes to while it reads the name.\<close>
 
-definition zip_mem :: "lifted_globals \<Rightarrow> 8 word ptr \<Rightarrow> byte list \<Rightarrow> 8 word ptr \<Rightarrow> ulg \<Rightarrow> gz_work_C ptr \<Rightarrow> bool" where
-  "zip_mem s p inp out cap work \<longleftrightarrow> (let W = heap_gz_work_C s work; ib = inbuf_C W; ob = outbuf_C W; db = d_buf_C W;
+definition zip_mem :: "lifted_globals \<Rightarrow> 8 word ptr \<Rightarrow> byte list \<Rightarrow> 8 word ptr \<Rightarrow> byte list \<Rightarrow> 8 word ptr \<Rightarrow> ulg \<Rightarrow>
+    gz_work_C ptr \<Rightarrow> bool" where
+  "zip_mem s p inp nm name out cap work \<longleftrightarrow> (let W = heap_gz_work_C s work; ib = inbuf_C W; ob = outbuf_C W; db = d_buf_C W;
       wd = window_C W; pr = prev_C W in IS_VALID(gz_work_C) s work \<and>
      (\<forall>j < 65536. IS_VALID(8 word) s (wd +\<^sub>p int j)) \<and> (\<forall>j < 65536. IS_VALID(16 word) s (pr +\<^sub>p int j)) \<and>
      (\<forall>j < 65536. \<not> in_buf p (length inp) (wd +\<^sub>p int j)) \<and>
@@ -63,16 +160,22 @@ definition zip_mem :: "lifted_globals \<Rightarrow> 8 word ptr \<Rightarrow> byt
      valid_buf s ob 32768 \<and> valid_buf s out (unat cap) \<and> (\<forall>j < 32768. \<not> in_buf out (unat cap) (ob +\<^sub>p int j)) \<and>
      (\<forall>k < 32768. IS_VALID(8 word) s (ib +\<^sub>p int k) \<and> \<not> in_buf ob 32768 (ib +\<^sub>p int k) \<and>
         \<not> in_buf out (unat cap) (ib +\<^sub>p int k)) \<and>
-     (\<forall>k < 32768. IS_VALID(16 word) s (db +\<^sub>p int k)))"
+     (\<forall>k < 32768. IS_VALID(16 word) s (db +\<^sub>p int k)) \<and>
+     (nm \<noteq> NULL \<longrightarrow> (\<forall>k \<le> length name. \<not> in_buf ob 32768 (nm +\<^sub>p int k) \<and> \<not> in_buf out (unat cap) (nm +\<^sub>p int k))))"
 
-text \<open>The name stored in the header: the bytes before the terminating zero at \<open>nm\<close>, which must not
-  overlap the output buffers.\<close>
+text \<open>Without a name, the last condition holds trivially; \<open>zip_mem s p inp NULL []\<close> is the condition on the buffers alone.\<close>
 
-definition name_ok :: "lifted_globals \<Rightarrow> 8 word ptr \<Rightarrow> byte list \<Rightarrow> 8 word ptr \<Rightarrow> ulg \<Rightarrow> gz_work_C ptr \<Rightarrow> bool" where
-  "name_ok s nm name out cap work \<longleftrightarrow> (nm \<noteq> NULL \<longrightarrow> bytes_at s nm (name @ [0]) \<and> 0 \<notin> set name \<and>
-     Suc (length name) < 2 ^ LENGTH(addr_bitsize) \<and>
-     (\<forall>k \<le> length name. \<not> in_buf (outbuf_C (heap_gz_work_C s work)) 32768 (nm +\<^sub>p int k) \<and>
+lemma zip_mem_iff:
+  "zip_mem s p inp nm name out cap work \<longleftrightarrow> zip_mem s p inp NULL [] out cap work \<and>
+     (nm \<noteq> NULL \<longrightarrow> (\<forall>k \<le> length name. \<not> in_buf (outbuf_C (heap_gz_work_C s work)) 32768 (nm +\<^sub>p int k) \<and>
         \<not> in_buf out (unat cap) (nm +\<^sub>p int k)))"
+  unfolding zip_mem_def Let_def by (simp only: simp_thms conj_assoc)
+
+text \<open>The name stored in the header: a zero-terminated string at \<open>nm\<close>, whose bytes before the zero are \<open>name\<close>.\<close>
+
+definition name_ok :: "lifted_globals \<Rightarrow> 8 word ptr \<Rightarrow> byte list \<Rightarrow> bool" where
+  "name_ok s nm name \<longleftrightarrow> (nm \<noteq> NULL \<longrightarrow> bytes_at s nm (name @ [0]) \<and> 0 \<notin> set name \<and>
+     Suc (length name) < 2 ^ LENGTH(addr_bitsize))"
 
 text \<open>The extra flags of the header: 4 for the fastest, 2 for the best compression.\<close>
 
@@ -528,13 +631,14 @@ theorem zip'_correct_pre:
   fixes s :: lifted_globals and p out nm :: "8 word ptr" and n cap stamp :: ulg and work :: "gz_work_C ptr"
   assumes src: "bytes_at s p inp" "unat n = length inp" and sz: "length inp < 2 ^ 59"
     and rsi: "rsync_'' s \<noteq> 0 \<longrightarrow> length inp < 2 ^ 54"
-    and mem: "zip_mem s p inp out cap work" and et: "etabs_ok s" and ds: "descs_ok s" and cr: "ct_ready s"
-    and lv: "1 \<le> sint (level_'' s)" "sint (level_'' s) \<le> 9" and nmo: "name_ok s nm name out cap work"
+    and mem: "zip_mem s p inp nm name out cap work" and et: "etabs_ok s" and ds: "descs_ok s" and cr: "ct_ready s"
+    and lv: "1 \<le> sint (level_'' s)" "sint (level_'' s) \<le> 9" and nmo: "name_ok s nm name"
     and hp: "pre = zip_hdr nm name stamp (xfl_of (level_'' s))"
   shows "zip' p n out cap work nm stamp \<bullet> s \<lbrace>\<lambda>r t. r = Result 0 \<and> (\<exists>ds c bl pad. bl \<noteq> [] \<and> (\<forall>b\<in>set bl. blk_ok b) \<and>
     bytes_bits ds = blocks_bits 0 bl @ pad \<and> length pad < 8 \<and> lz_decode (concat (map blk_toks bl)) [] = Some inp \<and>
     crc_of c inp \<and>
-    outfacts (pre @ ds @ le32 (UCAST(addr_bitsize \<rightarrow> 32) c) @ le32 (word_of_nat (length inp))) out cap t)\<rbrace>"
+    outfacts (pre @ ds @ le32 (UCAST(addr_bitsize \<rightarrow> 32) c) @ le32 (word_of_nat (length inp))) out cap t \<and>
+    length bl \<le> zip_blocks (rsync_'' t \<noteq> 0) (length inp))\<rbrace>"
 proof -
   define W where "W = heap_gz_work_C s work"
   define s1 where "s1 = s\<lparr>inbuf_'' := inbuf_C W, outbuf_'' := outbuf_C W, d_buf_'' := d_buf_C W, window_'' := window_C W,
@@ -546,10 +650,11 @@ proof -
   define H1 where "H1 = [0x1F, 0x8B, 8, flg] @ le32 (UCAST(addr_bitsize \<rightarrow> 32) stamp)"
   have pre: "pre = H1 @ [xfl, 3] @ nb"
     unfolding hp zip_hdr_def H1_def xfl_def nb_def flg_def by simp
+  note mem0 = zip_mem_iff[THEN iffD1, OF mem, THEN conjunct1] and nmd = zip_mem_iff[THEN iffD1, OF mem, THEN conjunct2]
   have wv: "IS_VALID(gz_work_C) s work"
-    using mem unfolding zip_mem_def Let_def by simp
+    using mem0 unfolding zip_mem_def Let_def by simp
   have m1: "mem_inv inp s1"
-    using mem src sz unfolding zip_mem_def Let_def W_def[symmetric] mem_inv_def omem_ok_def buf_mem_def s1_def bytes_at_def
+    using mem0 src sz unfolding zip_mem_def Let_def W_def[symmetric] mem_inv_def omem_ok_def buf_mem_def s1_def bytes_at_def
       valid_buf_def
     by simp
   have om1: "omem_ok s1"
@@ -570,7 +675,7 @@ proof -
   qed
   have nm1: "nm \<noteq> NULL \<Longrightarrow> bytes_at s1 nm (name @ [0]) \<and> 0 \<notin> set name \<and> Suc (length name) < 2 ^ LENGTH(addr_bitsize) \<and>
       (\<forall>k \<le> length name. \<not> in_buf (outbuf_'' s1) 32768 (nm +\<^sub>p int k) \<and> \<not> in_buf (dst_'' s1) (unat (dst_cap_'' s1)) (nm +\<^sub>p int k))"
-    using nmo unfolding name_ok_def s1_def W_def bytes_at_def by simp
+    using nmo nmd unfolding name_ok_def s1_def W_def bytes_at_def by simp
   show ?thesis
     unfolding zip'_def bi_init'_def cond3
     apply (simp only: gets_crc_inline gets_crc_PB PB_bind PS_bind PB_def[symmetric] PS_def[symmetric] return_bind)
@@ -714,6 +819,7 @@ proof -
                   obtain bl pad where bl: "bl \<noteq> []" "\<forall>b \<in> set bl. blk_ok b" and lz: "lz_decode (concat (map blk_toks bl)) [] = Some inp"
                     and bw: "bw_ok (blocks_bits 0 bl @ pad) t5" and pad8: "length pad < 8" and bv: "bi_valid_'' t5 = 0"
                     and om5: "omem_ok t5" and rd5: "rd_ok inp t5" and sp5: "unat (src_pos_'' t5) = length inp"
+                    and nb5: "nblk_ok (rsync_'' t5) (length inp) (butlast bl) (length inp)"
                     using df unfolding df_res_def by blast
                   obtain ds where ob5: "ob_ok (pre @ ds) t5" and bb: "blocks_bits 0 bl @ pad = bytes_bits ds @ pend t5"
                     using bw unfolding bw_ok_def by blast
@@ -760,8 +866,16 @@ proof -
                         using obG z10 unfolding ob_ok_def obr_def by simp
                       have F: "outfacts G out cap t10"
                         using dst_hold_outfacts[OF o6] d10 by simp
+                      have nb: "length bl \<le> zip_blocks (rsync_'' t10 \<noteq> 0) (length inp)"
+                      proof -
+                        have "if rsync_'' t10 \<noteq> 0 then length (butlast bl) \<le> 2 * length inp
+                            else 4096 * length (butlast bl) \<le> length inp"
+                          using nb5 cf_sel(18)[OF cf_oframe[OF f10]] unfolding nblk_ok_def by (simp split: if_splits)
+                        from zip_blocks_ge[OF this] bl(1) show ?thesis
+                          by simp
+                      qed
                       show ?thesis
-                        using bl lz bits pad8 crc5 F unfolding G_def by blast
+                        using bl lz bits pad8 crc5 F nb unfolding G_def by blast
                     qed
                     done
                 qed
@@ -908,6 +1022,7 @@ proof -
                   obtain bl pad where bl: "bl \<noteq> []" "\<forall>b \<in> set bl. blk_ok b" and lz: "lz_decode (concat (map blk_toks bl)) [] = Some inp"
                     and bw: "bw_ok (blocks_bits 0 bl @ pad) t5" and pad8: "length pad < 8" and bv: "bi_valid_'' t5 = 0"
                     and om5: "omem_ok t5" and rd5: "rd_ok inp t5" and sp5: "unat (src_pos_'' t5) = length inp"
+                    and nb5: "nblk_ok (rsync_'' t5) (length inp) (butlast bl) (length inp)"
                     using df unfolding df_res_def by blast
                   obtain ds where ob5: "ob_ok (pre @ ds) t5" and bb: "blocks_bits 0 bl @ pad = bytes_bits ds @ pend t5"
                     using bw unfolding bw_ok_def by blast
@@ -954,8 +1069,16 @@ proof -
                         using obG z10 unfolding ob_ok_def obr_def by simp
                       have F: "outfacts G out cap t10"
                         using dst_hold_outfacts[OF o6] d10 by simp
+                      have nb: "length bl \<le> zip_blocks (rsync_'' t10 \<noteq> 0) (length inp)"
+                      proof -
+                        have "if rsync_'' t10 \<noteq> 0 then length (butlast bl) \<le> 2 * length inp
+                            else 4096 * length (butlast bl) \<le> length inp"
+                          using nb5 cf_sel(18)[OF cf_oframe[OF f10]] unfolding nblk_ok_def by (simp split: if_splits)
+                        from zip_blocks_ge[OF this] bl(1) show ?thesis
+                          by simp
+                      qed
                       show ?thesis
-                        using bl lz bits pad8 crc5 F unfolding G_def by blast
+                        using bl lz bits pad8 crc5 F nb unfolding G_def by blast
                     qed
                     done
                 qed
@@ -977,18 +1100,25 @@ theorem zip'_correct:
   fixes s :: lifted_globals and p out nm :: "8 word ptr" and n cap stamp :: ulg and work :: "gz_work_C ptr"
   assumes src: "bytes_at s p inp" "unat n = length inp" and sz: "length inp < 2 ^ 59"
     and rsi: "rsync_'' s \<noteq> 0 \<longrightarrow> length inp < 2 ^ 54"
-    and mem: "zip_mem s p inp out cap work" and et: "etabs_ok s" and ds: "descs_ok s" and cr: "ct_ready s"
-    and lv: "1 \<le> sint (level_'' s)" "sint (level_'' s) \<le> 9" and nmo: "name_ok s nm name out cap work"
+    and mem: "zip_mem s p inp nm name out cap work" and et: "etabs_ok s" and ds: "descs_ok s" and cr: "ct_ready s"
+    and lv: "1 \<le> sint (level_'' s)" "sint (level_'' s) \<le> 9" and nmo: "name_ok s nm name"
   defines "H \<equiv> zip_hdr nm name stamp (xfl_of (level_'' s))"
   shows "zip' p n out cap work nm stamp \<bullet> s \<lbrace>\<lambda>r t. r = Result 0 \<and> (\<exists>ds c bl pad. bl \<noteq> [] \<and> (\<forall>b\<in>set bl. blk_ok b) \<and>
     bytes_bits ds = blocks_bits 0 bl @ pad \<and> length pad < 8 \<and> lz_decode (concat (map blk_toks bl)) [] = Some inp \<and>
     crc_of c inp \<and>
-    outfacts (H @ ds @ le32 (UCAST(addr_bitsize \<rightarrow> 32) c) @ le32 (word_of_nat (length inp))) out cap t)\<rbrace>"
+    outfacts (H @ ds @ le32 (UCAST(addr_bitsize \<rightarrow> 32) c) @ le32 (word_of_nat (length inp))) out cap t \<and>
+    length bl \<le> zip_blocks (rsync_'' s \<noteq> 0) (length inp))\<rbrace>"
 proof -
   interpret Z: zip_pre where pre = H
     by unfold_locales
-  show ?thesis
+  have "zip' p n out cap work nm stamp \<bullet> s \<lbrace>\<lambda>r t. r = Result 0 \<and> (\<exists>ds c bl pad. bl \<noteq> [] \<and> (\<forall>b\<in>set bl. blk_ok b) \<and>
+      bytes_bits ds = blocks_bits 0 bl @ pad \<and> length pad < 8 \<and> lz_decode (concat (map blk_toks bl)) [] = Some inp \<and>
+      crc_of c inp \<and>
+      outfacts (H @ ds @ le32 (UCAST(addr_bitsize \<rightarrow> 32) c) @ le32 (word_of_nat (length inp))) out cap t \<and>
+      length bl \<le> zip_blocks (rsync_'' t \<noteq> 0) (length inp))\<rbrace>"
     using Z.zip'_correct_pre[OF src sz rsi mem et ds cr lv nmo] unfolding H_def by simp
+  from zip_keeps_rsync[OF this] show ?thesis
+    by (rule runs_to_weaken) (elim conjE exE, simp, blast)
 qed
 
 end

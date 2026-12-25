@@ -672,11 +672,12 @@ text \<open>
 theorem zip_main_round_trip:
   fixes s :: lifted_globals and p out nm :: "8 word ptr" and n cap stamp :: ulg and work :: "gz_work_C ptr"
   assumes a: "tables_alloc s" and tz: "trees_'' s = Gzip_C.trees_initial_value"
-    and src: "bytes_at s p inp" "unat n = length inp" and sz: "length inp < 2 ^ 59"
-    and rsi: "rs \<noteq> 0 \<longrightarrow> length inp < 2 ^ 54" and mem: "zip_mem s p inp out cap work"
-    and lv: "1 \<le> lv" "lv \<le> 9" and nmo: "name_ok s nm name out cap work"
+    and src: "bytes_at s p inp" and len: "unat n = length inp" and sz: "length inp < 2 ^ 59"
+    and rsi: "rs \<noteq> 0 \<longrightarrow> length inp < 2 ^ 54" and mem: "zip_mem s p inp nm name out cap work"
+    and lv: "lv \<in> {1..9}" and nmo: "name_ok s nm name"
   shows "zip_main lv rs p n out cap work nm stamp \<bullet> s \<lbrace>\<lambda>r t. r = Result 0 \<and>
     (\<exists>cs. gunzip cs = Some (inp, length cs) \<and>
+    length cs \<le> zip_bound rs inp nm name \<and>
     unat (gz_dst_len_'' t) = min (length cs) (unat cap) \<and>
     (gz_dst_overflow_'' t \<noteq> 0 \<longleftrightarrow> unat cap < length cs) \<and>
     (\<forall>j < min (length cs) (unat cap). heap_w8 t (out +\<^sub>p int j) = cs ! j) \<and>
@@ -698,19 +699,41 @@ proof -
     by (rule ct_ready_zero) (simp add: u_def ginit_frame tz)
   have "lv \<in> {1, 2, 3, 4, 5, 6, 7, 8, 9}"
     using lv by auto
-  then have l: "1 \<le> sint (level_'' u)" "sint (level_'' u) \<le> 9"
+  then have l: "sint (level_'' u) \<in> {1..9}"
     by (auto simp: u_def)
   have r: "rsync_'' u \<noteq> 0 \<longrightarrow> length inp < 2 ^ 54"
     using rsi by (auto simp: u_def)
   have sz': "length inp < 2 ^ 63"
     using sz by simp
-  have z: "zip' p n out cap work nm stamp \<bullet> u \<lbrace>\<lambda>r t. r = Result 0 \<and>
+  have rb0: "zip_size (rsync_'' u \<noteq> 0) (length inp) m \<le> zip_size (rs \<noteq> 0) (length inp) m" for m
+  proof (cases "rsync_'' u = 0")
+    case True
+    then show ?thesis
+      using zip_size_rs[of "length inp" m "rs \<noteq> 0"] by simp
+  next
+    case False
+    then have "rs \<noteq> 0"
+      by (auto simp: u_def)
+    then show ?thesis
+      using False by simp
+  qed
+  have rb: "zip_bound (rsync_'' u) inp nm name \<le> zip_bound rs inp nm name"
+    unfolding zip_bound_def by (rule rb0)
+  have z0: "zip' p n out cap work nm stamp \<bullet> u \<lbrace>\<lambda>r t. r = Result 0 \<and>
     (\<exists>cs. gunzip cs = Some (inp, length cs) \<and>
+    length cs \<le> zip_bound (rsync_'' u) inp nm name \<and>
     unat (gz_dst_len_'' t) = min (length cs) (unat cap) \<and>
     (gz_dst_overflow_'' t \<noteq> 0 \<longleftrightarrow> unat cap < length cs) \<and>
     (\<forall>j < min (length cs) (unat cap). heap_w8 t (out +\<^sub>p int j) = cs ! j))\<rbrace>"
-    by (rule runs_to_weaken[OF zip_round_trip[OF _ src(2) sz r _ et ds cr l, of p out cap work nm name stamp]])
-      (use src(1) mem nmo in \<open>auto simp: frame_cong[OF f]\<close>)
+    by (rule runs_to_weaken[OF zip_round_trip[OF _ len sz r _ et ds cr l, of p nm name out cap work stamp]])
+      (use src mem nmo in \<open>auto simp: frame_cong[OF f]\<close>)
+  have z: "zip' p n out cap work nm stamp \<bullet> u \<lbrace>\<lambda>r t. r = Result 0 \<and>
+    (\<exists>cs. gunzip cs = Some (inp, length cs) \<and>
+    length cs \<le> zip_bound rs inp nm name \<and>
+    unat (gz_dst_len_'' t) = min (length cs) (unat cap) \<and>
+    (gz_dst_overflow_'' t \<noteq> 0 \<longleftrightarrow> unat cap < length cs) \<and>
+    (\<forall>j < min (length cs) (unat cap). heap_w8 t (out +\<^sub>p int j) = cs ! j))\<rbrace>"
+    by (rule runs_to_weaken[OF z0], elim conjE exE) (intro conjI exI, (assumption | erule order_trans[OF _ rb])+)
   show ?thesis
     unfolding zip_main_def set_level'_def set_rsync'_def
     apply (rule init_bind[OF tables_alloc_valid[OF a]])
