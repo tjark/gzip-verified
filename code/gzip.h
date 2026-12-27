@@ -66,9 +66,10 @@
    files, the operating system and the C library); T8-T12 keep its data
    in global variables and caller-supplied buffers, which the proofs are
    built on; and T13-T16 work around the subset of C that the C parser
-   and AutoCorres2 accept.  All changes preserve gzip -dc's behaviour on
-   any input, including its output before an error and its exit status
-   (in exit_code); the tests in test/ check this against the system gzip.
+   and AutoCorres2 accept.  Apart from the input formats that T1 omits,
+   all changes preserve gzip -dc's behaviour on any input, including its
+   output before an error and its exit status (in exit_code); the tests
+   in test/ check this against the system gzip.
 
    Scope and environment:
 

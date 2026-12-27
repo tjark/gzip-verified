@@ -240,10 +240,8 @@ to compare with.
 
 ## Caveats
 
-- All scripts compare with the system Gzip, which may be an older release
-  than the Gzip code that the C code was extracted from. (Debian's Gzip
-  1.13 does not differ from 1.15 in the compressor or decompressor; on amd64
-  it is built with `-DUNALIGNED_OK`, which selects the other variant of
-  `longest_match`. Both variants give the same output.)
+- All scripts compare with the system Gzip. (On amd64, Debian builds Gzip
+  with `-DUNALIGNED_OK`, which selects the other variant of `longest_match`.
+  Both variants give the same output.)
 - `harness.c` allocates the decompressor's window without initialising it
   (`difftest/batch.c` clears it).

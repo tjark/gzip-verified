@@ -72,8 +72,8 @@ Gzip 1.15 shows the omitted parts and the changes. The header comment of
 code and its independence of files, the operating system and the C library
 (T1 to T7); data in global variables and caller-supplied buffers (T8 to
 T12); and the subset of C that the C parser and AutoCorres2 accept (T13 to
-T16). It argues for each change that it preserves Gzip's behaviour. The main
-changes are:
+T16). It argues for each change, except the restriction to the gzip format,
+that it preserves Gzip's behaviour. The main changes are:
 
 - only the gzip format is supported: `unzip` decompresses all members of a
   gzip file and ignores trailing zero bytes and other trailing garbage, like
